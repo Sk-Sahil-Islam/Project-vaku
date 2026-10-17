@@ -29,6 +29,7 @@ import androidx.compose.ui.window.DialogProperties
 import coil.compose.AsyncImage
 import com.example.vaku.R
 import com.example.vaku.data.MediaImage
+import kotlinx.coroutines.delay
 
 /** Full-screen, swipeable viewer. Back press or the close button dismisses it. */
 @Composable
@@ -36,6 +37,10 @@ fun PhotoViewer(
     photos: List<MediaImage>,
     startIndex: Int,
     onDismiss: () -> Unit,
+    favoriteIds: Set<Long> = emptySet(),
+    onViewed: ((MediaImage) -> Unit)? = null,
+    onToggleFavorite: ((MediaImage) -> Unit)? = null,
+    onShare: ((MediaImage) -> Unit)? = null,
     onAddToCollection: ((MediaImage) -> Unit)? = null,
     onDelete: ((MediaImage) -> Unit)? = null,
 ) {
@@ -64,6 +69,11 @@ fun PhotoViewer(
             }
 
             val current = photos[pagerState.currentPage.coerceIn(0, photos.lastIndex)]
+
+            LaunchedEffect(pagerState.currentPage) {
+                delay(700)
+                onViewed?.invoke(photos[pagerState.currentPage.coerceIn(0, photos.lastIndex)])
+            }
 
             Row(
                 Modifier
@@ -102,9 +112,22 @@ fun PhotoViewer(
                         Icon(painterResource(R.drawable.rounded_add_24), "Add to collection", tint = Color.White)
                     }
                 }
+                onToggleFavorite?.let { fav ->
+                    IconButton(onClick = { fav(current) }) {
+                        Icon(
+                            painterResource(R.drawable.rounded_favorite_24), "Favorite",
+                            tint = if (current.id in favoriteIds) Color(0xFFFF5A6E) else Color.White,
+                        )
+                    }
+                }
+                onShare?.let { share ->
+                    IconButton(onClick = { share(current) }) {
+                        Icon(painterResource(R.drawable.rounded_share_24), "Share", tint = Color.White)
+                    }
+                }
                 onDelete?.let { del ->
                     IconButton(onClick = { del(current) }) {
-                        Icon(painterResource(R.drawable.rounded_delete_24), "Delete", tint = Color.White)
+                        Icon(painterResource(R.drawable.rounded_delete_24), "Move to Recently Deleted", tint = Color.White)
                     }
                 }
             }

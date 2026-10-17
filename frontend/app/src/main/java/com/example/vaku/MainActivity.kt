@@ -8,6 +8,7 @@ import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Icon
@@ -16,7 +17,10 @@ import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -29,7 +33,8 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
-import androidx.lifecycle.lifecycleScope
+import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavDestination.Companion.hasRoute
 import androidx.navigation.NavDestination.Companion.hierarchy
 import androidx.navigation.compose.NavHost
@@ -39,19 +44,18 @@ import androidx.navigation.compose.rememberNavController
 import com.example.vaku.ui.navigation.Screen
 import com.example.vaku.ui.presentation.auth_screens.SignInScreen
 import com.example.vaku.ui.presentation.auth_screens.SignUpScreen
+import com.example.vaku.ui.presentation.auth_screens.WelcomeScreen
+import com.example.vaku.ui.presentation.common.LoginRequiredSheet
 import com.example.vaku.ui.presentation.home_screen.HomeScreen
-import com.example.vaku.ui.presentation.privacy_screen.PrivacyScreen
+import com.example.vaku.ui.presentation.privacy_screen.CollectionsScreen
 import com.example.vaku.ui.presentation.profile_screen.ProfileScreen
 import com.example.vaku.ui.presentation.search_screen.SearchScreen
 import com.example.vaku.ui.theme.VakuTheme
 import dagger.hilt.android.AndroidEntryPoint
-import kotlinx.coroutines.launch
-import javax.inject.Inject
+import kotlinx.coroutines.flow.filter
 
 @AndroidEntryPoint
 class MainActivity : ComponentActivity() {
-//    @Inject
-//    lateinit var authStateManager: AuthStateManager
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -66,8 +70,51 @@ class MainActivity : ComponentActivity() {
             var dark by rememberSaveable { mutableStateOf(systemDark) }
 
             VakuTheme(darkTheme = dark) {
+                val mainViewModel: MainViewModel = hiltViewModel()
+                val session by mainViewModel.session.collectAsStateWithLifecycle()
+                val isAuthenticated = session?.isAuthenticated == true
+
                 val navController = rememberNavController()
-                var isAuthenticated by remember { mutableStateOf<Boolean?>(null) }
+
+                // Decided exactly once, when the stored session has been read.
+                var startDestination by remember { mutableStateOf<Screen?>(null) }
+                LaunchedEffect(session) {
+                    val s = session ?: return@LaunchedEffect
+                    if (startDestination == null) {
+                        startDestination = when {
+                            s.isAuthenticated -> Screen.HomeScreen
+                            !s.onboardingDone -> Screen.WelcomeScreen   // first launch only
+                            else -> Screen.HomeScreen                    // guest
+                        }
+                    }
+                }
+
+                // Signed out (or token expired) after being logged in -> back to Login
+                var wasAuthenticated by remember { mutableStateOf<Boolean?>(null) }
+                LaunchedEffect(session?.isAuthenticated) {
+                    val now = session?.isAuthenticated ?: return@LaunchedEffect
+                    if (wasAuthenticated == true && !now) {
+                        navController.navigate(Screen.LoginScreen) {
+                            popUpTo(0) { inclusive = true }
+                            launchSingleTop = true
+                        }
+                    }
+                    wasAuthenticated = now
+                }
+
+                // Guest tapped something that needs an account
+                var showLoginSheet by remember { mutableStateOf(false) }
+                val requireAuth: (() -> Unit) -> Unit = { action ->
+                    if (isAuthenticated) action() else showLoginSheet = true
+                }
+
+                if (showLoginSheet) {
+                    LoginRequiredSheet(
+                        onDismiss = { showLoginSheet = false },
+                        onLogin = { navController.navigate(Screen.LoginScreen) { launchSingleTop = true } },
+                        onSignUp = { navController.navigate(Screen.SignUpScreen) { launchSingleTop = true } },
+                    )
+                }
 
                 val backStackEntry by navController.currentBackStackEntryAsState()
                 val destination = backStackEntry?.destination
@@ -95,18 +142,21 @@ class MainActivity : ComponentActivity() {
                     val window = (view.context as Activity).window
                     val controller = WindowCompat.getInsetsController(window, view)
                     controller.isAppearanceLightStatusBars = darkStatusIcons
-                    // Follow the in-app theme toggle, not just the system theme
                     controller.isAppearanceLightNavigationBars = !dark
                 }
 
-                val startDestination = when (isAuthenticated) {
-                    true -> Screen.HomeScreen
-                    false -> Screen.LoginScreen
-                    null -> Screen.LoginScreen
+                val snackbarHostState = remember { SnackbarHostState() }
+
+                LaunchedEffect(Unit) {
+                    mainViewModel.sessionExpired.filter { it }.collect {
+                        mainViewModel.consumeSessionExpired()
+                        snackbarHostState.showSnackbar("Your session expired. Please sign in again.")
+                    }
                 }
 
                 Scaffold(
                     modifier = Modifier.fillMaxSize(),
+                    snackbarHost = { SnackbarHost(snackbarHostState) },
                     bottomBar = {
                         if (showBottomBar) {
                             val colors = MaterialTheme.colorScheme
@@ -116,14 +166,18 @@ class MainActivity : ComponentActivity() {
                                 tonalElevation = 0.dp,
                             ) {
                                 tabs.forEach { (screen, label, icon: Painter) ->
+                                    val needsAuth = screen != Screen.HomeScreen
                                     NavigationBarItem(
                                         selected = destination?.hierarchy?.any { it.hasRoute(screen::class) } == true,
                                         onClick = {
-                                            navController.navigate(screen) {
-                                                popUpTo(Screen.HomeScreen) { saveState = true }
-                                                launchSingleTop = true
-                                                restoreState = true
+                                            val go = {
+                                                navController.navigate(screen) {
+                                                    popUpTo(Screen.HomeScreen) { saveState = true }
+                                                    launchSingleTop = true
+                                                    restoreState = true
+                                                }
                                             }
+                                            if (needsAuth) requireAuth { go() } else go()
                                         },
                                         icon = { Icon(icon, contentDescription = label) },
                                         label = { Text(label) },
@@ -141,22 +195,54 @@ class MainActivity : ComponentActivity() {
                     },
                     containerColor = MaterialTheme.colorScheme.background,
                 ) { innerPadding ->
+                    val start = startDestination
+                    if (start == null) {
+                        // Reading the stored session; avoids flashing the wrong screen.
+                        Box(Modifier.fillMaxSize())
+                        return@Scaffold
+                    }
+
                     NavHost(
                         navController = navController,
-                        startDestination = startDestination,
+                        startDestination = start,
                         modifier = Modifier.padding(bottom = innerPadding.calculateBottomPadding())
                     ) {
-                        // ========== Auth Screens ==========
+                        // ========== Onboarding + Auth ==========
+
+                        composable<Screen.WelcomeScreen> {
+                            WelcomeScreen(
+                                onLogin = {
+                                    mainViewModel.completeOnboarding()
+                                    navController.navigate(Screen.LoginScreen)
+                                },
+                                onSignUp = {
+                                    mainViewModel.completeOnboarding()
+                                    navController.navigate(Screen.SignUpScreen)
+                                },
+                                onSkip = {
+                                    mainViewModel.completeOnboarding()
+                                    navController.navigate(Screen.HomeScreen) {
+                                        popUpTo(Screen.WelcomeScreen) { inclusive = true }
+                                        launchSingleTop = true
+                                    }
+                                },
+                            )
+                        }
 
                         composable<Screen.LoginScreen> {
                             SignInScreen(
                                 onSignedIn = {
                                     navController.navigate(Screen.HomeScreen) {
-                                        popUpTo(Screen.LoginScreen) { inclusive = true }
+                                        popUpTo(0) { inclusive = true }
                                         launchSingleTop = true
                                     }
                                 },
-                                onGoToSignUp = { navController.navigate(Screen.SignUpScreen) }
+                                onGoToSignUp = {
+                                    navController.navigate(Screen.SignUpScreen) {
+                                        popUpTo(Screen.LoginScreen) { inclusive = true }
+                                        launchSingleTop = true
+                                    }
+                                }
                             )
                         }
 
@@ -164,11 +250,16 @@ class MainActivity : ComponentActivity() {
                             SignUpScreen(
                                 onSignedUp = {
                                     navController.navigate(Screen.HomeScreen) {
-                                        popUpTo(Screen.LoginScreen) { inclusive = true }
+                                        popUpTo(0) { inclusive = true }
                                         launchSingleTop = true
                                     }
                                 },
-                                onGoToSignIn = { navController.popBackStack() }
+                                onGoToSignIn = {
+                                    navController.navigate(Screen.LoginScreen) {
+                                        popUpTo(Screen.SignUpScreen) { inclusive = true }
+                                        launchSingleTop = true
+                                    }
+                                }
                             )
                         }
 
@@ -177,10 +268,12 @@ class MainActivity : ComponentActivity() {
                         composable<Screen.HomeScreen> {
                             HomeScreen(
                                 onProfileClick = {
-                                    navController.navigate(Screen.ProfileScreen) {
-                                        popUpTo(Screen.HomeScreen) { saveState = true }
-                                        launchSingleTop = true
-                                        restoreState = true
+                                    requireAuth {
+                                        navController.navigate(Screen.ProfileScreen) {
+                                            popUpTo(Screen.HomeScreen) { saveState = true }
+                                            launchSingleTop = true
+                                            restoreState = true
+                                        }
                                     }
                                 },
                                 onSearchClick = { navController.navigate(Screen.SearchScreen) }
@@ -192,18 +285,14 @@ class MainActivity : ComponentActivity() {
                         }
 
                         composable<Screen.PrivacyScreen> {
-                            PrivacyScreen()
+                            CollectionsScreen()
                         }
 
                         composable<Screen.ProfileScreen> {
                             ProfileScreen(
                                 darkTheme = dark,
                                 onDarkThemeChange = { dark = it },
-                                onSignOut = {
-                                    lifecycleScope.launch {
-                                        //authStateManager.setUnauthenticated()
-                                    }
-                                }
+                                onSignOut = mainViewModel::signOut,
                             )
                         }
                     }

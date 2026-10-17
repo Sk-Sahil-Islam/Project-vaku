@@ -1,13 +1,6 @@
 package com.example.vaku.ui.presentation.home_screen
 
-import android.app.Activity
-import android.app.RecoverableSecurityException
-import android.os.Build
-import android.provider.MediaStore
 import androidx.activity.compose.BackHandler
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.IntentSenderRequest
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.fadeIn
@@ -39,9 +32,6 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
@@ -82,6 +72,7 @@ import com.example.vaku.ui.presentation.common.MediaPermissionGate
 import com.example.vaku.ui.presentation.common.MediaThumbnail
 import com.example.vaku.ui.presentation.common.NameDialog
 import com.example.vaku.ui.presentation.common.PhotoViewer
+import com.example.vaku.ui.presentation.common.sharePhotos
 import com.example.vaku.ui.theme.AccentGradient
 import kotlinx.coroutines.launch
 
@@ -100,10 +91,8 @@ fun HomeScreen(
     val scope = rememberCoroutineScope()
     val snackbar = remember { SnackbarHostState() }
 
-    // Dialog targets (photo ids the action applies to)
     var pickerIds by remember { mutableStateOf<Set<Long>?>(null) }
     var newCollectionIds by remember { mutableStateOf<Set<Long>?>(null) }
-    var confirmDeleteIds by remember { mutableStateOf<Set<Long>?>(null) }
 
     fun notify(message: String, undo: (() -> Unit)? = null) {
         scope.launch {
@@ -117,44 +106,17 @@ fun HomeScreen(
         }
     }
 
-    val deleteLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { result ->
-        if (result.resultCode == Activity.RESULT_OK) {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                viewModel.onDeleted()
-                notify("Deleted")
-            } else {
-                // Android 10: the user just granted access to one photo; delete again to finish
-                notify("Access granted. Tap Delete again.")
-            }
-        }
+    fun trash(ids: Set<Long>) {
+        viewModel.trash(ids)
+        notify("Moved ${plural(ids.size, "photo")} to Recently Deleted") { viewModel.restore(ids) }
     }
 
-    fun requestDelete(ids: Set<Long>) {
+    fun share(ids: Set<Long>) {
         val uris = state.photos.filter { it.id in ids }.map { it.uri }
         if (uris.isEmpty()) return
-        val resolver = context.contentResolver
-        try {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                // System shows its own "Allow Vaku to delete N photos?" dialog
-                val sender = MediaStore.createDeleteRequest(resolver, uris).intentSender
-                deleteLauncher.launch(IntentSenderRequest.Builder(sender).build())
-            } else {
-                uris.forEach { resolver.delete(it, null, null) }
-                viewModel.onDeleted()
-                notify("Deleted ${plural(uris.size, "photo")}")
-            }
-        } catch (e: SecurityException) {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && e is RecoverableSecurityException) {
-                deleteLauncher.launch(IntentSenderRequest.Builder(e.userAction.actionIntent.intentSender).build())
-            } else {
-                notify("Couldn't delete ${plural(uris.size, "photo")}")
-            }
-        }
-    }
-
-    /** Android 11+ already asks for confirmation; older versions get our own dialog. */
-    fun askDelete(ids: Set<Long>) {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) requestDelete(ids) else confirmDeleteIds = ids
+        context.sharePhotos(uris)
+        viewModel.recordShared(ids)
+        viewModel.clearSelection()
     }
 
     BackHandler(enabled = state.selecting || (state.selectedAlbum != null && state.tab == HomeTab.Photos)) {
@@ -187,19 +149,6 @@ fun HomeScreen(
                 newCollectionIds = null
                 notify("Created “${name.trim()}”")
             },
-        )
-    }
-    confirmDeleteIds?.let { ids ->
-        AlertDialog(
-            onDismissRequest = { confirmDeleteIds = null },
-            title = { Text("Delete ${plural(ids.size, "photo")}?") },
-            text = { Text("They will be permanently removed from this device.") },
-            confirmButton = {
-                TextButton(onClick = { confirmDeleteIds = null; requestDelete(ids) }) {
-                    Text("Delete", color = MaterialTheme.colorScheme.error)
-                }
-            },
-            dismissButton = { TextButton(onClick = { confirmDeleteIds = null }) { Text("Cancel") } },
         )
     }
 
@@ -237,7 +186,8 @@ fun HomeScreen(
             count = state.selectedIds.size,
             onClose = viewModel::clearSelection,
             onAdd = { pickerIds = state.selectedIds },
-            onDelete = { askDelete(state.selectedIds) },
+            onShare = { share(state.selectedIds) },
+            onDelete = { trash(state.selectedIds) },
             modifier = Modifier.align(Alignment.BottomCenter),
         )
 
@@ -249,8 +199,15 @@ fun HomeScreen(
             photos = state.photos,
             startIndex = index,
             onDismiss = viewModel::closeViewer,
+            favoriteIds = state.favorites,
+            onViewed = { viewModel.recordViewed(it.id) },
+            onToggleFavorite = { viewModel.toggleFavorite(it.id) },
+            onShare = { photo ->
+                context.sharePhotos(listOf(photo.uri))
+                viewModel.recordShared(setOf(photo.id))
+            },
             onAddToCollection = { photo -> pickerIds = setOf(photo.id) },
-            onDelete = { photo -> askDelete(setOf(photo.id)) },
+            onDelete = { photo -> trash(setOf(photo.id)) },
         )
     }
 }
@@ -293,7 +250,8 @@ private fun GalleryHeader(
             Row(Modifier.padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
                 Icon(
                     painterResource(R.drawable.rounded_search_24),
-                    null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                    null, tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
                 Spacer(Modifier.width(12.dp))
                 Text(
                     "Search your photos",
@@ -420,6 +378,7 @@ private fun HomeSelectionBar(
     count: Int,
     onClose: () -> Unit,
     onAdd: () -> Unit,
+    onShare: () -> Unit,
     onDelete: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -439,21 +398,16 @@ private fun HomeSelectionBar(
             Row(
                 Modifier.padding(horizontal = 8.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 IconButton(onClick = onClose) { Icon(painterResource(R.drawable.rounded_close_24), "Cancel selection") }
                 Text("$count selected", style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
                 TextButton(onClick = onAdd) { Text("Add to…") }
-                Button(
-                    onClick = onDelete,
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = MaterialTheme.colorScheme.error,
-                        contentColor = MaterialTheme.colorScheme.onError,
-                    ),
-                ) {
-                    Icon(painterResource(R.drawable.rounded_delete_24), null, Modifier.size(18.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text("Delete")
+                IconButton(onClick = onShare) { Icon(painterResource(R.drawable.rounded_share_24), "Share") }
+                IconButton(onClick = onDelete) {
+                    Icon(
+                        painterResource(R.drawable.rounded_delete_24), "Move to Recently Deleted",
+                        tint = MaterialTheme.colorScheme.error,
+                    )
                 }
             }
         }

@@ -17,6 +17,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.vaku.ui.presentation.common.PrimaryButton
 import com.example.vaku.ui.presentation.common.VakuLogo
 import com.example.vaku.ui.presentation.common.VakuTextField
@@ -110,28 +112,29 @@ private fun GoogleButton(onClick: () -> Unit) {
 fun SignInScreen(
     onSignedIn: () -> Unit,
     onGoToSignUp: () -> Unit,
+    viewModel: AuthViewModel = hiltViewModel(),
 ) {
-    var email by remember { mutableStateOf("") }
-    var password by remember { mutableStateOf("") }
-    var loading by remember { mutableStateOf(false) }
-
-    // Fake network call. Replace with your auth repository.
-    LaunchedEffect(loading) {
-        if (loading) { delay(1200); loading = false; onSignedIn() }
-    }
+    val state by viewModel.state.collectAsStateWithLifecycle()
+    LaunchedEffect(Unit) { viewModel.authenticated.collect { onSignedIn() } }
 
     AuthScaffold(title = "Welcome back", subtitle = "Sign in to search your photos by memory.") {
-        VakuTextField(email, { email = it }, "Email", painterResource(R.drawable.rounded_mail_24), keyboardType = KeyboardType.Email)
         VakuTextField(
-            password, { password = it }, "Password", painterResource(R.drawable.rounded_lock_24),
+            state.email, viewModel::onEmailChange, "Email",
+            painterResource(R.drawable.rounded_mail_24), keyboardType = KeyboardType.Email,
+        )
+        VakuTextField(
+            state.password, viewModel::onPasswordChange, "Password", painterResource(R.drawable.rounded_lock_24),
             isPassword = true, keyboardType = KeyboardType.Password, imeAction = ImeAction.Done,
         )
+        state.error?.let {
+            Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+        }
         TextButton(onClick = { }, modifier = Modifier.align(Alignment.End)) {
             Text("Forgot password?", color = MaterialTheme.colorScheme.secondary)
         }
-        PrimaryButton("Sign in", onClick = { loading = true }, loading = loading, enabled = email.isNotBlank() && password.length >= 6)
+        PrimaryButton("Sign in", onClick = viewModel::signIn, loading = state.loading, enabled = state.canSignIn)
         OrDivider()
-        GoogleButton(onClick = onSignedIn)
+        GoogleButton(onClick = viewModel::signInWithGoogle)
         Spacer(Modifier.height(4.dp))
         Row(Modifier.align(Alignment.CenterHorizontally), verticalAlignment = Alignment.CenterVertically) {
             Text("New to Vaku?", color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -144,37 +147,34 @@ fun SignInScreen(
 fun SignUpScreen(
     onSignedUp: () -> Unit,
     onGoToSignIn: () -> Unit,
+    viewModel: AuthViewModel = hiltViewModel(),
 ) {
-    var name by remember { mutableStateOf("") }
-    var email by remember { mutableStateOf("") }
-    var password by remember { mutableStateOf("") }
-    var agreed by remember { mutableStateOf(false) }
-    var loading by remember { mutableStateOf(false) }
-
-    LaunchedEffect(loading) {
-        if (loading) { delay(1200); loading = false; onSignedUp() }
-    }
-
-    val valid = name.isNotBlank() && email.contains("@") && password.length >= 8 && agreed
+    val state by viewModel.state.collectAsStateWithLifecycle()
+    LaunchedEffect(Unit) { viewModel.authenticated.collect { onSignedUp() } }
 
     AuthScaffold(title = "Create your account", subtitle = "Find any moment just by describing it.") {
-        VakuTextField(name, { name = it }, "Full name", painterResource(R.drawable.rounded_person_24))
-        VakuTextField(email, { email = it }, "Email", painterResource(R.drawable.rounded_mail_24), keyboardType = KeyboardType.Email)
         VakuTextField(
-            password, { password = it }, "Password (8+ characters)", painterResource(R.drawable.rounded_lock_24),
+            state.email, viewModel::onEmailChange, "Email",
+            painterResource(R.drawable.rounded_mail_24), keyboardType = KeyboardType.Email,
+        )
+        VakuTextField(
+            state.password, viewModel::onPasswordChange, "Password (8+ characters)", painterResource(R.drawable.rounded_lock_24),
             isPassword = true, keyboardType = KeyboardType.Password, imeAction = ImeAction.Done,
         )
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Checkbox(checked = agreed, onCheckedChange = { agreed = it })
+            Checkbox(checked = state.agreed, onCheckedChange = viewModel::onAgreedChange)
             Text(
                 "I agree to the Terms and Privacy Policy. I choose which albums Vaku can read.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
-        PrimaryButton("Create account", onClick = { loading = true }, loading = loading, enabled = valid)
+        state.error?.let {
+            Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+        }
+        PrimaryButton("Create account", onClick = viewModel::signUp, loading = state.loading, enabled = state.canSignUp)
         OrDivider()
-        GoogleButton(onClick = onSignedUp)
+        GoogleButton(onClick = viewModel::signInWithGoogle)
         Row(Modifier.align(Alignment.CenterHorizontally), verticalAlignment = Alignment.CenterVertically) {
             Text("Already have an account?", color = MaterialTheme.colorScheme.onSurfaceVariant)
             TextButton(onClick = onGoToSignIn) { Text("Sign in", fontWeight = FontWeight.SemiBold) }

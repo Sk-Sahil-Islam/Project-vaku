@@ -22,6 +22,8 @@ sealed class Screen {
     @Serializable
     data object PrivacyScreen : Screen()
 
+    @Serializable data object WelcomeScreen : Screen()
+
     @Serializable
     data object ProfileScreen : Screen()
 }

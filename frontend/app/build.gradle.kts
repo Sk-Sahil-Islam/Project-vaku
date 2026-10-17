@@ -72,4 +72,10 @@ dependencies {
 
     //datastore
     implementation("androidx.datastore:datastore-preferences:1.1.1")
+
+    //retrofit
+    implementation(libs.retrofit)
+    implementation(libs.okhttp)
+    implementation(libs.logging.interceptor)
+    implementation(libs.converter.gson)
 }

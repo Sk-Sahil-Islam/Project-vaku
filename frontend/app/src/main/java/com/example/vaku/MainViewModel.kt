@@ -1,0 +1,75 @@
+package com.example.vaku
+
+import androidx.compose.runtime.Immutable
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.example.vaku.data.UploadManager
+import com.example.vaku.data.pref.VakuPref
+import com.example.vaku.di.AuthState
+import com.example.vaku.di.AuthStateManager
+import com.example.vaku.domain.repository.AuthRepository
+import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+import javax.inject.Inject
+
+@Immutable
+data class Session(val isAuthenticated: Boolean, val onboardingDone: Boolean)
+
+@HiltViewModel
+class MainViewModel @Inject constructor(
+    private val authStateManager: AuthStateManager,
+    private val pref: VakuPref,
+    private val authRepository: AuthRepository,
+    private val uploads: UploadManager,
+) : ViewModel() {
+
+    private val ready = MutableStateFlow(false)
+    private val onboardingDone = MutableStateFlow(false)
+
+    val sessionExpired = authStateManager.sessionExpired
+    fun consumeSessionExpired() = authStateManager.consumeSessionExpired()
+
+    /** null while the stored token / onboarding flag are still being read. */
+    val session: StateFlow<Session?> = combine(
+        ready, onboardingDone, authStateManager.authState,
+    ) { isReady, onboarded, auth ->
+        if (!isReady) null else Session(auth is AuthState.Authenticated, onboarded)
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, null)
+
+    init {
+        viewModelScope.launch {
+            onboardingDone.value = pref.isOnboardingCompleted()
+            authStateManager.checkAuthStatus()
+            ready.value = true
+        }
+
+        // Session ended while an upload is running: stop it, otherwise every remaining photo 401s
+        viewModelScope.launch {
+            authStateManager.authState.collect { state ->
+                if (state is AuthState.Unauthenticated && uploads.state.value.running) uploads.cancel()
+            }
+        }
+    }
+
+    fun completeOnboarding() {
+        if (onboardingDone.value) return
+        onboardingDone.value = true
+        viewModelScope.launch { pref.setOnboardingCompleted() }
+    }
+
+    fun signOut() {
+        viewModelScope.launch {
+            val refresh = pref.getRefreshToken()
+            if (refresh != null) {
+                authRepository.logout(refresh).collect { /* tokens are cleared inside the repository */ }
+            }
+            pref.clearAll()                    // keeps the onboarding flag
+            authStateManager.checkAuthStatus() // no token -> Unauthenticated -> MainActivity navigates to Login
+        }
+    }
+}

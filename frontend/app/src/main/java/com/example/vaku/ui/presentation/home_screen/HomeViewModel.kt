@@ -3,6 +3,7 @@ package com.example.vaku.ui.presentation.home_screen
 import androidx.compose.runtime.Immutable
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.vaku.data.ActivityRepository
 import com.example.vaku.data.Album
 import com.example.vaku.data.CustomCollection
 import com.example.vaku.data.GalleryRepository
@@ -36,6 +37,7 @@ data class HomeUiState(
     val viewerIndex: Int? = null,
     val selectedIds: Set<Long> = emptySet(),
     val collections: List<CustomCollection> = emptyList(),
+    val favorites: Set<Long> = emptySet(),
 ) {
     val selecting: Boolean get() = selectedIds.isNotEmpty()
 }
@@ -44,6 +46,7 @@ data class HomeUiState(
 class HomeViewModel @Inject constructor(
     private val gallery: GalleryRepository,
     private val privacy: PrivacyRepository,
+    private val activity: ActivityRepository,
 ) : ViewModel() {
 
     private val tab = MutableStateFlow(HomeTab.Photos)
@@ -58,7 +61,12 @@ class HomeViewModel @Inject constructor(
         val selectedAlbum: Album?,
     )
 
-    private val content = combine(gallery.visibleImages, selectedAlbumId) { images, albumId ->
+    /** Photos in Recently Deleted disappear from the gallery. */
+    private val liveImages = combine(gallery.visibleImages, activity.trashed) { images, trashed ->
+        if (trashed.isEmpty()) images else images.filter { it.id !in trashed }
+    }
+
+    private val content = combine(liveImages, selectedAlbumId) { images, albumId ->
         val albums = images.toAlbums()
         val selected = albums.firstOrNull { it.id == albumId }
         val photos = if (selected != null) images.filter { it.albumId == selected.id } else images
@@ -80,8 +88,8 @@ class HomeViewModel @Inject constructor(
         )
     }
 
-    val uiState: StateFlow<HomeUiState> = combine(base, privacy.customCollections) { s, collections ->
-        s.copy(collections = collections)
+    val uiState: StateFlow<HomeUiState> = combine(base, privacy.customCollections, activity.favorites) { s, collections, favs ->
+        s.copy(collections = collections, favorites = favs)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), HomeUiState())
 
     fun selectTab(newTab: HomeTab) {
@@ -133,12 +141,29 @@ class HomeViewModel @Inject constructor(
         }
     }
 
-    // ---- Delete ----
-    /** Call after the system confirmed the deletion. */
-    fun onDeleted() {
+    // ---- Recently Deleted / Favorites / history ----
+    /** Moves photos to Recently Deleted. Nothing is erased from the device yet. */
+    fun trash(ids: Set<Long>) {
         clearSelection()
         viewerIndex.value = null
-        gallery.refresh()
+        viewModelScope.launch { activity.moveToTrash(ids) }
+    }
+
+    fun restore(ids: Set<Long>) {
+        viewModelScope.launch { activity.restore(ids) }
+    }
+
+    fun toggleFavorite(id: Long) {
+        val isFav = id in uiState.value.favorites
+        viewModelScope.launch { activity.setFavorite(setOf(id), !isFav) }
+    }
+
+    fun recordViewed(id: Long) {
+        viewModelScope.launch { activity.recordViewed(id) }
+    }
+
+    fun recordShared(ids: Set<Long>) {
+        viewModelScope.launch { activity.recordShared(ids) }
     }
 
     fun refresh() = gallery.refresh()
