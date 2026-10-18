@@ -3,24 +3,72 @@ package com.example.vaku.ui.theme
 import android.app.Activity
 import android.os.Build
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Shapes
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.example.vaku.ui.theme.Typography
+
+
+// ---- Vaku palette: navy first, one cool accent ----
+val Navy950 = Color(0xFF040C24)
+val Navy900 = Color(0xFF071336)
+val Navy800 = Color(0xFF0A1F5C)
+val Navy700 = Color(0xFF102A7A)
+val Navy600 = Color(0xFF1C3FA0)
+val Sky = Color(0xFF6BB3FF)
+val Ice = Color(0xFFE9F0FF)
+val Mint = Color(0xFF3DDBB0)
+val Rose = Color(0xFFFF6B81)
+
+val NavyGradient = Brush.verticalGradient(listOf(Navy700, Navy900, Navy950))
+val AccentGradient = Brush.linearGradient(listOf(Navy600, Sky))
 
 private val DarkColorScheme = darkColorScheme(
-    primary = Purple80,
-    secondary = PurpleGrey80,
-    tertiary = Pink80
+    primary = Sky,
+    onPrimary = Navy950,
+    primaryContainer = Navy700,
+    onPrimaryContainer = Ice,
+    secondary = Color(0xFF8FB8FF),
+    onSecondary = Navy950,
+    tertiary = Mint,
+    background = Navy950,
+    onBackground = Color(0xFFE8EEFF),
+    surface = Color(0xFF0B1638),
+    onSurface = Color(0xFFE8EEFF),
+    surfaceVariant = Color(0xFF14224F),
+    onSurfaceVariant = Color(0xFF9DAEDA),
+    outline = Color(0xFF2A3C75),
+    error = Rose,
 )
 
 private val LightColorScheme = lightColorScheme(
-    primary = Purple40,
-    secondary = PurpleGrey40,
-    tertiary = Pink40
+    primary = Navy800,
+    onPrimary = Color.White,
+    primaryContainer = Ice,
+    onPrimaryContainer = Navy900,
+    secondary = Navy600,
+    onSecondary = Color.White,
+    tertiary = Mint,
+    background = Color(0xFFF5F8FF),
+    onBackground = Navy900,
+    surface = Color.White,
+    onSurface = Navy900,
+    surfaceVariant = Color(0xFFE6ECFA),
+    onSurfaceVariant = Color(0xFF55658A),
+    outline = Color(0xFFC3CDE6),
+    error = Rose,
 
     /* Other default colors to override
     background = Color(0xFFFFFBFE),
@@ -33,6 +81,37 @@ private val LightColorScheme = lightColorScheme(
     */
 )
 
+private val VakuTypography = androidx.compose.material3.Typography(
+    displaySmall = TextStyle(
+        fontWeight = FontWeight.Bold,
+        fontSize = 34.sp,
+        lineHeight = 40.sp,
+        letterSpacing = (-0.8).sp
+    ),
+    headlineMedium = TextStyle(
+        fontWeight = FontWeight.Bold,
+        fontSize = 28.sp,
+        lineHeight = 34.sp,
+        letterSpacing = (-0.5).sp
+    ),
+    headlineSmall = TextStyle(
+        fontWeight = FontWeight.SemiBold,
+        fontSize = 22.sp,
+        lineHeight = 28.sp,
+        letterSpacing = (-0.3).sp
+    ),
+    titleLarge = TextStyle(
+        fontWeight = FontWeight.SemiBold,
+        fontSize = 20.sp,
+        letterSpacing = (-0.2).sp
+    ),
+    titleMedium = TextStyle(fontWeight = FontWeight.SemiBold, fontSize = 16.sp),
+    bodyLarge = TextStyle(fontSize = 16.sp, lineHeight = 24.sp),
+    bodyMedium = TextStyle(fontSize = 14.sp, lineHeight = 20.sp),
+    labelLarge = TextStyle(fontWeight = FontWeight.SemiBold, fontSize = 15.sp),
+    labelMedium = TextStyle(fontWeight = FontWeight.Medium, fontSize = 12.sp),
+)
+
 @Composable
 fun VakuTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),
@@ -40,19 +119,14 @@ fun VakuTheme(
     dynamicColor: Boolean = true,
     content: @Composable () -> Unit
 ) {
-    val colorScheme = when {
-        dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> {
-            val context = LocalContext.current
-            if (darkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
-        }
-
-        darkTheme -> DarkColorScheme
-        else -> LightColorScheme
-    }
-
     MaterialTheme(
-        colorScheme = colorScheme,
-        typography = Typography,
-        content = content
+        colorScheme = if (darkTheme) DarkColorScheme else LightColorScheme,
+        typography = VakuTypography,
+        shapes = Shapes(
+            small = RoundedCornerShape(12.dp),
+            medium = RoundedCornerShape(18.dp),
+            large = RoundedCornerShape(28.dp),
+        ),
+        content = content,
     )
 }
