@@ -1,14 +1,14 @@
 
-from pydantic import BaseModel, Field, ConfigDict
+from pydantic import BaseModel, Field, ConfigDict, EmailStr
 
 
 class RegisterRequest(BaseModel):
-    username: str = Field(min_length=3, max_length=100)
+    email: EmailStr
     password: str = Field(min_length=8, max_length=128)
 
 
 class LoginRequest(BaseModel):
-    username: str = Field(min_length=1, max_length=100)
+    email: EmailStr
     password: str = Field(min_length=1, max_length=128)
 
 
@@ -28,6 +28,6 @@ class RefreshRequest(BaseModel):
 
 class UserResponse(BaseModel):
     id: str
-    username: str
+    email: str
 
     model_config = ConfigDict(from_attributes=True)

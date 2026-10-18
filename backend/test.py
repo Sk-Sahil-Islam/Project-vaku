@@ -1,22 +1,63 @@
+# import requests
+
+url = "https://refactored-robot-v6v9p7657wg5f6xvx-8000.app.github.dev/auth/register"
+
+# json = {
+#     'email': 'abdc@gmail.com',
+#     'password': '123sssfda'
+# }
+
+# response = requests.post(url, json=json)
+
+# print(response.json())
 import requests
+from pathlib import Path
 
-url = "https://refactored-robot-v6v9p7657wg5f6xvx-8000.app.github.dev/auth/login"
+API_BASE_URL = "https://refactored-robot-v6v9p7657wg5f6xvx-8000.app.github.dev"
+access_token = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiI5MTkzNzJlYy1iYTk4LTQxYjYtYTY3Ny0wNDY4ODU5YmY0ZDkiLCJ0eXBlIjoiYWNjZXNzIiwianRpIjoiMTkzZDI5MjUtZDZkMy00YTBhLWE2NmUtMDliY2M3YzQ2NTIwIiwiaWF0IjoxNzkyMzQ2NTAyLCJleHAiOjE3OTIzNDY1NjJ9.o1SxgaMcDCdBXfJx1_mMbu-KSvKynRSFNVicKdGENVc"
 
-# with open("/workspaces/Project-vaku/backend/content/image_10.jpg", "rb") as f1, \
-#      open("/workspaces/Project-vaku/backend/content/image_20.jpg", "rb") as f2:
+IMAGE_DIR = Path("/workspaces/Project-vaku/backend/content")
+EXTENSIONS = {".jpg", ".jpeg", ".png", ".webp", ".bmp"}
 
-#     files = [
-#         ("files", ("image_10.jpg", f1, "image/jpeg")),
-#         ("files", ("image_20.jpg", f2, "image/jpeg")),
-#     ]
+# Find all images in /content
+image_paths = [
+    path for path in IMAGE_DIR.iterdir()
+    if path.is_file() and path.suffix.lower() in EXTENSIONS
+]
 
-json = {
-    'username': 'pasdsdfdfddesk',
-    'password': '123sssfda'
-}
-response = requests.post(url, json=json)
+print(f"Found {len(image_paths)} images")
 
+if not image_paths:
+    print("No images found in /content")
 
-# print(response.status_code)
-print(response.json())
-# print(response)
+else:
+    url = f"{API_BASE_URL.rstrip('/')}/api/v1/images/upload"
+
+    headers = {
+        "access_token": f"{access_token}"
+    }
+
+    files = []
+    try:
+        # Multipart field name must be 'files', matching FastAPI.
+        for path in image_paths:
+            file_handle = open(path, "rb")
+            files.append(
+                ("files", (path.name, file_handle, "application/octet-stream"))
+            )
+
+        response = requests.post(
+            url,
+            headers=headers,
+            files=files,
+            timeout=300,
+        )
+
+        print("Status:", response.status_code)
+        print(response.text)
+
+        response.raise_for_status()
+
+    finally:
+        for _, (_, file_handle, _) in files:
+            file_handle.close()

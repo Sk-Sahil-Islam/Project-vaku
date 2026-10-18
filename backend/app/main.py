@@ -4,6 +4,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 
 from app.api.auth import router as auth_router
+from app.api.images import router as images_router
 from app.db.database import Base, engine
 
 # Import models so SQLAlchemy registers their tables.
@@ -25,6 +26,7 @@ app = FastAPI(
 )
 
 app.include_router(auth_router)
+app.include_router(images_router)
 
 
 @app.get("/")

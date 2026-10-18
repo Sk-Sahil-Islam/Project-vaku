@@ -16,8 +16,8 @@ class User(Base):
         default=lambda: str(uuid.uuid4()),
     )
 
-    username: Mapped[str] = mapped_column(
-        String(100),
+    email: Mapped[str] = mapped_column(
+        String(255),
         unique=True,
         index=True,
         nullable=False,

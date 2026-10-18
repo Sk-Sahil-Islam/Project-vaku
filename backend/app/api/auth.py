@@ -54,7 +54,7 @@ def issue_token_pair(
         ),
         user=UserResponse(
             id=user.id,
-            username=user.username,
+            email=user.email,
         ),
     )
 
@@ -68,26 +68,21 @@ def register(
     data: RegisterRequest,
     db: Session = Depends(get_db),
 ):
-    username = data.username.strip()
+    email = str(data.email).strip().lower()
 
-    if len(username) < 3:
-        raise HTTPException(
-            status_code=422,
-            detail="Username must contain at least 3 non-space characters",
-        )
 
     existing_user = db.query(User).filter(
-        User.username == username
+        User.email == email
     ).first()
 
     if existing_user:
         raise HTTPException(
             status_code=409,
-            detail="Username already exists",
+            detail="Email already exists",
         )
 
     user = User(
-        username=username,
+        email=email,
         password_hash=hash_password(data.password),
     )
 
@@ -104,7 +99,7 @@ def register(
         db.rollback()
         raise HTTPException(
             status_code=409,
-            detail="Username already exists",
+            detail="Email already exists",
         )
     
 
@@ -115,7 +110,7 @@ def login(
     db: Session = Depends(get_db),
 ):
     user = db.query(User).filter(
-        User.username == data.username.strip()
+        User.email == data.email.strip()
     ).first()
 
     if user is None or not verify_password(
@@ -126,7 +121,7 @@ def login(
     ):
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Incorrect username or password",
+            detail="Incorrect email or password",
         )
 
     tokens = issue_token_pair(user, db)
