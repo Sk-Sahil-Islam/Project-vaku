@@ -22,7 +22,7 @@ import com.example.vaku.ui.theme.Typography
 
 
 // ---- Vaku palette: navy first, one cool accent ----
-val Navy950 = Color(0xFF040C24)
+val Navy950 = Color(0xFF121212)
 val Navy900 = Color(0xFF071336)
 val Navy800 = Color(0xFF0A1F5C)
 val Navy700 = Color(0xFF102A7A)
@@ -61,7 +61,7 @@ private val LightColorScheme = lightColorScheme(
     secondary = Navy600,
     onSecondary = Color.White,
     tertiary = Mint,
-    background = Color(0xFFF5F8FF),
+    background = Color(0xFFFAFAFA),
     onBackground = Navy900,
     surface = Color.White,
     onSurface = Navy900,

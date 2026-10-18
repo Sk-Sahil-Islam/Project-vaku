@@ -2,7 +2,11 @@ package com.example.vaku.ui.presentation.home_screen
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
@@ -22,6 +26,7 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -33,7 +38,6 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.InputChip
@@ -42,11 +46,11 @@ import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -55,10 +59,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -72,17 +80,52 @@ import com.example.vaku.ui.presentation.common.MediaPermissionGate
 import com.example.vaku.ui.presentation.common.MediaThumbnail
 import com.example.vaku.ui.presentation.common.NameDialog
 import com.example.vaku.ui.presentation.common.PhotoViewer
+import com.example.vaku.ui.presentation.common.glass
+import com.example.vaku.ui.presentation.common.hazeGlass
 import com.example.vaku.ui.presentation.common.sharePhotos
 import com.example.vaku.ui.theme.AccentGradient
+import com.example.vaku.ui.theme.Mint
+import dev.chrisbanes.haze.HazeState
+import dev.chrisbanes.haze.HazeStyle
+import dev.chrisbanes.haze.HazeTint
+import dev.chrisbanes.haze.hazeEffect
+import dev.chrisbanes.haze.hazeSource
 import kotlinx.coroutines.launch
 
 private fun plural(n: Int, word: String) = "%,d $word${if (n == 1) "" else "s"}".format(n)
 
+// ───────────────────────────── Haze backdrop ─────────────────────────────
+
+/**
+ * Everything the glass pieces should blur must be drawn INSIDE hazeSource, including the background.
+ * hazeSource must come before background, so the background is part of what gets recorded.
+ * The header, selection bar and bottom bar must stay OUTSIDE (siblings), or Haze would try to blur itself.
+ */
+@Composable
+private fun HazeBackdrop(
+    hazeState: HazeState,
+    content: @Composable () -> Unit,
+) {
+    Box(
+        Modifier
+            .fillMaxSize()
+            .hazeSource(state = hazeState)
+            .background(MaterialTheme.colorScheme.background),
+    ) {
+        content()
+    }
+}
+
+// ───────────────────────────── Screen ─────────────────────────────
+
 @Composable
 fun HomeScreen(
+    hazeState: HazeState, // shared with MainActivity so the bottom bar blurs the same content
+    dark: Boolean, // the in-app switch, not the system theme
     onProfileClick: () -> Unit,
     onSearchClick: () -> Unit,
     modifier: Modifier = Modifier,
+    contentPadding: PaddingValues = PaddingValues(),
     userName: String = "Aarav",
     viewModel: HomeViewModel = hiltViewModel(),
 ) {
@@ -93,6 +136,11 @@ fun HomeScreen(
 
     var pickerIds by remember { mutableStateOf<Set<Long>?>(null) }
     var newCollectionIds by remember { mutableStateOf<Set<Long>?>(null) }
+
+    // Header is drawn over the grid, so its height is measured and used as the grid's top padding
+    var headerPx by remember { mutableIntStateOf(0) }
+    val headerHeight = with(LocalDensity.current) { headerPx.toDp() }
+    val bottomInset = contentPadding.calculateBottomPadding()
 
     fun notify(message: String, undo: (() -> Unit)? = null) {
         scope.launch {
@@ -152,38 +200,61 @@ fun HomeScreen(
         )
     }
 
-    Box(modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
-        Column(Modifier.fillMaxSize()) {
-            GalleryHeader(
-                userName = userName,
-                tab = state.tab,
-                onTabSelected = viewModel::selectTab,
-                onSearchClick = onSearchClick,
-                onProfileClick = onProfileClick,
-            )
-            Box(Modifier.weight(1f).fillMaxWidth()) {
-                MediaPermissionGate(onAccessChanged = viewModel::refresh) {
-                    when {
-                        state.isLoading -> LoadingBox()
-                        state.tab == HomeTab.Albums -> AlbumsGrid(state.albums, onAlbumClick = viewModel::openAlbum)
-                        state.photos.isEmpty() -> CenteredMessage(
+    // No background here: it lives inside HazeBackdrop so the glass pieces can blur it
+    Box(modifier.fillMaxSize()) {
+        // Content fills the whole screen and is recorded as the blur source
+        HazeBackdrop(hazeState) {
+            MediaPermissionGate(onAccessChanged = viewModel::refresh) {
+                when {
+                    state.isLoading -> Box(Modifier.fillMaxSize().padding(top = headerHeight)) { LoadingBox() }
+
+                    state.tab == HomeTab.Albums -> AlbumsGrid(
+                        albums = state.albums,
+                        topPadding = headerHeight,
+                        bottomPadding = bottomInset,
+                        onAlbumClick = viewModel::openAlbum,
+                    )
+
+                    state.photos.isEmpty() -> Box(Modifier.fillMaxSize().padding(top = headerHeight)) {
+                        CenteredMessage(
                             title = "No photos yet",
                             body = "Photos you take or save will show up here.",
                         )
-                        else -> PhotosGrid(
-                            state = state,
-                            onPhotoClick = viewModel::openViewer,
-                            onToggleSelected = viewModel::toggleSelected,
-                            onClearAlbum = viewModel::clearAlbum,
-                        )
                     }
+
+                    else -> PhotosGrid(
+                        topPadding = headerHeight,
+                        bottomPadding = bottomInset,
+                        state = state,
+                        onPhotoClick = viewModel::openViewer,
+                        onToggleSelected = viewModel::toggleSelected,
+                        onClearAlbum = viewModel::clearAlbum,
+                    )
                 }
             }
         }
 
+        // Siblings of HazeBackdrop, NOT children
+        GalleryHeader(
+            hazeState = hazeState,
+            userName = userName,
+            tab = state.tab,
+            count = if (state.tab == HomeTab.Photos) state.photos.size else state.albums.size,
+            isDark = dark,
+            onTabSelected = viewModel::selectTab,
+            onSearchClick = onSearchClick,
+            onProfileClick = onProfileClick,
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .onSizeChanged { headerPx = it.height },
+        )
+
         HomeSelectionBar(
+            hazeState = hazeState,
             visible = state.selecting,
             count = state.selectedIds.size,
+            isDark = dark,
+            bottomInset = bottomInset,
             onClose = viewModel::clearSelection,
             onAdd = { pickerIds = state.selectedIds },
             onShare = { share(state.selectedIds) },
@@ -191,7 +262,13 @@ fun HomeScreen(
             modifier = Modifier.align(Alignment.BottomCenter),
         )
 
-        SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding(16.dp))
+        SnackbarHost(
+            snackbar,
+            Modifier
+                .align(Alignment.BottomCenter)
+                .padding(bottom = bottomInset)
+                .padding(16.dp),
+        )
     }
 
     state.viewerIndex?.let { index ->
@@ -212,70 +289,159 @@ fun HomeScreen(
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+// ───────────────────────────── Header ─────────────────────────────
+
 @Composable
 private fun GalleryHeader(
+    hazeState: HazeState,
     userName: String,
     tab: HomeTab,
+    count: Int,
+    isDark: Boolean,
     onTabSelected: (HomeTab) -> Unit,
     onSearchClick: () -> Unit,
     onProfileClick: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
-    Column(
-        Modifier
+    val colors = MaterialTheme.colorScheme
+
+    Box(
+        modifier
             .fillMaxWidth()
-            .statusBarsPadding()
-            .padding(horizontal = 16.dp)
-            .padding(top = 8.dp, bottom = 4.dp),
+            // Real blur of whatever scrolls behind the header (status bar area included)
+            .hazeEffect(
+                state = hazeState,
+                style = HazeStyle(
+                    blurRadius = 8.dp,
+                    tint = HazeTint(colors.background.copy(alpha = 0.55f)),
+                    noiseFactor = -1f,
+                ),
+            ),
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                "Photos",
-                style = MaterialTheme.typography.headlineMedium,
-                fontWeight = FontWeight.SemiBold,
-                modifier = Modifier.weight(1f),
-            )
-            Box(
-                Modifier.size(40.dp).clip(CircleShape).background(AccentGradient).clickable(onClick = onProfileClick),
-                contentAlignment = Alignment.Center,
-            ) { Text(userName.take(1), color = Color.White, style = MaterialTheme.typography.titleMedium) }
-        }
-        Spacer(Modifier.height(12.dp))
-        Surface(
-            onClick = onSearchClick,
-            shape = CircleShape,
-            color = MaterialTheme.colorScheme.surfaceVariant,
-            modifier = Modifier.fillMaxWidth().height(52.dp),
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .statusBarsPadding()
+                .padding(horizontal = 16.dp)
+                .padding(top = 6.dp, bottom = 14.dp),
         ) {
-            Row(Modifier.padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-                Icon(
-                    painterResource(R.drawable.rounded_search_24),
-                    null, tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Spacer(Modifier.width(12.dp))
-                Text(
-                    "Search your photos",
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+            // Search pill with the avatar inside
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .height(48.dp)
+                    .glass(CircleShape, isDark)
+                    .clickable(onClick = onSearchClick),
+            ) {
+                Row(
+                    Modifier.fillMaxSize().padding(start = 16.dp, end = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(
+                        painterResource(R.drawable.rounded_search_24), null,
+                        Modifier.size(22.dp), tint = colors.onSurface.copy(alpha = 0.72f),
+                    )
+                    Spacer(Modifier.width(12.dp))
+                    Text(
+                        "Search your photos",
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = colors.onSurface.copy(alpha = 0.72f),
+                        modifier = Modifier.weight(1f),
+                    )
+                    Box(
+                        Modifier
+                            .size(36.dp)
+                            .clip(CircleShape)
+                            .background(AccentGradient)
+                            .clickable(onClick = onProfileClick),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            userName.take(1).uppercase(),
+                            color = Color.White,
+                            style = MaterialTheme.typography.titleSmall,
+                        )
+                    }
+                }
             }
-        }
-        Spacer(Modifier.height(8.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            HomeTab.entries.forEach { t ->
-                FilterChip(
-                    selected = tab == t,
-                    onClick = { onTabSelected(t) },
-                    label = { Text(t.name) },
+
+            Spacer(Modifier.height(10.dp))
+
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                TabSwitch(tab, isDark, onTabSelected)
+                Spacer(Modifier.weight(1f))
+                Text(
+                    "%,d %s".format(count, if (tab == HomeTab.Photos) "photos" else "albums"),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = colors.onSurface.copy(alpha = 0.8f),
+                    modifier = Modifier
+                        .glass(CircleShape, isDark, elevation = 8.dp)
+                        .padding(horizontal = 12.dp, vertical = 7.dp),
                 )
             }
         }
     }
 }
 
+/** Glass segmented switch with a lens that slides (and overshoots a little) to the selected tab. */
+@Composable
+private fun TabSwitch(selected: HomeTab, isDark: Boolean, onSelect: (HomeTab) -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    val tabWidth = 88.dp
+    val tabHeight = 34.dp
+    val selectedIndex = HomeTab.entries.indexOf(selected)
+
+    val lensX by animateDpAsState(
+        targetValue = tabWidth * selectedIndex,
+        animationSpec = spring(dampingRatio = 0.62f, stiffness = Spring.StiffnessMediumLow),
+        label = "tabLens",
+    )
+    val lensFill = Brush.verticalGradient(
+        listOf(Mint.copy(alpha = 1f), Mint.copy(alpha = 0.75f))
+    )
+
+    Box(Modifier.glass(CircleShape, isDark, elevation = 8.dp).padding(3.dp)) {
+        Box(
+            Modifier
+                .offset(x = lensX)
+                .size(tabWidth, tabHeight)
+                .clip(CircleShape)
+                .background(lensFill)
+                .border(0.8.dp, Color.White.copy(alpha = if (isDark) 0.35f else 0.9f), CircleShape),
+        )
+        Row {
+            HomeTab.entries.forEach { t ->
+                val active = t == selected
+                val fg by animateColorAsState(
+                    if (active) Color.Black else colors.onSurface.copy(alpha = 0.72f),
+                    label = "tabFg",
+                )
+                Box(
+                    Modifier
+                        .size(tabWidth, tabHeight)
+                        .clip(CircleShape)
+                        .clickable { onSelect(t) },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        t.name,
+                        color = fg,
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
+                    )
+                }
+            }
+        }
+    }
+}
+
+// ───────────────────────────── Photos ─────────────────────────────
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun PhotosGrid(
+    topPadding: Dp,
+    bottomPadding: Dp,
     state: HomeUiState,
     onPhotoClick: (Int) -> Unit,
     onToggleSelected: (Long) -> Unit,
@@ -285,10 +451,15 @@ private fun PhotosGrid(
         state.photos.withIndex().associate { it.value.id to it.index }
     }
 
+    // Edge-to-edge square tiles with thin gaps: a classic gallery look.
+    // The top padding leaves room for the header at first; after that, photos scroll under it.
     LazyVerticalGrid(
         columns = GridCells.Fixed(3),
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(bottom = if (state.selecting) 110.dp else 16.dp),
+        contentPadding = PaddingValues(
+            top = topPadding,
+            bottom = if (state.selecting) bottomPadding + 110.dp else bottomPadding,
+        ),
         horizontalArrangement = Arrangement.spacedBy(2.dp),
         verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {
@@ -308,12 +479,22 @@ private fun PhotosGrid(
         }
         state.sections.forEach { section ->
             item(key = "day_${section.dayStart}", span = { GridItemSpan(maxLineSpan) }, contentType = "header") {
-                Text(
-                    section.title,
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 8.dp),
-                )
+                Row(
+                    Modifier.padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        section.title,
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Text(
+                        "${section.photos.size}",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
             }
             items(section.photos, key = { it.id }, contentType = { "photo" }) { photo ->
                 SelectablePhoto(
@@ -372,10 +553,14 @@ private fun SelectablePhoto(
     }
 }
 
+/** Frosted-glass action bar (real Haze blur) that floats above the bottom navigation pill. */
 @Composable
 private fun HomeSelectionBar(
+    hazeState: HazeState,
     visible: Boolean,
     count: Int,
+    isDark: Boolean,
+    bottomInset: Dp,
     onClose: () -> Unit,
     onAdd: () -> Unit,
     onShare: () -> Unit,
@@ -388,63 +573,84 @@ private fun HomeSelectionBar(
         enter = slideInVertically { it } + fadeIn(),
         exit = slideOutVertically { it } + fadeOut(),
     ) {
-        Surface(
-            shape = RoundedCornerShape(28.dp),
-            color = MaterialTheme.colorScheme.surface,
-            tonalElevation = 6.dp,
-            shadowElevation = 12.dp,
-            modifier = Modifier.fillMaxWidth().padding(16.dp),
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .padding(bottom = bottomInset)
+                .padding(16.dp)
+                .hazeGlass(hazeState, RoundedCornerShape(28.dp), isDark)
+                .padding(horizontal = 8.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            Row(
-                Modifier.padding(horizontal = 8.dp, vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                IconButton(onClick = onClose) { Icon(painterResource(R.drawable.rounded_close_24), "Cancel selection") }
-                Text("$count selected", style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
-                TextButton(onClick = onAdd) { Text("Add to…") }
-                IconButton(onClick = onShare) { Icon(painterResource(R.drawable.rounded_share_24), "Share") }
-                IconButton(onClick = onDelete) {
-                    Icon(
-                        painterResource(R.drawable.rounded_delete_24), "Move to Recently Deleted",
-                        tint = MaterialTheme.colorScheme.error,
-                    )
-                }
+            IconButton(onClick = onClose) { Icon(painterResource(R.drawable.rounded_close_24), "Cancel selection") }
+            Text("$count selected", style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
+            TextButton(onClick = onAdd) { Text("Add to…") }
+            IconButton(onClick = onShare) { Icon(painterResource(R.drawable.rounded_share_24), "Share") }
+            IconButton(onClick = onDelete) {
+                Icon(
+                    painterResource(R.drawable.rounded_delete_24), "Move to Recently Deleted",
+                    tint = MaterialTheme.colorScheme.error,
+                )
             }
         }
     }
 }
 
+// ───────────────────────────── Albums ─────────────────────────────
+
 @Composable
-private fun AlbumsGrid(albums: List<Album>, onAlbumClick: (Long) -> Unit) {
+private fun AlbumsGrid(
+    albums: List<Album>,
+    topPadding: Dp,
+    bottomPadding: Dp,
+    onAlbumClick: (Long) -> Unit,
+) {
     if (albums.isEmpty()) {
-        CenteredMessage("No albums", "Albums on your phone will appear here.")
+        Box(Modifier.fillMaxSize().padding(top = topPadding)) {
+            CenteredMessage("No albums", "Albums on your phone will appear here.")
+        }
         return
     }
     LazyVerticalGrid(
         columns = GridCells.Fixed(2),
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 16.dp),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = topPadding + 4.dp, bottom = bottomPadding + 16.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         items(albums, key = { it.id }) { album ->
-            Column(Modifier.clip(RoundedCornerShape(20.dp)).clickable { onAlbumClick(album.id) }) {
+            val shape = RoundedCornerShape(22.dp)
+            Box(
+                Modifier
+                    .aspectRatio(1f)
+                    .clip(shape)
+                    .background(MaterialTheme.colorScheme.surfaceVariant)
+                    .clickable { onAlbumClick(album.id) },
+            ) {
+                album.cover?.let { MediaThumbnail(it, Modifier.fillMaxSize()) }
                 Box(
                     Modifier
-                        .fillMaxWidth()
-                        .aspectRatio(1f)
-                        .clip(RoundedCornerShape(20.dp))
-                        .background(MaterialTheme.colorScheme.surfaceVariant),
-                ) {
-                    album.cover?.let { MediaThumbnail(it, Modifier.fillMaxSize()) }
-                }
-                Spacer(Modifier.height(8.dp))
-                Text(album.name, style = MaterialTheme.typography.titleMedium, maxLines = 1)
-                Text(
-                    "%,d".format(album.count),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        .matchParentSize()
+                        .background(
+                            Brush.verticalGradient(
+                                0.5f to Color.Transparent,
+                                1f to Color.Black.copy(alpha = 0.65f),
+                            ),
+                        ),
                 )
+                Column(Modifier.align(Alignment.BottomStart).padding(14.dp)) {
+                    Text(
+                        album.name,
+                        style = MaterialTheme.typography.titleMedium,
+                        color = Color.White,
+                        maxLines = 1,
+                    )
+                    Text(
+                        "%,d".format(album.count),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = Color.White.copy(alpha = 0.75f),
+                    )
+                }
             }
         }
     }
