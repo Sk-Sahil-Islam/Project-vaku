@@ -3,22 +3,29 @@ package com.example.vaku.ui.presentation.privacy_screen
 import androidx.activity.compose.BackHandler
 import androidx.annotation.DrawableRes
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
@@ -32,10 +39,12 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -48,7 +57,6 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -64,6 +72,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -81,8 +90,12 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -90,26 +103,51 @@ import com.example.vaku.R
 import com.example.vaku.data.MediaImage
 import com.example.vaku.data.UploadState
 import com.example.vaku.ui.presentation.common.CenteredMessage
+import com.example.vaku.ui.presentation.common.GlassIconButton
+import com.example.vaku.ui.presentation.common.GlassPill
 import com.example.vaku.ui.presentation.common.LoadingBox
 import com.example.vaku.ui.presentation.common.MediaPermissionGate
 import com.example.vaku.ui.presentation.common.MediaThumbnail
 import com.example.vaku.ui.presentation.common.NameDialog
+import com.example.vaku.ui.presentation.common.hazeGlass
 import com.example.vaku.ui.presentation.common.rememberMediaDeleter
 import com.example.vaku.ui.theme.Mint
 import com.example.vaku.ui.theme.NavyGradient
 import com.example.vaku.ui.theme.Sky
+import dev.chrisbanes.haze.HazeState
+import dev.chrisbanes.haze.HazeStyle
+import dev.chrisbanes.haze.HazeTint
+import dev.chrisbanes.haze.hazeEffect
+import dev.chrisbanes.haze.hazeSource
 import kotlinx.coroutines.launch
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.sin
 
 private fun plural(n: Int, word: String) = "%,d $word${if (n == 1) "" else "s"}".format(n)
 
 private val OnNavyButtonText = Color(0xFF0A1F5C)
 
+// Accent colours borrowed from the Welcome screen palettes
+private val Rose = Color(0xFFFF6B81)
+private val Violet = Color(0xFFB18CFF)
+private val Amber = Color(0xFFFFB27A)
+
+// ───────────────────────────── Screen ─────────────────────────────
+
 @Composable
-fun CollectionsScreen(viewModel: CollectionsViewModel = hiltViewModel()) {
+fun CollectionsScreen(
+    hazeState: HazeState, // shared with MainActivity so the bottom bar blurs the same content
+    dark: Boolean, // the in-app switch, not the system theme
+    contentPadding: PaddingValues,
+    viewModel: CollectionsViewModel = hiltViewModel(),
+) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
+
     val detail = state.detail
+    val bottomInset = contentPadding.calculateBottomPadding()
     val customCollections = remember(state.albums) { state.albums.filter { it.isCustom } }
     var pendingPurge by remember { mutableStateOf<Set<Long>>(emptySet()) }
 
@@ -148,11 +186,15 @@ fun CollectionsScreen(viewModel: CollectionsViewModel = hiltViewModel()) {
     }
 
     MediaPermissionGate(onAccessChanged = viewModel::refresh) {
-        Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+        // No background / glow here: they live inside HazeBackdrop so the glass pieces can blur them
+        Box(Modifier.fillMaxSize()) {
             when {
                 state.isLoading -> LoadingBox()
 
                 detail != null -> AlbumDetail(
+                    hazeState = hazeState,
+                    dark = dark,
+                    bottomInset = bottomInset,
                     detail = detail,
                     collections = customCollections,
                     upload = state.upload,
@@ -222,6 +264,9 @@ fun CollectionsScreen(viewModel: CollectionsViewModel = hiltViewModel()) {
                 )
 
                 else -> AlbumsOverview(
+                    hazeState = hazeState,
+                    dark = dark,
+                    bottomInset = bottomInset,
                     state = state,
                     onOpenAlbum = viewModel::openAlbum,
                     onStartSelection = viewModel::startAlbumSelection,
@@ -253,8 +298,130 @@ fun CollectionsScreen(viewModel: CollectionsViewModel = hiltViewModel()) {
                     onCancelUpload = viewModel::cancelUpload,
                 )
             }
-            SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding(16.dp))
+
+            SnackbarHost(
+                snackbar,
+                Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(bottom = bottomInset)
+                    .padding(16.dp),
+            )
         }
+    }
+}
+
+// ───────────────────────────── Building blocks ─────────────────────────────
+
+/** Two very soft colour washes behind everything, so glass has something to refract. */
+@Composable
+private fun AmbientGlow(dark: Boolean) {
+    Canvas(Modifier.fillMaxSize()) {
+        val strength = if (dark) 0.16f else 0.13f
+        val top = Offset(size.width * 0.95f, 0f)
+        drawCircle(
+            brush = Brush.radialGradient(listOf(Sky.copy(alpha = strength), Color.Transparent), center = top, radius = size.width * 0.9f),
+            radius = size.width * 0.9f,
+            center = top,
+        )
+        val bottom = Offset(0f, size.height * 0.85f)
+        drawCircle(
+            brush = Brush.radialGradient(listOf(Mint.copy(alpha = strength * 0.7f), Color.Transparent), center = bottom, radius = size.width * 0.8f),
+            radius = size.width * 0.8f,
+            center = bottom,
+        )
+    }
+}
+
+/**
+ * Everything the glass pieces should blur must be drawn INSIDE hazeSource, including the background.
+ * hazeSource must come before background, so the background is part of what gets recorded.
+ * The header, the selection bar and the bottom bar must stay OUTSIDE (siblings), or Haze would try to blur itself.
+ */
+@Composable
+private fun HazeBackdrop(
+    hazeState: HazeState,
+    dark: Boolean,
+    content: @Composable () -> Unit,
+) {
+    Box(
+        Modifier
+            .fillMaxSize()
+            .hazeSource(state = hazeState)
+            .background(MaterialTheme.colorScheme.background),
+    ) {
+        AmbientGlow(dark)
+        content()
+    }
+}
+
+/** Fade + rise into place, same as the Welcome screen. */
+@Composable
+private fun Reveal(visible: Boolean, delayMillis: Int, content: @Composable () -> Unit) {
+    AnimatedVisibility(
+        visible = visible,
+        enter = fadeIn(tween(600, delayMillis)) +
+                slideInVertically(tween(600, delayMillis, FastOutSlowInEasing)) { it / 6 },
+        exit = ExitTransition.None,
+    ) { content() }
+}
+
+/** Lets a nested horizontal list run edge to edge inside a grid that has horizontal content padding. */
+private fun Modifier.bleed(horizontal: Dp): Modifier = layout { measurable, constraints ->
+    val extra = (horizontal * 2).roundToPx()
+    val placeable = measurable.measure(constraints.copy(maxWidth = constraints.maxWidth + extra))
+    layout(constraints.maxWidth, placeable.height) { placeable.place(-horizontal.roundToPx(), 0) }
+}
+
+/** Floating header container: blurs whatever is behind it (the whole backdrop, not just the grid items). */
+@Composable
+private fun HeaderContainer(
+    hazeState: HazeState,
+    modifier: Modifier = Modifier,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .hazeEffect(
+                state = hazeState,
+                style = HazeStyle(
+                    blurRadius = 8.dp,
+                    tint = HazeTint(colors.background.copy(alpha = 0.55f)),
+                    noiseFactor = -1f,
+                ),
+            ),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .statusBarsPadding()
+                .padding(horizontal = 16.dp)
+                .padding(top = 6.dp, bottom = 14.dp),
+            content = content,
+        )
+    }
+}
+
+@Composable
+private fun SectionHeader(
+    title: String,
+    subtitle: String? = null,
+    trailing: (@Composable () -> Unit)? = null,
+) {
+    Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
+            if (subtitle != null) {
+                Text(
+                    subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+        trailing?.invoke()
     }
 }
 
@@ -262,6 +429,9 @@ fun CollectionsScreen(viewModel: CollectionsViewModel = hiltViewModel()) {
 
 @Composable
 private fun AlbumsOverview(
+    hazeState: HazeState,
+    dark: Boolean,
+    bottomInset: Dp,
     state: CollectionsUiState,
     onOpenAlbum: (Long) -> Unit,
     onStartSelection: (Long?) -> Unit,
@@ -286,6 +456,8 @@ private fun AlbumsOverview(
     val custom = state.albums.filter { it.isCustom }
     val deviceAlbums = state.albums.filter { it.selectable }
     val utilities = state.albums.filter { it.utility != null }
+    val regularUtilities = utilities.filter { it.utility?.isPrivate != true }
+    val quietUtilities = utilities.filter { it.utility?.isPrivate == true }
 
     var showCreate by remember { mutableStateOf(false) }
     if (showCreate) {
@@ -297,115 +469,121 @@ private fun AlbumsOverview(
         )
     }
 
+    // The header floats over the grid, so its measured height becomes the grid's top padding
+    var headerPx by remember { mutableIntStateOf(0) }
+    val headerHeight = with(LocalDensity.current) { headerPx.toDp() }
+
+    var shown by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { shown = true }
+
     Box(Modifier.fillMaxSize()) {
-        LazyVerticalGrid(
-            columns = GridCells.Fixed(2),
-            modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(start = 20.dp, end = 20.dp, bottom = if (selected.isNotEmpty()) 130.dp else 24.dp),
-            horizontalArrangement = Arrangement.spacedBy(14.dp),
-            verticalArrangement = Arrangement.spacedBy(18.dp),
-        ) {
-            item(key = "header", span = { GridItemSpan(maxLineSpan) }) {
-                if (selecting) {
-                    Row(
-                        Modifier.fillMaxWidth().statusBarsPadding().padding(top = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        IconButton(onClick = onClearSelection) {
-                            Icon(painterResource(R.drawable.rounded_close_24), "Cancel selection")
-                        }
-                        Text(
-                            if (selected.isEmpty()) "Select albums" else "${selected.size} selected",
-                            style = MaterialTheme.typography.titleLarge,
-                            modifier = Modifier.weight(1f),
-                        )
-                        TextButton(onClick = onSelectAll) { Text("Select all") }
-                    }
-                } else {
-                    Row(Modifier.fillMaxWidth().statusBarsPadding().padding(top = 16.dp), verticalAlignment = Alignment.Top) {
-                        Column(Modifier.weight(1f)) {
-                            Text("Collections", style = MaterialTheme.typography.headlineMedium)
-                            Text(
-                                "Your albums and your own collections. Albums you don't include are never sent to the server or used in search.",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                        IconButton(onClick = { showCreate = true }) {
-                            Icon(painterResource(R.drawable.rounded_add_24), "New collection")
-                        }
-                    }
-                }
-            }
-
-            item(key = "summary", span = { GridItemSpan(maxLineSpan) }) {
-                SummaryCard(state, onUploadPending = onUploadPending, onCancelUpload = onCancelUpload)
-            }
-
-            // ── My collections ──
-            if (!selecting) {
-                item(key = "collections_title", span = { GridItemSpan(maxLineSpan) }) {
-                    Column {
-                        Text("My collections", style = MaterialTheme.typography.titleLarge)
-                        Text(
-                            "Group photos your way. They stay in their original albums.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        HazeBackdrop(hazeState, dark) {
+            LazyVerticalGrid(
+                columns = GridCells.Fixed(2),
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(
+                    start = 16.dp,
+                    end = 16.dp,
+                    top = headerHeight + 4.dp,
+                    bottom = bottomInset + if (selected.isNotEmpty()) 130.dp else 24.dp,
+                ),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                item(key = "summary", span = { GridItemSpan(maxLineSpan) }) {
+                    Reveal(shown, 0) {
+                        SummaryCard(
+                            modifier = Modifier.padding(top = 4.dp),
+                            state = state,
+                            onUploadPending = onUploadPending,
+                            onCancelUpload = onCancelUpload
                         )
                     }
                 }
-                items(custom, key = { it.id }) { album ->
-                    AlbumCard(
+
+                // ── My collections ──
+                if (!selecting) {
+                    item(key = "collections", span = { GridItemSpan(maxLineSpan) }) {
+                        Reveal(shown, 120) {
+                            Column(Modifier.padding(top = 10.dp)) {
+                                SectionHeader("My collections", "Group photos your way. They stay in their original albums.")
+                                Spacer(Modifier.height(6.dp))
+                                LazyRow(
+                                    modifier = Modifier.bleed(16.dp),
+                                    contentPadding = PaddingValues(horizontal = 16.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(14.dp),
+                                ) {
+                                    items(custom, key = { it.id }) { album ->
+                                        CollectionStackCard(album) { onOpenAlbum(album.id) }
+                                    }
+                                    item(key = "new_collection") { NewCollectionTile { showCreate = true } }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // ── Albums ──
+                item(key = "albums_title", span = { GridItemSpan(maxLineSpan) }) {
+                    Box(Modifier.padding(top = 10.dp)) {
+                        SectionHeader(
+                            "Albums",
+                            if (selecting) "Tap albums to select them" else "Tap to manage photos · long-press to select",
+                        )
+                    }
+                }
+
+                items(deviceAlbums, key = { it.id }) { album ->
+                    AlbumTile(
                         album = album,
-                        selecting = false,
-                        selected = false,
-                        onClick = { onOpenAlbum(album.id) },
-                        onLongClick = {},
-                        onToggleVisible = {},
+                        selecting = selecting,
+                        selected = album.id in state.selectedAlbumIds,
+                        onClick = { if (selecting) onToggleSelected(album.id) else onOpenAlbum(album.id) },
+                        onLongClick = { if (selecting) onToggleSelected(album.id) else onStartSelection(album.id) },
+                        onToggleVisible = { onToggleAlbum(album, it) },
                     )
                 }
-                item(key = "new_collection") { NewCollectionTile { showCreate = true } }
-            }
 
-            // ── Albums ──
-            item(key = "albums_title", span = { GridItemSpan(maxLineSpan) }) {
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text("Albums", style = MaterialTheme.typography.titleLarge)
-                        Text(
-                            if (selecting) "Tap albums to select them" else "Tap to manage photos · long-press to select",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
+                // ── Smart lists ──
+                if (!selecting && regularUtilities.isNotEmpty()) {
+                    item(key = "smart_title", span = { GridItemSpan(maxLineSpan) }) {
+                        Box(Modifier.padding(top = 10.dp)) { SectionHeader("Smart lists", "Built for you by Vaku.") }
                     }
-                    if (!selecting && deviceAlbums.isNotEmpty()) {
-                        TextButton(onClick = { onStartSelection(null) }) { Text("Select") }
-                    }
+                    items(regularUtilities, key = { it.id }) { album -> SmartTile(album) { onOpenAlbum(album.id) } }
                 }
-            }
 
-            items(deviceAlbums, key = { it.id }) { album ->
-                AlbumCard(
-                    album = album,
-                    selecting = selecting,
-                    selected = album.id in state.selectedAlbumIds,
-                    onClick = { if (selecting) onToggleSelected(album.id) else onOpenAlbum(album.id) },
-                    onLongClick = { if (selecting) onToggleSelected(album.id) else onStartSelection(album.id) },
-                    onToggleVisible = { onToggleAlbum(album, it) },
-                )
-            }
-
-            // ── Utilities: smart lists, with Hidden + Recently Deleted quietly at the very bottom ──
-            if (!selecting && utilities.isNotEmpty()) {
-                item(key = "utilities", span = { GridItemSpan(maxLineSpan) }) {
-                    UtilitiesSection(utilities, onOpen = onOpenAlbum)
+                // Hidden + Recently Deleted: quiet, at the very bottom
+                if (!selecting && quietUtilities.isNotEmpty()) {
+                    item(key = "quiet", span = { GridItemSpan(maxLineSpan) }) {
+                        Box(Modifier.padding(top = 10.dp)) { QuietCard(quietUtilities, onOpenAlbum) }
+                    }
                 }
             }
         }
 
+        // Siblings of HazeBackdrop, NOT children
+        OverviewHeader(
+            hazeState = hazeState,
+            dark = dark,
+            selecting = selecting,
+            selectedCount = selected.size,
+            subtitle = "${plural(state.totalPhotos, "photo")} · ${plural(deviceAlbums.size, "album")}",
+            canSelect = deviceAlbums.isNotEmpty(),
+            onNew = { showCreate = true },
+            onStartSelection = { onStartSelection(null) },
+            onSelectAll = onSelectAll,
+            onClearSelection = onClearSelection,
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .onSizeChanged { headerPx = it.height },
+        )
+
         SelectionBar(
+            hazeState = hazeState,
             visible = selected.isNotEmpty(),
             count = selected.size,
+            dark = dark,
+            bottomInset = bottomInset,
             modifier = Modifier.align(Alignment.BottomCenter),
         ) {
             if (toInclude.isNotEmpty()) BarButton("Include ${toInclude.size}") { onBulkInclude(toInclude) }
@@ -418,154 +596,92 @@ private fun AlbumsOverview(
     }
 }
 
-// ───────────────────────────── Utilities ─────────────────────────────
-
 @Composable
-private fun UtilitiesSection(utilities: List<AlbumUi>, onOpen: (Long) -> Unit) {
-    val regular = utilities.filter { it.utility?.isPrivate != true }
-    val quiet = utilities.filter { it.utility?.isPrivate == true }
-    Column(Modifier.padding(top = 12.dp)) {
-        Text("Utilities", style = MaterialTheme.typography.titleLarge)
-        Text(
-            "Smart lists Vaku builds for you.",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        Spacer(Modifier.height(10.dp))
-        UtilityCard(regular, onOpen)
-        Spacer(Modifier.height(20.dp))
-        UtilityCard(quiet, onOpen) // Hidden + Recently Deleted: quiet, at the very bottom
-    }
-}
-
-@Composable
-private fun UtilityCard(items: List<AlbumUi>, onOpen: (Long) -> Unit) {
-    if (items.isEmpty()) return
-    val shape = RoundedCornerShape(16.dp)
-    Surface(
-        shape = shape,
-        color = MaterialTheme.colorScheme.surface,
-        tonalElevation = 1.dp,
-        modifier = Modifier.fillMaxWidth().clip(shape),
-    ) {
-        Column {
-            items.forEachIndexed { i, album ->
-                UtilityRow(album) { onOpen(album.id) }
-                if (i < items.lastIndex) {
-                    HorizontalDivider(
-                        Modifier.padding(start = 52.dp),
-                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
+private fun OverviewHeader(
+    hazeState: HazeState,
+    dark: Boolean,
+    selecting: Boolean,
+    selectedCount: Int,
+    subtitle: String,
+    canSelect: Boolean,
+    onNew: () -> Unit,
+    onStartSelection: () -> Unit,
+    onSelectAll: () -> Unit,
+    onClearSelection: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    HeaderContainer(hazeState = hazeState, modifier = modifier) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            if (selecting) {
+                GlassIconButton(R.drawable.rounded_close_24, "Cancel selection", dark, onClearSelection)
+                Spacer(Modifier.width(12.dp))
+                Text(
+                    if (selectedCount == 0) "Select albums" else "$selectedCount selected",
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.weight(1f),
+                )
+                GlassPill(dark, onClick = onSelectAll) { Text("Select all", style = MaterialTheme.typography.labelLarge) }
+            } else {
+                Column(Modifier.weight(1f)) {
+                    Text("Collections", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.SemiBold)
+                    Text(
+                        subtitle,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f),
                     )
                 }
+                if (canSelect) {
+                    GlassPill(dark, onClick = onStartSelection) { Text("Select", style = MaterialTheme.typography.labelLarge) }
+                    Spacer(Modifier.width(8.dp))
+                }
+                GlassIconButton(R.drawable.rounded_add_24, "New collection", dark, onNew)
             }
         }
     }
 }
 
-@Composable
-private fun UtilityRow(album: AlbumUi, onClick: () -> Unit) {
-    val u = album.utility ?: return
-    Row(
-        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 14.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Icon(painterResource(u.icon()), null, Modifier.size(22.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-        Spacer(Modifier.width(14.dp))
-        Text(u.title, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
-        if (!u.isPrivate) {
-            Text(
-                "%,d".format(album.count),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            Spacer(Modifier.width(8.dp))
-        }
-        Icon(
-            painterResource(R.drawable.rounded_arrow_back_ios_24), null,
-            Modifier.size(16.dp).graphicsLayer { rotationZ = 180f },
-            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-    }
-}
-
-@DrawableRes
-private fun Utility.icon(): Int = when (this) {
-    Utility.CapturedByMe -> R.drawable.rounded_photo_camera_24
-    Utility.Screenshots -> R.drawable.rounded_screenshot_24
-    Utility.Imports -> R.drawable.rounded_download_24
-    Utility.Favorites -> R.drawable.rounded_favorite_24
-    Utility.RecentlyViewed -> R.drawable.rounded_history_24
-    Utility.RecentlyShared -> R.drawable.rounded_share_24
-    Utility.NotUploaded -> R.drawable.rounded_cloud_upload_24
-    Utility.Hidden -> R.drawable.rounded_lock_24
-    Utility.RecentlyDeleted -> R.drawable.rounded_delete_24
-}
-
-private fun Utility.blurb(): String = when (this) {
-    Utility.CapturedByMe -> "Photos taken with this phone's camera."
-    Utility.Screenshots -> "Screenshots and screen captures."
-    Utility.Imports -> "Photos saved from other apps, like Downloads and chat apps."
-    Utility.Favorites -> "Photos you marked with a heart in the viewer."
-    Utility.RecentlyViewed -> "The last photos you opened, newest first."
-    Utility.RecentlyShared -> "Photos you recently sent through the share sheet."
-    Utility.NotUploaded -> "Photos that may be uploaded but aren't yet."
-    Utility.Hidden, Utility.RecentlyDeleted -> ""
-}
-
-private fun daysLeft(trashedAt: Long): Int {
-    val day = 86_400_000L
-    return ((TRASH_RETENTION_DAYS * day - (System.currentTimeMillis() - trashedAt)) / day).toInt().coerceAtLeast(0)
-}
+// ───────────────────────────── Hero summary ─────────────────────────────
 
 @Composable
-private fun NewCollectionTile(onClick: () -> Unit) {
-    val shape = RoundedCornerShape(20.dp)
-    Column(Modifier.clip(shape).clickable(onClick = onClick)) {
-        Box(
-            Modifier
-                .fillMaxWidth()
-                .aspectRatio(1f)
-                .clip(shape)
-                .border(1.5.dp, MaterialTheme.colorScheme.outlineVariant, shape),
-            contentAlignment = Alignment.Center,
-        ) {
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Icon(painterResource(R.drawable.rounded_add_24), null, Modifier.size(32.dp), tint = MaterialTheme.colorScheme.primary)
-                Spacer(Modifier.height(4.dp))
-                Text("New collection", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
-            }
-        }
-    }
-}
-
-// ───────────────────────────── Summary card ─────────────────────────────
-
-@Composable
-private fun SummaryCard(state: CollectionsUiState, onUploadPending: () -> Unit, onCancelUpload: () -> Unit) {
+private fun SummaryCard(
+    modifier: Modifier = Modifier,
+    state: CollectionsUiState,
+    onUploadPending: () -> Unit,
+    onCancelUpload: () -> Unit
+) {
     val progress by animateFloatAsState(
         targetValue = state.syncFraction,
         animationSpec = tween(1000, easing = FastOutSlowInEasing),
         label = "syncProgress",
     )
+    // Slow moving light, like the Welcome screen
+    val infinite = rememberInfiniteTransition(label = "hero")
+    val drift by infinite.animateFloat(
+        initialValue = 0f, targetValue = 1f,
+        animationSpec = infiniteRepeatable(tween(14_000, easing = LinearEasing)),
+        label = "drift",
+    )
 
     Box(
-        Modifier
+        modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(32.dp))
             .background(NavyGradient),
     ) {
         Canvas(Modifier.matchParentSize()) {
-            val topRight = Offset(size.width * 0.95f, 0f)
+            val a = drift * 2f * PI.toFloat()
+            val c1 = Offset(size.width * (0.92f + 0.08f * cos(a)), size.height * (0.05f + 0.08f * sin(a)))
             drawCircle(
-                brush = Brush.radialGradient(listOf(Sky.copy(alpha = 0.38f), Color.Transparent), center = topRight, radius = size.width * 0.6f),
+                brush = Brush.radialGradient(listOf(Sky.copy(alpha = 0.38f), Color.Transparent), center = c1, radius = size.width * 0.6f),
                 radius = size.width * 0.6f,
-                center = topRight,
+                center = c1,
             )
-            val bottomLeft = Offset(0f, size.height)
+            val c2 = Offset(size.width * (0.04f + 0.10f * sin(a)), size.height * (0.98f + 0.03f * cos(a)))
             drawCircle(
-                brush = Brush.radialGradient(listOf(Mint.copy(alpha = 0.16f), Color.Transparent), center = bottomLeft, radius = size.width * 0.5f),
+                brush = Brush.radialGradient(listOf(Mint.copy(alpha = 0.18f), Color.Transparent), center = c2, radius = size.width * 0.5f),
                 radius = size.width * 0.5f,
-                center = bottomLeft,
+                center = c2,
             )
         }
 
@@ -755,11 +871,89 @@ private fun StatTile(value: String, label: String, modifier: Modifier = Modifier
     }
 }
 
-// ───────────────────────────── Album card ─────────────────────────────
+// ───────────────────────────── Collections (stacked cards) ─────────────────────────────
 
-@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+/** A collection shown as a little stack of photos: two faint cards peek out above the cover. */
 @Composable
-private fun AlbumCard(
+private fun CollectionStackCard(album: AlbumUi, onClick: () -> Unit) {
+    val shape = RoundedCornerShape(22.dp)
+    Column(
+        Modifier
+            .width(148.dp)
+            .clip(shape)
+            .clickable(onClick = onClick),
+    ) {
+        Box(Modifier.padding(top = 14.dp).fillMaxWidth().aspectRatio(1f)) {
+            StackLayer(scale = 0.86f, lift = 20.dp, alpha = 0.10f, shape = shape)
+            StackLayer(scale = 0.93f, lift = 10.dp, alpha = 0.18f, shape = shape)
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .clip(shape)
+                    .background(MaterialTheme.colorScheme.surfaceVariant),
+                contentAlignment = Alignment.Center,
+            ) {
+                if (album.cover != null) {
+                    MediaThumbnail(album.cover, Modifier.fillMaxSize())
+                } else {
+                    Text("Empty", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+        }
+        Spacer(Modifier.height(8.dp))
+        Text(album.name, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, maxLines = 1)
+        Text(
+            plural(album.count, "photo"),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
+@Composable
+private fun StackLayer(scale: Float, lift: Dp, alpha: Float, shape: RoundedCornerShape) {
+    Box(
+        Modifier
+            .fillMaxSize()
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+                translationY = -lift.toPx()
+            }
+            .clip(shape)
+            .background(MaterialTheme.colorScheme.onSurface.copy(alpha = alpha)),
+    )
+}
+
+@Composable
+private fun NewCollectionTile(onClick: () -> Unit) {
+    val shape = RoundedCornerShape(22.dp)
+    Column(Modifier.width(148.dp).clip(shape).clickable(onClick = onClick)) {
+        Box(
+            Modifier
+                .padding(top = 14.dp)
+                .fillMaxWidth()
+                .aspectRatio(1f)
+                .clip(shape)
+                .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.08f))
+                .border(1.5.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f), shape),
+            contentAlignment = Alignment.Center,
+        ) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Icon(painterResource(R.drawable.rounded_add_24), null, Modifier.size(32.dp), tint = MaterialTheme.colorScheme.primary)
+                Spacer(Modifier.height(4.dp))
+                Text("New collection", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+            }
+        }
+    }
+}
+
+// ───────────────────────────── Album tile ─────────────────────────────
+
+/** Photo-first tile: name and count sit on the cover, a glass pill shows and toggles whether it's included. */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun AlbumTile(
     album: AlbumUi,
     selecting: Boolean,
     selected: Boolean,
@@ -767,74 +961,199 @@ private fun AlbumCard(
     onLongClick: () -> Unit,
     onToggleVisible: (Boolean) -> Unit,
 ) {
-    val shape = RoundedCornerShape(20.dp)
-    val cardScale by animateFloatAsState(if (selected) 0.94f else 1f, label = "cardScale")
-    val interactionSource = remember { MutableInteractionSource() }
-    Column(
+    val shape = RoundedCornerShape(24.dp)
+    val scale by animateFloatAsState(if (selected) 0.94f else 1f, label = "tileScale")
+
+    Box(
         Modifier
-            .scale(cardScale)
-            .clip(RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp))
-            .combinedClickable(
-                onClick = onClick,
-                onLongClick = onLongClick,
-                interactionSource = interactionSource,
-                indication = null,
-            ),
+            .scale(scale)
+            .aspectRatio(1f)
+            .clip(shape)
+            .background(MaterialTheme.colorScheme.surfaceVariant)
+            .then(if (selected) Modifier.border(3.dp, MaterialTheme.colorScheme.primary, shape) else Modifier)
+            .combinedClickable(onClick = onClick, onLongClick = onLongClick),
     ) {
+        album.cover?.let { MediaThumbnail(it, Modifier.fillMaxSize()) }
+
+        if (!album.included) Box(Modifier.matchParentSize().background(Color.Black.copy(alpha = 0.5f)))
+
         Box(
             Modifier
-                .fillMaxWidth()
-                .aspectRatio(1f)
-                .clip(shape)
-                .background(MaterialTheme.colorScheme.surfaceVariant)
-                .then(if (selected) Modifier.border(3.dp, MaterialTheme.colorScheme.primary, shape) else Modifier),
-            contentAlignment = Alignment.Center,
-        ) {
-            if (album.cover != null) {
-                MediaThumbnail(album.cover, Modifier.fillMaxSize())
-            } else if (album.isCustom) {
-                Text("Empty", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
+                .matchParentSize()
+                .background(Brush.verticalGradient(0.5f to Color.Transparent, 1f to Color.Black.copy(alpha = 0.68f))),
+        )
 
-            if (!album.included) {
-                // Album is not included: dimmed and labelled, never uploaded
-                Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.55f)), contentAlignment = Alignment.Center) {
-                    Text("Not included", color = Color.White, style = MaterialTheme.typography.labelLarge)
-                }
-            }
-
-            if (selecting && album.selectable) SelectionBadge(selected, Modifier.align(Alignment.TopStart).padding(10.dp))
+        Column(Modifier.align(Alignment.BottomStart).padding(14.dp)) {
+            Text(album.name, style = MaterialTheme.typography.titleMedium, color = Color.White, maxLines = 1)
+            Text("%,d".format(album.count), style = MaterialTheme.typography.labelMedium, color = Color.White.copy(alpha = 0.75f))
         }
-        Spacer(Modifier.height(8.dp))
-        Row(verticalAlignment = Alignment.CenterVertically) {
+
+        if (album.included && album.pendingCount > 0) {
+            Row(
+                Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(10.dp)
+                    .clip(CircleShape)
+                    .background(Mint)
+                    .padding(horizontal = 8.dp, vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(painterResource(R.drawable.rounded_cloud_upload_24), null, Modifier.size(12.dp), tint = OnNavyButtonText)
+                Spacer(Modifier.width(4.dp))
+                Text("%,d".format(album.pendingCount), style = MaterialTheme.typography.labelSmall, color = OnNavyButtonText)
+            }
+        }
+
+        if (selecting) {
+            SelectionBadge(selected, Modifier.align(Alignment.TopStart).padding(10.dp))
+        } else {
+            IncludeToggle(
+                included = album.included,
+                onToggle = { onToggleVisible(!album.included) },
+                modifier = Modifier.align(Alignment.TopEnd).padding(10.dp),
+            )
+        }
+    }
+}
+
+@Composable
+private fun IncludeToggle(included: Boolean, onToggle: () -> Unit, modifier: Modifier = Modifier) {
+    Surface(
+        onClick = onToggle,
+        shape = CircleShape,
+        color = Color.Black.copy(alpha = 0.45f),
+        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.25f)),
+        modifier = modifier,
+    ) {
+        Row(Modifier.padding(horizontal = 10.dp, vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(8.dp).clip(CircleShape).background(if (included) Mint else Color.White.copy(alpha = 0.45f)))
+            Spacer(Modifier.width(6.dp))
+            Text(if (included) "Included" else "Off", style = MaterialTheme.typography.labelSmall, color = Color.White)
+        }
+    }
+}
+
+// ───────────────────────────── Smart lists ─────────────────────────────
+
+private fun Utility.accent(): Color = when (this) {
+    Utility.CapturedByMe -> Sky
+    Utility.Screenshots -> Violet
+    Utility.Imports -> Mint
+    Utility.Favorites -> Rose
+    Utility.RecentlyViewed -> Amber
+    Utility.RecentlyShared -> Sky
+    Utility.NotUploaded -> Amber
+    Utility.Hidden, Utility.RecentlyDeleted -> Color.Gray
+}
+
+@Composable
+private fun SmartTile(album: AlbumUi, onClick: () -> Unit) {
+    val u = album.utility ?: return
+    val shape = RoundedCornerShape(22.dp)
+    Surface(
+        onClick = onClick,
+        shape = shape,
+        color = MaterialTheme.colorScheme.surface,
+        tonalElevation = 1.dp,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(
+                Modifier.size(40.dp).clip(CircleShape).background(u.accent().copy(alpha = 0.18f)),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(painterResource(u.icon()), null, Modifier.size(20.dp), tint = u.accent())
+            }
+            Spacer(Modifier.width(10.dp))
             Column(Modifier.weight(1f)) {
-                Text(album.name, style = MaterialTheme.typography.titleMedium, maxLines = 1)
+                Text(u.title, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold, maxLines = 1)
                 Text(
-                    if (album.included && album.pendingCount > 0) "%,d photos · %,d to upload".format(album.count, album.pendingCount)
-                    else "%,d photos".format(album.count),
+                    "%,d".format(album.count),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-            if (!selecting && album.selectable) {
-                Switch(
-                    checked = album.included,
-                    onCheckedChange = onToggleVisible,
-                    modifier = Modifier.scale(0.8f),
-                    colors = SwitchDefaults.colors(
-                        checkedTrackColor = MaterialTheme.colorScheme.primary,
-                        checkedThumbColor = Color.White,
-                    ),
                 )
             }
         }
     }
 }
 
-// ───────────────────────────── Album / collection / utility detail ─────────────────────────────
+@Composable
+private fun QuietCard(items: List<AlbumUi>, onOpen: (Long) -> Unit) {
+    val shape = RoundedCornerShape(22.dp)
+    Surface(
+        shape = shape,
+        color = MaterialTheme.colorScheme.surface,
+        tonalElevation = 1.dp,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)),
+        modifier = Modifier.fillMaxWidth().clip(shape),
+    ) {
+        Column {
+            items.forEachIndexed { i, album ->
+                val u = album.utility ?: return@forEachIndexed
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .clickable { onOpen(album.id) }
+                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(painterResource(u.icon()), null, Modifier.size(22.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Spacer(Modifier.width(14.dp))
+                    Text(u.title, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+                    Icon(
+                        painterResource(R.drawable.rounded_arrow_back_ios_24), null,
+                        Modifier.size(16.dp).graphicsLayer { rotationZ = 180f },
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                if (i < items.lastIndex) {
+                    HorizontalDivider(
+                        Modifier.padding(start = 52.dp),
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
+                    )
+                }
+            }
+        }
+    }
+}
+
+@DrawableRes
+private fun Utility.icon(): Int = when (this) {
+    Utility.CapturedByMe -> R.drawable.rounded_photo_camera_24
+    Utility.Screenshots -> R.drawable.rounded_screenshot_24
+    Utility.Imports -> R.drawable.rounded_download_24
+    Utility.Favorites -> R.drawable.rounded_favorite_24
+    Utility.RecentlyViewed -> R.drawable.rounded_history_24
+    Utility.RecentlyShared -> R.drawable.rounded_share_24
+    Utility.NotUploaded -> R.drawable.rounded_cloud_upload_24
+    Utility.Hidden -> R.drawable.rounded_lock_24
+    Utility.RecentlyDeleted -> R.drawable.rounded_delete_24
+}
+
+private fun Utility.blurb(): String = when (this) {
+    Utility.CapturedByMe -> "Photos taken with this phone's camera."
+    Utility.Screenshots -> "Screenshots and screen captures."
+    Utility.Imports -> "Photos saved from other apps, like Downloads and chat apps."
+    Utility.Favorites -> "Photos you marked with a heart in the viewer."
+    Utility.RecentlyViewed -> "The last photos you opened, newest first."
+    Utility.RecentlyShared -> "Photos you recently sent through the share sheet."
+    Utility.NotUploaded -> "Photos that may be uploaded but aren't yet."
+    Utility.Hidden, Utility.RecentlyDeleted -> ""
+}
+
+private fun daysLeft(trashedAt: Long): Int {
+    val day = 86_400_000L
+    return ((TRASH_RETENTION_DAYS * day - (System.currentTimeMillis() - trashedAt)) / day).toInt().coerceAtLeast(0)
+}
+
+// ───────────────────────────── Album / collection / smart list detail ─────────────────────────────
 
 @Composable
 private fun AlbumDetail(
+    hazeState: HazeState,
+    dark: Boolean,
+    bottomInset: Dp,
     detail: AlbumDetailUi,
     collections: List<AlbumUi>,
     upload: UploadState,
@@ -872,6 +1191,9 @@ private fun AlbumDetail(
     var showRename by remember { mutableStateOf(false) }
     var showDelete by remember { mutableStateOf(false) }
     var menuOpen by remember { mutableStateOf(false) }
+
+    var headerPx by remember { mutableIntStateOf(0) }
+    val headerHeight = with(LocalDensity.current) { headerPx.toDp() }
 
     if (showPicker) {
         AlertDialog(
@@ -934,160 +1256,78 @@ private fun AlbumDetail(
     }
 
     Box(Modifier.fillMaxSize()) {
-        Column(Modifier.fillMaxSize()) {
-            Row(
-                Modifier.fillMaxWidth().statusBarsPadding().padding(end = 8.dp, top = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
+        // Photos run edge to edge and scroll under the floating header, like the Home gallery
+        HazeBackdrop(hazeState, dark) {
+            LazyVerticalGrid(
+                columns = GridCells.Fixed(3),
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(top = headerHeight, bottom = bottomInset + if (selecting) 130.dp else 24.dp),
+                horizontalArrangement = Arrangement.spacedBy(2.dp),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
             ) {
-                IconButton(onClick = onBack) { Icon(painterResource(R.drawable.rounded_arrow_back_ios_24), "Back") }
-                Column(Modifier.weight(1f)) {
-                    Text(album.name, style = MaterialTheme.typography.titleLarge, maxLines = 1)
-                    Text(
-                        if (selecting) "${detail.selectedIds.size} selected" else plural(album.count, "photo"),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                if (canSelect && detail.photos.isNotEmpty()) {
-                    TextButton(onClick = { if (selecting) onClear() else onSelectAll(detail.photos.map { it.id }) }) {
-                        Text(if (selecting) "Clear" else "Select all")
+                item(key = "info", span = { GridItemSpan(maxLineSpan) }) {
+                    Box(Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) {
+                        InfoCard(
+                            album = album,
+                            utility = utility,
+                            inHiddenAlbum = inHiddenAlbum,
+                            inTrash = inTrash,
+                            isCustom = isCustom,
+                            onToggleAlbum = onToggleAlbum,
+                        )
                     }
                 }
-                if (isCustom && !selecting) {
-                    Box {
-                        IconButton(onClick = { menuOpen = true }) { Icon(painterResource(R.drawable.rounded_more_vert_24), "More") }
-                        DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
-                            DropdownMenuItem(text = { Text("Rename") }, onClick = { menuOpen = false; showRename = true })
-                            DropdownMenuItem(text = { Text("Delete collection") }, onClick = { menuOpen = false; showDelete = true })
-                        }
-                    }
-                }
-            }
 
-            Surface(
-                shape = RoundedCornerShape(18.dp),
-                color = MaterialTheme.colorScheme.surface,
-                tonalElevation = 1.dp,
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
-            ) {
-                Row(Modifier.padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                    when {
-                        inHiddenAlbum -> {
-                            Icon(painterResource(R.drawable.rounded_lock_24), null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.primary)
-                            Spacer(Modifier.width(12.dp))
-                            Column(Modifier.weight(1f)) {
-                                Text("Private to this phone", style = MaterialTheme.typography.titleSmall)
-                                Text(
-                                    "These photos are never synced, searched or shown in your gallery.",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            }
-                        }
-                        inTrash -> {
-                            Icon(painterResource(R.drawable.rounded_delete_24), null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.primary)
-                            Spacer(Modifier.width(12.dp))
-                            Column(Modifier.weight(1f)) {
-                                Text("Kept for $TRASH_RETENTION_DAYS days", style = MaterialTheme.typography.titleSmall)
-                                Text(
-                                    "Recover photos or delete them for good. Deleted photos are never uploaded.",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            }
-                        }
-                        utility != null -> {
-                            Column(Modifier.weight(1f)) {
-                                Text("Smart list", style = MaterialTheme.typography.titleSmall)
-                                Text(
-                                    utility.blurb(),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            }
-                        }
-                        isCustom -> {
-                            Column(Modifier.weight(1f)) {
-                                Text("Your collection", style = MaterialTheme.typography.titleSmall)
-                                Text(
-                                    "Photos stay in their original albums. Removing one here doesn't delete it.",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            }
-                        }
-                        else -> {
-                            Column(Modifier.weight(1f)) {
-                                Text(if (album.included) "Album is included" else "Album is not included", style = MaterialTheme.typography.titleSmall)
-                                Text(
-                                    if (album.included) "Turn off to keep this album out of Vaku" else "Turn on to upload and manage its photos",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            }
-                            Switch(
-                                checked = album.included,
-                                onCheckedChange = onToggleAlbum,
-                                colors = SwitchDefaults.colors(
-                                    checkedTrackColor = MaterialTheme.colorScheme.primary,
-                                    checkedThumbColor = Color.White,
-                                ),
+                if (upload.running) {
+                    item(key = "upload", span = { GridItemSpan(maxLineSpan) }) {
+                        Surface(
+                            shape = RoundedCornerShape(20.dp),
+                            color = MaterialTheme.colorScheme.primaryContainer,
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+                        ) {
+                            UploadProgress(
+                                upload = upload,
+                                onCancel = onCancelUpload,
+                                textColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                                barColor = MaterialTheme.colorScheme.primary,
+                                trackColor = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.15f),
+                                modifier = Modifier.padding(start = 16.dp, end = 8.dp, top = 4.dp, bottom = 12.dp),
                             )
                         }
                     }
                 }
-            }
 
-            // Upload progress (also visible here so you can follow an upload you just started)
-            if (upload.running) {
-                Surface(
-                    shape = RoundedCornerShape(18.dp),
-                    color = MaterialTheme.colorScheme.primaryContainer,
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
-                ) {
-                    UploadProgress(
-                        upload = upload,
-                        onCancel = onCancelUpload,
-                        textColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                        barColor = MaterialTheme.colorScheme.primary,
-                        trackColor = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.15f),
-                        modifier = Modifier.padding(start = 16.dp, end = 8.dp, top = 4.dp, bottom = 12.dp),
-                    )
-                }
-            }
-
-            // Quick actions: pick everything in this list that still needs uploading
-            if (!selecting && detail.pendingIds.isNotEmpty()) {
-                Row(Modifier.padding(horizontal = 16.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (!upload.running) {
-                        AssistChip(
-                            onClick = { onUpload(detail.pendingIds) },
-                            label = { Text("Upload ${detail.pendingIds.size}") },
-                        )
+                // Quick actions: pick everything in this list that still needs uploading
+                if (!selecting && detail.pendingIds.isNotEmpty()) {
+                    item(key = "quick", span = { GridItemSpan(maxLineSpan) }) {
+                        Row(
+                            Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            if (!upload.running) {
+                                AssistChip(
+                                    onClick = { onUpload(detail.pendingIds) },
+                                    label = { Text("Upload ${detail.pendingIds.size}") },
+                                )
+                            }
+                            AssistChip(onClick = onSelectNotUploaded, label = { Text("Select not uploaded") })
+                        }
                     }
-                    AssistChip(
-                        onClick = onSelectNotUploaded,
-                        label = { Text("Select not uploaded") },
-                    )
                 }
-            }
 
-            if (detail.photos.isEmpty()) {
-                when {
-                    inHiddenAlbum -> CenteredMessage("Nothing hidden yet", "Photos you hide move here, and stay private.")
-                    inTrash -> CenteredMessage("Nothing here", "Photos you delete stay here for $TRASH_RETENTION_DAYS days.")
-                    utility != null -> CenteredMessage("Nothing here yet", "No photos in ${utility.title} yet.")
-                    isCustom -> CenteredMessage("Empty collection", "Open an album, select photos and choose Add to… to fill it.")
-                    else -> CenteredMessage("No photos here", "Everything in this album is in Hidden.")
-                }
-            } else {
-                LazyVerticalGrid(
-                    columns = GridCells.Fixed(3),
-                    modifier = Modifier.weight(1f).fillMaxWidth().alpha(if (canSelect) 1f else 0.4f),
-                    contentPadding = PaddingValues(top = 8.dp, bottom = if (selecting) 130.dp else 16.dp),
-                    horizontalArrangement = Arrangement.spacedBy(2.dp),
-                    verticalArrangement = Arrangement.spacedBy(2.dp),
-                ) {
+                if (detail.photos.isEmpty()) {
+                    item(key = "empty", span = { GridItemSpan(maxLineSpan) }) {
+                        Box(Modifier.fillMaxWidth().height(320.dp)) {
+                            when {
+                                inHiddenAlbum -> CenteredMessage("Nothing hidden yet", "Photos you hide move here, and stay private.")
+                                inTrash -> CenteredMessage("Nothing here", "Photos you delete stay here for $TRASH_RETENTION_DAYS days.")
+                                utility != null -> CenteredMessage("Nothing here yet", "No photos in ${utility.title} yet.")
+                                isCustom -> CenteredMessage("Empty collection", "Open an album, select photos and choose Add to… to fill it.")
+                                else -> CenteredMessage("No photos here", "Everything in this album is in Hidden.")
+                            }
+                        }
+                    }
+                } else {
                     if (!selecting && canSelect) {
                         item(key = "hint", span = { GridItemSpan(maxLineSpan) }) {
                             Text(
@@ -1100,7 +1340,7 @@ private fun AlbumDetail(
                                 },
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
                             )
                         }
                     }
@@ -1119,9 +1359,53 @@ private fun AlbumDetail(
             }
         }
 
+        // Siblings of HazeBackdrop, NOT children
+        HeaderContainer(
+            hazeState = hazeState,
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .onSizeChanged { headerPx = it.height },
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                GlassIconButton(R.drawable.rounded_arrow_back_ios_24, "Back", dark, onBack)
+                Spacer(Modifier.width(12.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        album.name,
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                    )
+                    Text(
+                        if (selecting) "${detail.selectedIds.size} selected" else plural(album.count, "photo"),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f),
+                    )
+                }
+                if (canSelect && detail.photos.isNotEmpty()) {
+                    GlassPill(dark, onClick = { if (selecting) onClear() else onSelectAll(detail.photos.map { it.id }) }) {
+                        Text(if (selecting) "Clear" else "Select all", style = MaterialTheme.typography.labelLarge)
+                    }
+                }
+                if (isCustom && !selecting) {
+                    Spacer(Modifier.width(8.dp))
+                    Box {
+                        GlassIconButton(R.drawable.rounded_more_vert_24, "More", dark, { menuOpen = true })
+                        DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                            DropdownMenuItem(text = { Text("Rename") }, onClick = { menuOpen = false; showRename = true })
+                            DropdownMenuItem(text = { Text("Delete collection") }, onClick = { menuOpen = false; showDelete = true })
+                        }
+                    }
+                }
+            }
+        }
+
         SelectionBar(
+            hazeState = hazeState,
             visible = selecting,
             count = detail.selectedIds.size,
+            dark = dark,
+            bottomInset = bottomInset,
             modifier = Modifier.align(Alignment.BottomCenter),
         ) {
             when {
@@ -1154,6 +1438,80 @@ private fun AlbumDetail(
 }
 
 @Composable
+private fun InfoCard(
+    album: AlbumUi,
+    utility: Utility?,
+    inHiddenAlbum: Boolean,
+    inTrash: Boolean,
+    isCustom: Boolean,
+    onToggleAlbum: (Boolean) -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    val iconRes: Int?
+    val title: String
+    val body: String
+    var switchable = false
+
+    when {
+        inHiddenAlbum -> {
+            iconRes = R.drawable.rounded_lock_24
+            title = "Private to this phone"
+            body = "These photos are never synced, searched or shown in your gallery."
+        }
+        inTrash -> {
+            iconRes = R.drawable.rounded_delete_24
+            title = "Kept for $TRASH_RETENTION_DAYS days"
+            body = "Recover photos or delete them for good. Deleted photos are never uploaded."
+        }
+        utility != null -> {
+            iconRes = utility.icon()
+            title = "Smart list"
+            body = utility.blurb()
+        }
+        isCustom -> {
+            iconRes = null
+            title = "Your collection"
+            body = "Photos stay in their original albums. Removing one here doesn't delete it."
+        }
+        else -> {
+            iconRes = null
+            title = if (album.included) "Album is included" else "Album is not included"
+            body = if (album.included) "Turn off to keep this album out of Vaku" else "Turn on to upload and manage its photos"
+            switchable = true
+        }
+    }
+
+    Surface(
+        shape = RoundedCornerShape(22.dp),
+        color = colors.surface,
+        tonalElevation = 1.dp,
+        border = BorderStroke(1.dp, colors.outlineVariant.copy(alpha = 0.4f)),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Row(Modifier.padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (iconRes != null) {
+                Box(
+                    Modifier.size(40.dp).clip(CircleShape).background(colors.primary.copy(alpha = 0.12f)),
+                    contentAlignment = Alignment.Center,
+                ) { Icon(painterResource(iconRes), null, Modifier.size(20.dp), tint = colors.primary) }
+                Spacer(Modifier.width(12.dp))
+            }
+            Column(Modifier.weight(1f)) {
+                Text(title, style = MaterialTheme.typography.titleSmall)
+                Text(body, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+            }
+            if (switchable) {
+                Switch(
+                    checked = album.included,
+                    onCheckedChange = onToggleAlbum,
+                    colors = SwitchDefaults.colors(checkedTrackColor = colors.primary, checkedThumbColor = Color.White),
+                )
+            }
+        }
+    }
+}
+
+@Composable
 private fun PhotoCell(
     photo: MediaImage,
     selected: Boolean,
@@ -1164,7 +1522,12 @@ private fun PhotoCell(
     onClick: () -> Unit,
 ) {
     val scale by animateFloatAsState(if (selected) 0.84f else 1f, label = "photoScale")
-    Box(Modifier.aspectRatio(1f).clickable(enabled = enabled, onClick = onClick)) {
+    Box(
+        Modifier
+            .aspectRatio(1f)
+            .alpha(if (enabled) 1f else 0.4f)
+            .clickable(enabled = enabled, onClick = onClick),
+    ) {
         Box(
             Modifier
                 .fillMaxSize()
@@ -1189,12 +1552,7 @@ private fun PhotoCell(
         }
         if (uploaded) {
             Box(
-                Modifier
-                    .align(Alignment.BottomEnd)
-                    .padding(6.dp)
-                    .size(18.dp)
-                    .clip(CircleShape)
-                    .background(Mint),
+                Modifier.align(Alignment.BottomEnd).padding(6.dp).size(18.dp).clip(CircleShape).background(Mint),
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(painterResource(R.drawable.rounded_check_24), "Uploaded", Modifier.size(12.dp), tint = OnNavyButtonText)
@@ -1220,10 +1578,14 @@ private fun SelectionBadge(selected: Boolean, modifier: Modifier = Modifier) {
     }
 }
 
+/** Frosted-glass action bar (real Haze blur) that floats above the bottom navigation pill. */
 @Composable
 private fun SelectionBar(
+    hazeState: HazeState,
     visible: Boolean,
     count: Int,
+    dark: Boolean,
+    bottomInset: Dp,
     modifier: Modifier = Modifier,
     actions: @Composable RowScope.() -> Unit,
 ) {
@@ -1233,22 +1595,21 @@ private fun SelectionBar(
         enter = slideInVertically { it } + fadeIn(),
         exit = slideOutVertically { it } + fadeOut(),
     ) {
-        Surface(
-            shape = RoundedCornerShape(28.dp),
-            color = MaterialTheme.colorScheme.surface,
-            tonalElevation = 6.dp,
-            shadowElevation = 12.dp,
-            modifier = Modifier.fillMaxWidth().padding(16.dp),
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .padding(bottom = bottomInset)
+                .padding(16.dp)
+                .hazeGlass(hazeState, RoundedCornerShape(28.dp), dark)
+                .padding(horizontal = 20.dp, vertical = 14.dp),
         ) {
-            Column(Modifier.padding(horizontal = 20.dp, vertical = 14.dp)) {
-                Text("$count selected", style = MaterialTheme.typography.titleSmall)
-                Spacer(Modifier.height(10.dp))
-                Row(
-                    Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    content = actions,
-                )
-            }
+            Text("$count selected", style = MaterialTheme.typography.titleSmall)
+            Spacer(Modifier.height(10.dp))
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                content = actions,
+            )
         }
     }
 }

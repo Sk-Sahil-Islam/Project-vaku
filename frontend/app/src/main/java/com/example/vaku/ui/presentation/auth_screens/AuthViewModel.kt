@@ -54,13 +54,13 @@ class AuthViewModel @Inject constructor(
     fun signIn() {
         val s = _state.value
         if (!s.canSignIn) return
-        authenticate { authRepository.login(LoginRequest(username = s.email.trim(), password = s.password)) }
+        authenticate { authRepository.login(LoginRequest(email = s.email.trim(), password = s.password)) }
     }
 
     fun signUp() {
         val s = _state.value
         if (!s.canSignUp) return
-        authenticate { authRepository.signup(SignupRequest(username = s.email.trim(), password = s.password)) }
+        authenticate { authRepository.signup(SignupRequest(email = s.email.trim(), password = s.password)) }
     }
 
     fun signInWithGoogle() {

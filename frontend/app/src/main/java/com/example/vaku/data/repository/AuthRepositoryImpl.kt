@@ -40,7 +40,7 @@ class AuthRepositoryImpl(
                 authResponse.tokens.refreshToken.let { pref.saveRefreshToken(it) }
                 authResponse.user.id.let { pref.saveUserId(it) }
 
-                Log.d(TAG, "Signup successful: ${authResponse.user.username}")
+                Log.d(TAG, "Signup successful: ${authResponse.user.email}")
                 emit(Resource.Success(authResponse))
             } else {
                 val errorBody = response.errorBody()?.string()
@@ -71,7 +71,7 @@ class AuthRepositoryImpl(
                 authResponse.tokens.refreshToken.let { pref.saveRefreshToken(it) }
                 authResponse.user.id.let { pref.saveUserId(it) }
 
-                Log.d(TAG, "Login successful: ${authResponse.user.username}")
+                Log.d(TAG, "Login successful: ${authResponse.user.email}")
                 emit(Resource.Success(authResponse))
             } else {
                 val errorBody = response.errorBody()?.string()
