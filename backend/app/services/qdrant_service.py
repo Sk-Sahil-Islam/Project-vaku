@@ -1,3 +1,4 @@
+from uuid import NAMESPACE_URL, uuid5
 
 from qdrant_client import QdrantClient, models
 
@@ -31,8 +32,24 @@ def ensure_collection() -> None:
     )
 
 
+def make_point_id(user_id: str, sha256: str) -> str:
+    # Qdrant point IDs must be a UUID or unsigned int, so derive a stable UUID.
+    # Same user + same hash -> same point; different users never collide.
+    return str(uuid5(NAMESPACE_URL, f"{user_id}:{sha256}"))
+
+
+def image_exists(user_id: str, sha256: str) -> bool:
+    points = client.retrieve(
+        collection_name=COLLECTION_NAME,
+        ids=[make_point_id(user_id, sha256)],
+        with_payload=False,
+        with_vectors=False,
+    )
+    return len(points) > 0
+
+
 def save_image_embedding(
-    image_id: str,
+    image_id: str,  # the SHA-256 hash
     user_id: str,
     embedding: list[float],
     filename: str,
@@ -42,7 +59,7 @@ def save_image_embedding(
         collection_name=COLLECTION_NAME,
         points=[
             models.PointStruct(
-                id=image_id,
+                id=make_point_id(user_id, image_id),
                 vector=embedding,
                 payload={
                     "image_id": image_id,
@@ -114,9 +131,7 @@ def get_all_user_image_ids(user_id: str) -> list[str]:
 
         for point in points:
             payload = point.payload or {}
-            image_ids.append(
-                payload.get("image_id", str(point.id))
-            )
+            image_ids.append(payload.get("image_id", str(point.id)))
 
         if next_offset is None:
             break

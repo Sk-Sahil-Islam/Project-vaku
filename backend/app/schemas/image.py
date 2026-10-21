@@ -1,4 +1,15 @@
 from pydantic import BaseModel, Field
+from enum import Enum
+
+class UploadStatus(str, Enum):
+    stored = "stored"
+    already_existed = "already_existed"
+    failed = "failed"
+
+class UploadResult(BaseModel):
+    sha256: str
+    status: UploadStatus
+    message: str | None = None
 
 
 class ImageSearchRequest(BaseModel):
@@ -12,8 +23,7 @@ class StoredImageResponse(BaseModel):
 
 
 class ImageUploadResponse(BaseModel):
-    uploaded: list[StoredImageResponse]
-    count: int
+    results: list[UploadResult]
 
 
 class ImageSearchResult(BaseModel):

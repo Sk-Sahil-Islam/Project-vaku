@@ -62,7 +62,7 @@ def create_refresh_token(user_id: str) -> str:
         user_id=user_id,
         token_type="refresh",
         expires_delta=timedelta(
-            minutes=settings.REFRESH_TOKEN_EXPIRE_DAYS
+            days=settings.REFRESH_TOKEN_EXPIRE_DAYS
         ),
     )
 
