@@ -49,7 +49,7 @@ def image_exists(user_id: str, sha256: str) -> bool:
 
 
 def save_image_embedding(
-    image_id: str,  # the SHA-256 hash
+    image_id: str,  
     user_id: str,
     embedding: list[float],
     filename: str,

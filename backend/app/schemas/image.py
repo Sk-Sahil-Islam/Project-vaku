@@ -12,6 +12,14 @@ class UploadResult(BaseModel):
     message: str | None = None
 
 
+class ImageCheckRequest(BaseModel):
+    hashes: list[str] = Field(min_length=1, max_length=1000)
+
+
+class ImageCheckResponse(BaseModel):
+    existing: list[str]
+
+
 class ImageSearchRequest(BaseModel):
     query: str = Field(min_length=1, max_length=500)
     limit: int = Field(default=5, ge=1, le=50)

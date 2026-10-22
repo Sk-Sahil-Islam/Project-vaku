@@ -19,6 +19,8 @@ from app.api.deps import get_current_user
 from app.core.config import settings
 from app.models.user import User
 from app.schemas.image import (
+    ImageCheckRequest,
+    ImageCheckResponse,
     ImageIdsResponse,
     ImageSearchRequest,
     ImageSearchResponse,
@@ -202,7 +204,6 @@ async def upload_images(
     print('file details')
     return ImageUploadResponse(results=results)
 
-
 @router.post(
     "/search",
     response_model=ImageSearchResponse,
@@ -250,3 +251,44 @@ def list_image_ids(
         image_ids=image_ids,
         count=len(image_ids),
     )
+
+
+@router.post(
+"/check",
+response_model=ImageCheckResponse,
+)
+async def check_images(
+    request: ImageCheckRequest,
+    current_user: User = Depends(get_current_user),
+):
+    user_id = str(current_user.id)
+
+    # Normalize and validate hashes.
+    hashes = [h.strip().lower() for h in request.hashes]
+
+    for image_hash in hashes:
+        if (
+            len(image_hash) != 64
+            or any(c not in HEX_CHARS for c in image_hash)
+        ):
+            raise HTTPException(
+                status_code=400,
+                detail="Each hash must be a valid SHA-256 hash.",
+            )
+
+    # Remove duplicates while preserving order.
+    hashes = list(dict.fromkeys(hashes))
+
+    existing = []
+
+    for image_hash in hashes:
+        found = await run_in_threadpool(
+            image_exists,
+            user_id,
+            image_hash,
+        )
+
+        if found:
+            existing.append(image_hash)
+
+    return ImageCheckResponse(existing=existing)
