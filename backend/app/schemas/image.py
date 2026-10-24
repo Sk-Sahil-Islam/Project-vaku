@@ -35,7 +35,7 @@ class ImageUploadResponse(BaseModel):
 
 
 class ImageSearchResult(BaseModel):
-    image_id: str
+    sha_id: str
     filename: str | None = None
     score: float
 

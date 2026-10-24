@@ -49,7 +49,7 @@ def image_exists(user_id: str, sha256: str) -> bool:
 
 
 def save_image_embedding(
-    image_id: str,  
+    sha_id: str,  
     user_id: str,
     embedding: list[float],
     filename: str,
@@ -59,10 +59,10 @@ def save_image_embedding(
         collection_name=COLLECTION_NAME,
         points=[
             models.PointStruct(
-                id=make_point_id(user_id, image_id),
+                id=make_point_id(user_id, sha_id),
                 vector=embedding,
                 payload={
-                    "image_id": image_id,
+                    "sha_id": sha_id,
                     "user_id": str(user_id),
                     "filename": filename,
                     "image_path": image_path,
@@ -99,7 +99,7 @@ def search_user_images(
         payload = point.payload or {}
         results.append(
             {
-                "image_id": payload.get("image_id", str(point.id)),
+                "sha_id": payload.get("sha_id", str(point.id)),
                 "filename": payload.get("filename"),
                 "score": point.score,
             }

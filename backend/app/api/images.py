@@ -78,7 +78,7 @@ def _store_image(
     try:
         image_path.write_bytes(content)
         save_image_embedding(
-            image_id=image_hash,
+            sha_id=image_hash,
             user_id=user_id,
             embedding=embedding,
             filename=original_name,
@@ -155,6 +155,7 @@ async def upload_images(
     current_user: User = Depends(get_current_user),
 ):
     user_id = str(current_user.id)
+    print(hashes)
 
     if not files:
         raise HTTPException(
@@ -190,7 +191,7 @@ async def upload_images(
                 )
             )
         except Exception:
-            logger.exception("Unexpected error processing upload %s", image_hash)
+            logger.exception("U3nexpected error processing upload %s", image_hash)
             results.append(
                 UploadResult(
                     sha256=image_hash,
@@ -200,8 +201,6 @@ async def upload_images(
             )
         finally:
             await file.close()
-    print(results)
-    print('file details')
     return ImageUploadResponse(results=results)
 
 @router.post(
@@ -229,6 +228,7 @@ def search_images(
         embedding=text_embedding,
         limit=request.limit,
     )
+    print(results)
 
     return ImageSearchResponse(
         query=query,
