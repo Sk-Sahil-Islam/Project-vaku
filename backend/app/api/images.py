@@ -71,26 +71,15 @@ def _store_image(
     user_id: str,
     embedding: list[float],
     original_name: str,
-    image_path: Path,
 ) -> None:
     """Blocking: write the file to disk and save the embedding in Qdrant."""
-    file_existed = image_path.exists()
-    try:
-        image_path.write_bytes(content)
-        save_image_embedding(
-            sha_id=image_hash,
-            user_id=user_id,
-            embedding=embedding,
-            filename=original_name,
-            image_path=str(image_path),
-        )
-    except Exception:
-        # Only remove the file if this call created it.
-        if not file_existed:
-            image_path.unlink(missing_ok=True)
-        raise
-
-
+    save_image_embedding(
+        sha_id=image_hash,
+        user_id=user_id,
+        embedding=embedding,
+        filename=original_name,
+    )
+   
 async def _process_one(
     file: UploadFile,
     image_hash: str,
@@ -124,7 +113,6 @@ async def _process_one(
 
     embedding = await run_in_threadpool(_encode_image_bytes, content)
 
-    image_path = user_dir / f"{image_hash}{extension}"
 
     try:
         await run_in_threadpool(
@@ -134,7 +122,6 @@ async def _process_one(
             user_id=user_id,
             embedding=embedding,
             original_name=original_name,
-            image_path=image_path,
         )
     except Exception as exc:
         logger.exception("Failed to store image %s", image_hash)

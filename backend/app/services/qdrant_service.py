@@ -53,7 +53,6 @@ def save_image_embedding(
     user_id: str,
     embedding: list[float],
     filename: str,
-    image_path: str,
 ) -> None:
     client.upsert(
         collection_name=COLLECTION_NAME,
@@ -65,7 +64,6 @@ def save_image_embedding(
                     "sha_id": sha_id,
                     "user_id": str(user_id),
                     "filename": filename,
-                    "image_path": image_path,
                 },
             )
         ],
