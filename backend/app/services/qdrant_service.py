@@ -100,6 +100,36 @@ def save_image_embedding(
     )
 
 
+def save_image_embeddings_batch(
+    user_id: str,
+    items: list[tuple[str, str, list[float]]],
+) -> None:
+    """Upsert many images in a single Qdrant request.
+
+    `items` is a list of (sha256, filename, embedding). One round trip
+    instead of one per image.
+    """
+    if not items:
+        return
+
+    client.upsert(
+        collection_name=COLLECTION_NAME,
+        points=[
+            models.PointStruct(
+                id=make_point_id(user_id, sha_id),
+                vector=embedding,
+                payload={
+                    "sha_id": sha_id,
+                    "user_id": str(user_id),
+                    "filename": filename,
+                },
+            )
+            for sha_id, filename, embedding in items
+        ],
+        wait=True,
+    )
+
+
 def search_user_images(
     user_id: str,
     embedding: list[float],

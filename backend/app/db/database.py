@@ -1,12 +1,14 @@
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, event
 from sqlalchemy.orm import DeclarativeBase, sessionmaker
 
 from app.core.config import settings
 
 
+is_sqlite = settings.DATABASE_URL.startswith("sqlite")
+
 connect_args = {}
 
-if settings.DATABASE_URL.startswith("sqlite"):
+if is_sqlite:
     connect_args = {"check_same_thread": False}
 
 
@@ -14,6 +16,17 @@ engine = create_engine(
     settings.DATABASE_URL,
     connect_args=connect_args,
 )
+
+if is_sqlite:
+
+    @event.listens_for(engine, "connect")
+    def _enable_sqlite_foreign_keys(dbapi_connection, connection_record):
+        # SQLite ignores FOREIGN KEY constraints (and ON DELETE CASCADE)
+        # unless this is enabled on every new connection.
+        cursor = dbapi_connection.cursor()
+        cursor.execute("PRAGMA foreign_keys=ON")
+        cursor.close()
+
 
 SessionLocal = sessionmaker(
     bind=engine,

@@ -1,0 +1,14 @@
+fastapi
+uvicorn[standard]
+sqlalchemy
+pydantic-settings
+email-validator
+pyjwt
+pwdlib[argon2]
+python-multipart
+pillow
+torch
+transformers
+qdrant-client
+pytest
+httpx

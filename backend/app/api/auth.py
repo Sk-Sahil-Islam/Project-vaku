@@ -1,10 +1,11 @@
-
-from datetime import timedelta
+from datetime import datetime, timedelta, timezone
+from uuid import uuid4
 
 import jwt
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from jwt.exceptions import InvalidTokenError
+from sqlalchemy import update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -16,6 +17,7 @@ from app.core.security import (
     create_access_token,
     create_refresh_token,
     hash_refresh_token,
+    DUMMY_HASH,
 )
 from app.db.database import get_db
 from app.models.user import User
@@ -36,14 +38,23 @@ router = APIRouter(prefix="/auth", tags=["Authentication"])
 def issue_token_pair(
     user: User,
     db: Session,
+    family_id: str | None = None,
 ) -> TokenUserResponse:
+    """Create an access/refresh pair and store the refresh token's hash.
+
+    A new login starts a new family; rotation passes the existing family_id
+    so the whole chain can be revoked together.
+    """
     access_token = create_access_token(user.id)
     refresh_token = create_refresh_token(user.id)
 
     db.add(
         RefreshToken(
             user_id=user.id,
+            family_id=family_id or str(uuid4()),
             token_hash=hash_refresh_token(refresh_token),
+            expires_at=datetime.now(timezone.utc)
+            + timedelta(days=settings.REFRESH_TOKEN_EXPIRE_DAYS),
         )
     )
 
@@ -56,6 +67,19 @@ def issue_token_pair(
             id=user.id,
             email=user.email,
         ),
+    )
+
+
+def revoke_family(db: Session, family_id: str) -> None:
+    """Revoke every still-active refresh token in a family."""
+    db.execute(
+        update(RefreshToken)
+        .where(
+            RefreshToken.family_id == family_id,
+            RefreshToken.revoked.is_(False),
+        )
+        .values(revoked=True)
+        .execution_options(synchronize_session=False)
     )
 
 
@@ -113,12 +137,13 @@ def login(
         User.email == str(data.email).strip().lower()
     ).first()
 
-    if user is None or not verify_password(
-        data.password,
-        user.password_hash if user else hash_password(
-            "dummy-password-for-timing"
-        ),
-    ):
+    # Always run exactly one Argon2 verification, even when the user
+    # doesn't exist, so response time doesn't reveal which emails are
+    # registered.
+    hash_to_check = user.password_hash if user else DUMMY_HASH
+    password_ok = verify_password(data.password, hash_to_check)
+
+    if user is None or not password_ok:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Incorrect email or password",
@@ -160,13 +185,23 @@ def refresh_tokens(
 
     token_hash = hash_refresh_token(data.refresh_token)
 
+    # Look the token up regardless of its revoked flag, so that a replayed
+    # (already rotated) token can be told apart from an unknown one.
     stored_token = db.query(RefreshToken).filter(
         RefreshToken.token_hash == token_hash,
         RefreshToken.user_id == user_id,
-        RefreshToken.revoked.is_(False),
-    ).with_for_update().first()
+    ).first()
 
     if stored_token is None:
+        raise invalid_token
+
+    family_id = stored_token.family_id
+
+    if stored_token.revoked:
+        # Reuse detected: this token was already rotated (or logged out).
+        # Someone may have stolen it, so kill the whole family.
+        revoke_family(db, family_id)
+        db.commit()
         raise invalid_token
 
     user = db.query(User).filter(User.id == user_id).first()
@@ -174,15 +209,33 @@ def refresh_tokens(
     if user is None:
         raise invalid_token
 
-    # Rotate: invalidate the old refresh token.
-    stored_token.revoked = True
+    # Atomic compare-and-swap: only one concurrent request can flip
+    # revoked False -> True. This works on SQLite and PostgreSQL alike,
+    # unlike SELECT ... FOR UPDATE, which SQLite ignores.
+    result = db.execute(
+        update(RefreshToken)
+        .where(
+            RefreshToken.id == stored_token.id,
+            RefreshToken.revoked.is_(False),
+        )
+        .values(revoked=True)
+        .execution_options(synchronize_session=False)
+    )
 
-    # Issue and store a replacement token pair.
-    tokens = issue_token_pair(user, db)
+    if result.rowcount != 1:
+        # Lost the race: another request already rotated this token.
+        # That is indistinguishable from a replay, so treat it as one.
+        revoke_family(db, family_id)
+        db.commit()
+        raise invalid_token
+
+    # Issue the replacement in the same family and commit both changes
+    # (revoke old + insert new) together.
+    tokens = issue_token_pair(user, db, family_id=family_id)
     db.commit()
 
     return tokens
-    
+
 
 @router.post("/logout", status_code=status.HTTP_204_NO_CONTENT)
 def logout(
@@ -190,17 +243,16 @@ def logout(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    # Only revoke a refresh token belonging to this user.
-    token_hash = hash_refresh_token(data.refresh_token)
-
+    # Only touch a refresh token belonging to this user. Revoking the whole
+    # family ends this login session, including any token already rotated
+    # out of it.
     stored_token = db.query(RefreshToken).filter(
-        RefreshToken.token_hash == token_hash,
+        RefreshToken.token_hash == hash_refresh_token(data.refresh_token),
         RefreshToken.user_id == current_user.id,
-        RefreshToken.revoked.is_(False),
     ).first()
 
     if stored_token is not None:
-        stored_token.revoked = True
+        revoke_family(db, stored_token.family_id)
         db.commit()
 
     return None

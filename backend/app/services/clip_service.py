@@ -1,4 +1,3 @@
-
 import torch
 from PIL import Image
 from transformers import CLIPModel, CLIPProcessor
@@ -17,25 +16,40 @@ class CLIPService:
         )
         self.model.eval()
 
-    @torch.inference_mode()
-    def encode_image(self, image: Image.Image) -> list[float]:
-        image = image.convert("RGB")
-        inputs = self.processor(
-            images=image,
-            return_tensors="pt",
-        ).to(self.device)
-
-        outputs = self.model.get_image_features(**inputs)
+    @staticmethod
+    def _normalized(outputs) -> torch.Tensor:
         features = (
             outputs.pooler_output
             if hasattr(outputs, "pooler_output")
             else outputs
         )
-
-        features = torch.nn.functional.normalize(
+        return torch.nn.functional.normalize(
             features.float(), p=2, dim=-1
         )
-        return features[0].cpu().tolist()
+
+    @torch.inference_mode()
+    def encode_images(
+        self, images: list[Image.Image]
+    ) -> list[list[float]]:
+        """Encode several images in ONE forward pass.
+
+        Batching amortises per-call overhead and is much faster than
+        calling the model once per image (especially on GPU).
+        """
+        if not images:
+            return []
+
+        rgb_images = [image.convert("RGB") for image in images]
+        inputs = self.processor(
+            images=rgb_images,
+            return_tensors="pt",
+        ).to(self.device)
+
+        outputs = self.model.get_image_features(**inputs)
+        return self._normalized(outputs).cpu().tolist()
+
+    def encode_image(self, image: Image.Image) -> list[float]:
+        return self.encode_images([image])[0]
 
     @torch.inference_mode()
     def encode_text(self, text: str) -> list[float]:
@@ -47,16 +61,7 @@ class CLIPService:
         ).to(self.device)
 
         outputs = self.model.get_text_features(**inputs)
-        features = (
-            outputs.pooler_output
-            if hasattr(outputs, "pooler_output")
-            else outputs
-        )
-
-        features = torch.nn.functional.normalize(
-            features.float(), p=2, dim=-1
-        )
-        return features[0].cpu().tolist()
+        return self._normalized(outputs)[0].cpu().tolist()
 
 
 clip_service = CLIPService()

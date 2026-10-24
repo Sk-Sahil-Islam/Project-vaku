@@ -1,14 +1,16 @@
-
-from contextlib import asynccontextmanager
+import asyncio
+from contextlib import asynccontextmanager, suppress
 
 from fastapi import FastAPI
 
 from app.api.auth import router as auth_router
 from app.api.images import router as images_router
 from app.db.database import Base, engine
+from app.services.token_cleanup import refresh_token_cleanup_loop
 
 # Import models so SQLAlchemy registers their tables.
 from app.models.user import User  # noqa: F401
+from app.models.refresh_token import RefreshToken  # noqa: F401
 
 
 @asynccontextmanager
@@ -16,7 +18,16 @@ async def lifespan(app: FastAPI):
     # Convenient for local development.
     # Use Alembic migrations in production.
     Base.metadata.create_all(bind=engine)
-    yield
+
+    # Periodically delete expired refresh tokens.
+    cleanup_task = asyncio.create_task(refresh_token_cleanup_loop())
+
+    try:
+        yield
+    finally:
+        cleanup_task.cancel()
+        with suppress(asyncio.CancelledError):
+            await cleanup_task
 
 
 app = FastAPI(

@@ -1,4 +1,3 @@
-
 from datetime import datetime, timezone
 
 from sqlalchemy import (
@@ -27,6 +26,15 @@ class RefreshToken(Base):
         index=True,
     )
 
+    # All tokens descended from one login share a family_id. Rotation keeps
+    # the family; if a revoked token is ever replayed, the whole family is
+    # revoked.
+    family_id: Mapped[str] = mapped_column(
+        String(36),
+        nullable=False,
+        index=True,
+    )
+
     token_hash: Mapped[str] = mapped_column(
         String(64),
         unique=True,
@@ -43,4 +51,11 @@ class RefreshToken(Base):
         DateTime(timezone=True),
         default=lambda: datetime.now(timezone.utc),
         nullable=False,
+    )
+
+    # Always UTC. Rows past this time are deleted by the cleanup job.
+    expires_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        index=True,
     )

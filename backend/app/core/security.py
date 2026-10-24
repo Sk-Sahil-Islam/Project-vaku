@@ -1,4 +1,3 @@
-
 import hashlib
 from datetime import datetime, timedelta, timezone
 from uuid import uuid4
@@ -9,6 +8,11 @@ from pwdlib import PasswordHash
 from app.core.config import settings
 
 password_hash = PasswordHash.recommended()
+
+# Precomputed once at import time. Used by /auth/login to verify against
+# when the email doesn't exist, so timing is the same for known and
+# unknown accounts.
+DUMMY_HASH = password_hash.hash("dummy-password-for-timing")
 
 
 def hash_password(password: str) -> str:

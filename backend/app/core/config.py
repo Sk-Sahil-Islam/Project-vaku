@@ -1,4 +1,3 @@
-
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -12,7 +11,6 @@ class Settings(BaseSettings):
     QDRANT_URL: str
     QDRANT_API_KEY: str
     QDRANT_COLLECTION: str = "gallery_images"
-    IMAGE_STORAGE_DIR: str = "./app/storage"
 
     model_config = SettingsConfigDict(
         env_file=".env",
