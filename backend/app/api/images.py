@@ -155,8 +155,7 @@ async def upload_images(
     current_user: User = Depends(get_current_user),
 ):
     user_id = str(current_user.id)
-    print(hashes)
-
+   
     if not files:
         raise HTTPException(
             status_code=400,
@@ -292,3 +291,6 @@ async def check_images(
             existing.append(image_hash)
 
     return ImageCheckResponse(existing=existing)
+
+
+    
