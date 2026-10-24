@@ -1,15 +1,11 @@
-package com.example.vaku.ui.presentation.privacy_screen
+package com.example.vaku.ui.presentation.collections_screen
 
 import androidx.activity.compose.BackHandler
 import androidx.annotation.DrawableRes
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -52,7 +48,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
@@ -72,6 +67,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -83,24 +79,23 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.vaku.R
+import com.example.vaku.data.JobStatus
 import com.example.vaku.data.MediaImage
+import com.example.vaku.data.UploadJob
 import com.example.vaku.data.UploadState
 import com.example.vaku.ui.presentation.common.CenteredMessage
 import com.example.vaku.ui.presentation.common.GlassIconButton
@@ -109,10 +104,10 @@ import com.example.vaku.ui.presentation.common.LoadingBox
 import com.example.vaku.ui.presentation.common.MediaPermissionGate
 import com.example.vaku.ui.presentation.common.MediaThumbnail
 import com.example.vaku.ui.presentation.common.NameDialog
+import com.example.vaku.ui.presentation.common.UploadingOverlay
 import com.example.vaku.ui.presentation.common.hazeGlass
 import com.example.vaku.ui.presentation.common.rememberMediaDeleter
 import com.example.vaku.ui.theme.Mint
-import com.example.vaku.ui.theme.NavyGradient
 import com.example.vaku.ui.theme.Sky
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.HazeStyle
@@ -120,9 +115,6 @@ import dev.chrisbanes.haze.HazeTint
 import dev.chrisbanes.haze.hazeEffect
 import dev.chrisbanes.haze.hazeSource
 import kotlinx.coroutines.launch
-import kotlin.math.PI
-import kotlin.math.cos
-import kotlin.math.sin
 
 private fun plural(n: Int, word: String) = "%,d $word${if (n == 1) "" else "s"}".format(n)
 
@@ -198,6 +190,7 @@ fun CollectionsScreen(
                     detail = detail,
                     collections = customCollections,
                     upload = state.upload,
+                    locked = state.uploadLocked,
                     onBack = viewModel::closeAlbum,
                     onToggleAlbum = { include ->
                         val id = detail.album.id
@@ -224,7 +217,9 @@ fun CollectionsScreen(
                         viewModel.uploadPhotos(ids)
                         viewModel.clearPhotoSelection()
                     },
-                    onCancelUpload = viewModel::cancelUpload,
+                    onPauseJob = viewModel::pauseJob,
+                    onResumeJob = viewModel::resumeJob,
+                    onCancelJob = viewModel::cancelJob,
                     onAddToCollection = { target, ids ->
                         viewModel.addToCollection(target.id, ids)
                         viewModel.clearPhotoSelection()
@@ -295,7 +290,9 @@ fun CollectionsScreen(
                     },
                     onUploadPending = viewModel::uploadPending,
                     onUploadAlbums = viewModel::uploadAlbums,
-                    onCancelUpload = viewModel::cancelUpload,
+                    onPauseJob = viewModel::pauseJob,
+                    onResumeJob = viewModel::resumeJob,
+                    onCancelJob = viewModel::cancelJob,
                 )
             }
 
@@ -444,12 +441,16 @@ private fun AlbumsOverview(
     onCreateCollection: (String) -> Unit,
     onUploadPending: () -> Unit,
     onUploadAlbums: (Set<Long>) -> Unit,
-    onCancelUpload: () -> Unit,
+    onPauseJob: (Long) -> Unit,
+    onResumeJob: (Long) -> Unit,
+    onCancelJob: (Long) -> Unit,
 ) {
     val selecting = state.albumSelectionMode
+    val locked = state.uploadLocked
     val selected = state.albums.filter { it.id in state.selectedAlbumIds }
     val toExclude = selected.filter { it.included }.map { it.id }.toSet()
     val toInclude = selected.filter { !it.included }.map { it.id }.toSet()
+    // pendingCount already leaves out photos that are queued / uploading
     val toUpload = selected.filter { it.included && it.pendingCount > 0 }
     val uploadCount = toUpload.sumOf { it.pendingCount }
 
@@ -496,7 +497,18 @@ private fun AlbumsOverview(
                             modifier = Modifier.padding(top = 4.dp),
                             state = state,
                             onUploadPending = onUploadPending,
-                            onCancelUpload = onCancelUpload
+                        )
+                    }
+                }
+
+                // ── Upload queue: one row per job, one after another ──
+                if (state.upload.jobs.isNotEmpty()) {
+                    item(key = "upload_queue", span = { GridItemSpan(maxLineSpan) }) {
+                        UploadQueueCard(
+                            jobs = state.upload.jobs,
+                            onPause = onPauseJob,
+                            onResume = onResumeJob,
+                            onCancel = onCancelJob,
                         )
                     }
                 }
@@ -587,7 +599,10 @@ private fun AlbumsOverview(
             modifier = Modifier.align(Alignment.BottomCenter),
         ) {
             if (toInclude.isNotEmpty()) BarButton("Include ${toInclude.size}") { onBulkInclude(toInclude) }
-            if (uploadCount > 0 && !state.upload.running) BarButton("Upload $uploadCount") {
+            if (uploadCount > 0) BarButton(
+                text = if (locked) "Checking…" else "Upload $uploadCount",
+                enabled = !locked,
+            ) {
                 onUploadAlbums(toUpload.map { it.id }.toSet())
                 onClearSelection()
             }
@@ -642,232 +657,196 @@ private fun OverviewHeader(
 }
 
 // ───────────────────────────── Hero summary ─────────────────────────────
-
 @Composable
 private fun SummaryCard(
     modifier: Modifier = Modifier,
     state: CollectionsUiState,
     onUploadPending: () -> Unit,
-    onCancelUpload: () -> Unit
 ) {
+    val colors = MaterialTheme.colorScheme
+    val uploading = state.upload.running
+    val locked = state.uploadLocked
+    val target = if (uploading) state.upload.fraction else state.syncFraction
     val progress by animateFloatAsState(
-        targetValue = state.syncFraction,
-        animationSpec = tween(1000, easing = FastOutSlowInEasing),
+        targetValue = target,
+        animationSpec = tween(800, easing = FastOutSlowInEasing),
         label = "syncProgress",
     )
-    // Slow moving light, like the Welcome screen
-    val infinite = rememberInfiniteTransition(label = "hero")
-    val drift by infinite.animateFloat(
-        initialValue = 0f, targetValue = 1f,
-        animationSpec = infiniteRepeatable(tween(14_000, easing = LinearEasing)),
-        label = "drift",
-    )
 
-    Box(
-        modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(32.dp))
-            .background(NavyGradient),
+    Column(
+        modifier.fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .border(
+                1.dp,
+                colors.onBackground.copy(0.1f),
+                RoundedCornerShape(16.dp)
+            )
+            .background(colors.surfaceVariant)
+            .padding(top = 16.dp, start = 16.dp, end = 8.dp, bottom = 16.dp)
     ) {
-        Canvas(Modifier.matchParentSize()) {
-            val a = drift * 2f * PI.toFloat()
-            val c1 = Offset(size.width * (0.92f + 0.08f * cos(a)), size.height * (0.05f + 0.08f * sin(a)))
-            drawCircle(
-                brush = Brush.radialGradient(listOf(Sky.copy(alpha = 0.38f), Color.Transparent), center = c1, radius = size.width * 0.6f),
-                radius = size.width * 0.6f,
-                center = c1,
-            )
-            val c2 = Offset(size.width * (0.04f + 0.10f * sin(a)), size.height * (0.98f + 0.03f * cos(a)))
-            drawCircle(
-                brush = Brush.radialGradient(listOf(Mint.copy(alpha = 0.18f), Color.Transparent), center = c2, radius = size.width * 0.5f),
-                radius = size.width * 0.5f,
-                center = c2,
-            )
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(
+                    when {
+                        uploading -> "Uploading ${state.upload.done + state.upload.failed} of ${state.upload.total}"
+                        state.shareablePhotos == 0 -> "No shareable photos yet"
+                        state.pendingPhotos == 0 -> "All photos synced"
+                        else -> "%,d of %,d synced".format(state.syncedPhotos, state.shareablePhotos)
+                    },
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                if (!uploading) {
+                    Text(
+                        "%,d waiting · %,d not included".format(state.pendingPhotos, state.notIncludedPhotos),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.onSurfaceVariant,
+                    )
+                }
+            }
+
+            // Queue controls live in the Upload queue card. This pill queues everything still waiting.
+            // Photos that are queued / uploading are not counted. Greyed out while checking.
+            if (state.uploadablePhotos > 0) {
+                Row(
+                    Modifier
+                        .clip(CircleShape)
+                        .background(colors.primary.copy(alpha = 0.12f))
+                        .clickable(enabled = !locked, onClick = onUploadPending)
+                        .graphicsLayer { alpha = if (locked) 0.4f else 1f }
+                        .padding(horizontal = 12.dp, vertical = 7.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(
+                        painterResource(R.drawable.rounded_cloud_upload_24), null,
+                        Modifier.size(16.dp), tint = colors.primary,
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        if (locked) "Checking…" else "Upload %,d".format(state.uploadablePhotos),
+                        style = MaterialTheme.typography.labelLarge,
+                        color = colors.primary,
+                    )
+                }
+            }
         }
 
-        Column(Modifier.padding(22.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(
-                    Modifier.size(36.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.12f)),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(painterResource(R.drawable.rounded_shield_24), null, Modifier.size(20.dp), tint = Sky)
-                }
-                Spacer(Modifier.width(10.dp))
+        Spacer(Modifier.height(10.dp))
+
+        LinearProgressIndicator(
+            progress = { progress },
+            modifier = Modifier.fillMaxWidth().height(4.dp).clip(CircleShape),
+            color = colors.primary,
+            trackColor = colors.onSurface.copy(alpha = 0.10f),
+            gapSize = 0.dp,
+            drawStopIndicator = {},
+        )
+
+        // Hashing + server check: uploading is locked while this shows
+        if (state.indexing.running) {
+            Spacer(Modifier.height(14.dp))
+            if (state.indexing.hashing) {
                 Text(
-                    "You're in control",
-                    color = Color.White,
-                    style = MaterialTheme.typography.titleMedium,
-                    modifier = Modifier.weight(1f),
+                    "Checking your photos · %,d of %,d".format(state.indexing.done, state.indexing.total),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = colors.onSurfaceVariant,
                 )
-                SyncChip(state)
-            }
-
-            Spacer(Modifier.height(22.dp))
-
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                SyncRing(progress, Modifier.size(116.dp))
-                Spacer(Modifier.width(20.dp))
-                Column {
-                    Text("Synced with Vaku", color = Color.White, style = MaterialTheme.typography.titleMedium)
-                    Spacer(Modifier.height(4.dp))
-                    Text(
-                        if (state.shareablePhotos == 0) "No shareable photos yet"
-                        else "%,d of %,d shareable photos".format(state.syncedPhotos, state.shareablePhotos),
-                        color = Color.White.copy(alpha = 0.78f),
-                        style = MaterialTheme.typography.bodyMedium,
-                    )
-                    Spacer(Modifier.height(6.dp))
-                    Text(
-                        "Hidden photos are never counted or sent.",
-                        color = Color.White.copy(alpha = 0.5f),
-                        style = MaterialTheme.typography.bodySmall,
-                    )
-                }
-            }
-
-            // Upload everything that is still missing (not uploaded, not hidden, album included)
-            if (state.upload.running) {
-                Spacer(Modifier.height(18.dp))
-                UploadProgress(
-                    upload = state.upload,
-                    onCancel = onCancelUpload,
-                    textColor = Color.White,
-                    barColor = Sky,
-                    trackColor = Color.White.copy(alpha = 0.18f),
+                Spacer(Modifier.height(6.dp))
+                LinearProgressIndicator(
+                    progress = { state.indexing.done / state.indexing.total.toFloat() },
+                    modifier = Modifier.fillMaxWidth().height(3.dp).clip(CircleShape),
+                    color = colors.tertiary,
+                    trackColor = colors.onSurface.copy(alpha = 0.10f),
+                    gapSize = 0.dp,
+                    drawStopIndicator = {},
                 )
-            } else if (state.pendingPhotos > 0) {
-                Spacer(Modifier.height(18.dp))
-                Button(
-                    onClick = onUploadPending,
-                    modifier = Modifier.fillMaxWidth().height(50.dp),
-                    shape = RoundedCornerShape(16.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = OnNavyButtonText),
-                ) {
-                    Text("Upload ${plural(state.pendingPhotos, "pending photo")}", style = MaterialTheme.typography.labelLarge)
-                }
-            }
-
-            Spacer(Modifier.height(18.dp))
-
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                StatTile("%,d".format(state.shareablePhotos), "Shareable", Modifier.weight(1f))
-                StatTile("%,d".format(state.notIncludedPhotos), "Not included", Modifier.weight(1f))
+            } else {
+                Text(
+                    "Checking what is already on your Vaku account…",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = colors.onSurfaceVariant,
+                )
+                Spacer(Modifier.height(6.dp))
+                LinearProgressIndicator(
+                    modifier = Modifier.fillMaxWidth().height(3.dp).clip(CircleShape),
+                    color = colors.tertiary,
+                    trackColor = colors.onSurface.copy(alpha = 0.10f),
+                )
             }
         }
     }
 }
 
+/**
+ * The upload queue: one row per job, in the order they run. The first job is active.
+ * Pause finishes the current batch, then waits (and blocks the jobs behind it). Cancel works on any job.
+ */
 @Composable
-private fun UploadProgress(
-    upload: UploadState,
-    onCancel: () -> Unit,
-    textColor: Color,
-    barColor: Color,
-    trackColor: Color,
+private fun UploadQueueCard(
+    jobs: List<UploadJob>,
+    onPause: (Long) -> Unit,
+    onResume: (Long) -> Unit,
+    onCancel: (Long) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    Column(modifier.fillMaxWidth()) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                "Uploading ${upload.done} of ${upload.total}",
-                color = textColor,
-                style = MaterialTheme.typography.labelLarge,
-                modifier = Modifier.weight(1f),
-            )
-            TextButton(onClick = onCancel) { Text("Cancel", color = textColor) }
-        }
-        LinearProgressIndicator(
-            progress = { upload.fraction },
-            modifier = Modifier.fillMaxWidth().height(6.dp).clip(CircleShape),
-            color = barColor,
-            trackColor = trackColor,
-        )
-    }
-}
-
-@Composable
-private fun SyncRing(progress: Float, modifier: Modifier = Modifier) {
-    Box(modifier, contentAlignment = Alignment.Center) {
-        Canvas(Modifier.fillMaxSize()) {
-            val strokeWidth = 12.dp.toPx()
-            val topLeft = Offset(strokeWidth / 2, strokeWidth / 2)
-            val arcSize = Size(size.width - strokeWidth, size.height - strokeWidth)
-
-            drawArc(
-                color = Color.White.copy(alpha = 0.14f),
-                startAngle = 0f,
-                sweepAngle = 360f,
-                useCenter = false,
-                topLeft = topLeft,
-                size = arcSize,
-                style = Stroke(strokeWidth),
-            )
-            if (progress > 0f) {
-                rotate(-90f) {
-                    drawArc(
-                        brush = Brush.sweepGradient(listOf(Sky, Mint, Sky)),
-                        startAngle = 0f,
-                        sweepAngle = 360f * progress,
-                        useCenter = false,
-                        topLeft = topLeft,
-                        size = arcSize,
-                        style = Stroke(strokeWidth, cap = StrokeCap.Round),
-                    )
-                }
-            }
-        }
-        Row(verticalAlignment = Alignment.Bottom) {
-            Text(
-                "${(progress * 100).toInt()}",
-                color = Color.White,
-                style = MaterialTheme.typography.displaySmall,
-                fontWeight = FontWeight.SemiBold,
-            )
-            Text(
-                "%",
-                color = Color.White.copy(alpha = 0.7f),
-                style = MaterialTheme.typography.titleMedium,
-                modifier = Modifier.padding(start = 1.dp, bottom = 7.dp),
-            )
-        }
-    }
-}
-
-@Composable
-private fun SyncChip(state: CollectionsUiState) {
-    val nothing = state.shareablePhotos == 0
-    val done = !nothing && state.pendingPhotos == 0
-    val label = when {
-        nothing -> "Nothing to sync"
-        done -> "All synced"
-        else -> "%,d waiting".format(state.pendingPhotos)
-    }
-    Surface(
-        shape = CircleShape,
-        color = (if (done) Mint else Color.White).copy(alpha = 0.16f),
-        contentColor = if (done) Mint else Color.White,
-    ) {
-        Row(Modifier.padding(horizontal = 10.dp, vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
-            if (done) {
-                Icon(painterResource(R.drawable.rounded_check_24), null, Modifier.size(14.dp))
-                Spacer(Modifier.width(4.dp))
-            }
-            Text(label, style = MaterialTheme.typography.labelMedium)
-        }
-    }
-}
-
-@Composable
-private fun StatTile(value: String, label: String, modifier: Modifier = Modifier) {
+    val colors = MaterialTheme.colorScheme
     Column(
         modifier
-            .clip(RoundedCornerShape(18.dp))
-            .background(Color.White.copy(alpha = 0.09f))
-            .padding(horizontal = 14.dp, vertical = 12.dp),
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .border(1.dp, colors.onBackground.copy(0.1f), RoundedCornerShape(16.dp))
+            .background(colors.surfaceVariant)
+            .padding(top = 12.dp, start = 16.dp, end = 8.dp, bottom = 8.dp),
     ) {
-        Text(value, color = Color.White, style = MaterialTheme.typography.titleLarge)
-        Text(label, color = Color.White.copy(alpha = 0.65f), style = MaterialTheme.typography.labelSmall, maxLines = 1)
+        Text("Upload queue", style = MaterialTheme.typography.labelLarge, color = colors.onSurfaceVariant)
+        jobs.forEachIndexed { index, job ->
+            key(job.id) {
+                val progress by animateFloatAsState(job.fraction, tween(400), label = "jobProgress")
+                val processed = job.done + job.failed
+                if (index > 0) {
+                    HorizontalDivider(Modifier.padding(top = 4.dp, end = 8.dp), color = colors.onSurface.copy(alpha = 0.08f))
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            "${job.title} · ${plural(job.total, "photo")}",
+                            style = MaterialTheme.typography.titleSmall,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            buildString {
+                                append(
+                                    when (job.status) {
+                                        JobStatus.Running -> "Uploading $processed of ${job.total}"
+                                        JobStatus.Paused -> "Paused · $processed of ${job.total}"
+                                        JobStatus.Queued -> "Waiting in the queue"
+                                    },
+                                )
+                                if (job.failed > 0) append(" · ${job.failed} failed")
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = colors.onSurfaceVariant,
+                        )
+                    }
+                    when (job.status) {
+                        JobStatus.Running -> TextButton(onClick = { onPause(job.id) }) { Text("Pause") }
+                        JobStatus.Paused -> TextButton(onClick = { onResume(job.id) }) { Text("Resume") }
+                        JobStatus.Queued -> Unit
+                    }
+                    TextButton(onClick = { onCancel(job.id) }) { Text("Cancel") }
+                }
+                LinearProgressIndicator(
+                    progress = { progress },
+                    modifier = Modifier.fillMaxWidth().padding(end = 8.dp).height(4.dp).clip(CircleShape),
+                    color = if (job.status == JobStatus.Paused) colors.onSurfaceVariant else colors.primary,
+                    trackColor = colors.onSurface.copy(alpha = 0.10f),
+                    gapSize = 0.dp,
+                    drawStopIndicator = {},
+                )
+                Spacer(Modifier.height(4.dp))
+            }
+        }
     }
 }
 
@@ -1053,7 +1032,7 @@ private fun SmartTile(album: AlbumUi, onClick: () -> Unit) {
     Surface(
         onClick = onClick,
         shape = shape,
-        color = MaterialTheme.colorScheme.surface,
+        color = MaterialTheme.colorScheme.surface.copy(0.55f),
         tonalElevation = 1.dp,
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)),
         modifier = Modifier.fillMaxWidth(),
@@ -1083,7 +1062,7 @@ private fun QuietCard(items: List<AlbumUi>, onOpen: (Long) -> Unit) {
     val shape = RoundedCornerShape(22.dp)
     Surface(
         shape = shape,
-        color = MaterialTheme.colorScheme.surface,
+        color = MaterialTheme.colorScheme.surface.copy(0.55f),
         tonalElevation = 1.dp,
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)),
         modifier = Modifier.fillMaxWidth().clip(shape),
@@ -1157,6 +1136,7 @@ private fun AlbumDetail(
     detail: AlbumDetailUi,
     collections: List<AlbumUi>,
     upload: UploadState,
+    locked: Boolean,
     onBack: () -> Unit,
     onToggleAlbum: (Boolean) -> Unit,
     onTogglePhoto: (Long) -> Unit,
@@ -1166,7 +1146,9 @@ private fun AlbumDetail(
     onHide: (Set<Long>) -> Unit,
     onUnhide: (Set<Long>) -> Unit,
     onUpload: (Set<Long>) -> Unit,
-    onCancelUpload: () -> Unit,
+    onPauseJob: (Long) -> Unit,
+    onResumeJob: (Long) -> Unit,
+    onCancelJob: (Long) -> Unit,
     onAddToCollection: (AlbumUi, Set<Long>) -> Unit,
     onCreateCollectionWith: (String, Set<Long>) -> Unit,
     onRemoveFromCollection: (Set<Long>) -> Unit,
@@ -1181,6 +1163,7 @@ private fun AlbumDetail(
     val isCustom = album.isCustom
     val selecting = detail.selectedIds.isNotEmpty()
     val canSelect = inHiddenAlbum || isCustom || album.included
+    // pendingIds already leaves out photos that are queued / uploading
     val pendingSelected = detail.selectedIds.count { it in detail.pendingIds }
     val utility = album.utility
     val inTrash = album.isTrash
@@ -1278,38 +1261,31 @@ private fun AlbumDetail(
                     }
                 }
 
-                if (upload.running) {
+                // The same queue as on the overview: every job, one after another
+                if (upload.jobs.isNotEmpty()) {
                     item(key = "upload", span = { GridItemSpan(maxLineSpan) }) {
-                        Surface(
-                            shape = RoundedCornerShape(20.dp),
-                            color = MaterialTheme.colorScheme.primaryContainer,
-                            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
-                        ) {
-                            UploadProgress(
-                                upload = upload,
-                                onCancel = onCancelUpload,
-                                textColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                                barColor = MaterialTheme.colorScheme.primary,
-                                trackColor = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.15f),
-                                modifier = Modifier.padding(start = 16.dp, end = 8.dp, top = 4.dp, bottom = 12.dp),
-                            )
-                        }
+                        UploadQueueCard(
+                            jobs = upload.jobs,
+                            onPause = onPauseJob,
+                            onResume = onResumeJob,
+                            onCancel = onCancelJob,
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                        )
                     }
                 }
 
-                // Quick actions: pick everything in this list that still needs uploading
+                // Quick actions: pick everything in this list that can still be uploaded
                 if (!selecting && detail.pendingIds.isNotEmpty()) {
                     item(key = "quick", span = { GridItemSpan(maxLineSpan) }) {
                         Row(
                             Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
-                            if (!upload.running) {
-                                AssistChip(
-                                    onClick = { onUpload(detail.pendingIds) },
-                                    label = { Text("Upload ${detail.pendingIds.size}") },
-                                )
-                            }
+                            AssistChip(
+                                onClick = { onUpload(detail.pendingIds) },
+                                enabled = !locked,
+                                label = { Text(if (locked) "Checking photos…" else "Upload ${detail.pendingIds.size}") },
+                            )
                             AssistChip(onClick = onSelectNotUploaded, label = { Text("Select not uploaded") })
                         }
                     }
@@ -1350,6 +1326,7 @@ private fun AlbumDetail(
                             selected = photo.id in detail.selectedIds,
                             selecting = selecting,
                             uploaded = photo.id in detail.uploadedIds,
+                            uploading = photo.id in detail.uploadingIds,
                             enabled = canSelect,
                             daysLeft = detail.trashedAt[photo.id]?.let(::daysLeft),
                             onClick = { onTogglePhoto(photo.id) },
@@ -1408,6 +1385,7 @@ private fun AlbumDetail(
             bottomInset = bottomInset,
             modifier = Modifier.align(Alignment.BottomCenter),
         ) {
+            val uploadText = if (locked) "Checking…" else "Upload $pendingSelected"
             when {
                 inHiddenAlbum -> BarButton("Unhide ${detail.selectedIds.size}") { onUnhide(detail.selectedIds) }
 
@@ -1418,7 +1396,7 @@ private fun AlbumDetail(
 
                 isCustom -> {
                     BarButton("Remove ${detail.selectedIds.size}") { onRemoveFromCollection(detail.selectedIds) }
-                    if (pendingSelected > 0) BarButton("Upload $pendingSelected", filled = true) { onUpload(detail.selectedIds) }
+                    if (pendingSelected > 0) BarButton(uploadText, filled = true, enabled = !locked) { onUpload(detail.selectedIds) }
                 }
 
                 inFavorites -> {
@@ -1429,7 +1407,7 @@ private fun AlbumDetail(
 
                 else -> {
                     BarButton("Add to…") { showPicker = true }
-                    if (pendingSelected > 0) BarButton("Upload $pendingSelected") { onUpload(detail.selectedIds) }
+                    if (pendingSelected > 0) BarButton(uploadText, enabled = !locked) { onUpload(detail.selectedIds) }
                     BarButton("Hide ${detail.selectedIds.size}", filled = true) { onHide(detail.selectedIds) }
                 }
             }
@@ -1517,6 +1495,7 @@ private fun PhotoCell(
     selected: Boolean,
     selecting: Boolean,
     uploaded: Boolean,
+    uploading: Boolean,
     enabled: Boolean,
     daysLeft: Int? = null,
     onClick: () -> Unit,
@@ -1536,6 +1515,8 @@ private fun PhotoCell(
         ) {
             MediaThumbnail(photo.uri, Modifier.fillMaxSize(), photo.name)
         }
+        // Queued or uploading: dimmed tile + small spinner
+        if (uploading) UploadingOverlay()
         if (daysLeft != null) {
             Surface(
                 shape = CircleShape,
@@ -1616,11 +1597,16 @@ private fun SelectionBar(
 
 /** Equal-width action button for the selection bar. */
 @Composable
-private fun RowScope.BarButton(text: String, filled: Boolean = false, onClick: () -> Unit) {
+private fun RowScope.BarButton(
+    text: String,
+    filled: Boolean = false,
+    enabled: Boolean = true,
+    onClick: () -> Unit,
+) {
     val padding = PaddingValues(horizontal = 8.dp)
     if (filled) {
-        Button(onClick = onClick, modifier = Modifier.weight(1f), contentPadding = padding) { Text(text, maxLines = 1) }
+        Button(onClick = onClick, enabled = enabled, modifier = Modifier.weight(1f), contentPadding = padding) { Text(text, maxLines = 1) }
     } else {
-        OutlinedButton(onClick = onClick, modifier = Modifier.weight(1f), contentPadding = padding) { Text(text, maxLines = 1) }
+        OutlinedButton(onClick = onClick, enabled = enabled, modifier = Modifier.weight(1f), contentPadding = padding) { Text(text, maxLines = 1) }
     }
 }

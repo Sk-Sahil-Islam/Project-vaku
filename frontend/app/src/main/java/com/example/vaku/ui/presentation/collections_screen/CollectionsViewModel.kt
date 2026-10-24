@@ -1,4 +1,4 @@
-package com.example.vaku.ui.presentation.privacy_screen
+package com.example.vaku.ui.presentation.collections_screen
 
 import android.net.Uri
 import androidx.compose.runtime.Immutable
@@ -6,8 +6,11 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.vaku.data.ActivityRepository
 import com.example.vaku.data.CustomCollection
+import com.example.vaku.data.IndexProgress
 import com.example.vaku.data.MediaImage
 import com.example.vaku.data.MediaRepository
+import com.example.vaku.data.PhotoHashIndexer
+import com.example.vaku.data.PhotoHashRepository
 import com.example.vaku.data.PrivacyRepository
 import com.example.vaku.data.Stamped
 import com.example.vaku.data.UploadManager
@@ -67,7 +70,7 @@ data class AlbumUi(
     val utility: Utility? = null,
     /** True for collections the user created. They only group photos; they have no include switch. */
     val isCustom: Boolean = false,
-    /** Photos here that can be uploaded (not hidden, album included) and aren't uploaded yet. */
+    /** Photos here that can be uploaded NOW: allowed, not uploaded yet and not queued / uploading. */
     val pendingCount: Int = 0,
 ) {
     val isHiddenAlbum: Boolean get() = utility == Utility.Hidden
@@ -82,8 +85,11 @@ data class AlbumDetailUi(
     val album: AlbumUi,
     val photos: List<MediaImage>,
     val selectedIds: Set<Long>,
+    /** Can be uploaded now (excludes photos that are queued / uploading). */
     val pendingIds: Set<Long> = emptySet(),
     val uploadedIds: Set<Long> = emptySet(),
+    /** Queued or uploading right now: dimmed tile + spinner, and not offered for upload again. */
+    val uploadingIds: Set<Long> = emptySet(),
     /** Only filled in Recently Deleted: photo id -> when it was deleted. */
     val trashedAt: Map<Long, Long> = emptyMap(),
 )
@@ -96,15 +102,21 @@ data class CollectionsUiState(
     val totalPhotos: Int = 0,
     val shareablePhotos: Int = 0,
     val syncedPhotos: Int = 0,
+    /** Shareable, not synced and not queued / uploading: what "Upload N" would send. */
+    val uploadablePhotos: Int = 0,
     val notIncludedPhotos: Int = 0,
     val hiddenPhotos: Int = 0,
     val albumSelectionMode: Boolean = false,
     val selectedAlbumIds: Set<Long> = emptySet(),
     val detail: AlbumDetailUi? = null,
     val upload: UploadState = UploadState(),
+    val indexing: IndexProgress = IndexProgress(),
 ) {
     val pendingPhotos: Int get() = (shareablePhotos - syncedPhotos).coerceAtLeast(0)
     val syncFraction: Float get() = if (shareablePhotos == 0) 1f else syncedPhotos / shareablePhotos.toFloat()
+
+    /** Hashing / server check in progress: uploading is locked. */
+    val uploadLocked: Boolean get() = indexing.running
 }
 
 private data class LocalState(
@@ -161,6 +173,8 @@ class CollectionsViewModel @Inject constructor(
     private val privacy: PrivacyRepository,
     private val activity: ActivityRepository,
     private val uploads: UploadManager,
+    hashes: PhotoHashRepository,
+    indexer: PhotoHashIndexer,
 ) : ViewModel() {
 
     private val local = MutableStateFlow(LocalState())
@@ -169,7 +183,7 @@ class CollectionsViewModel @Inject constructor(
         media.images,
         privacy.excludedAlbumIds,
         privacy.hiddenPhotoIds,
-        privacy.syncedPhotoIds,
+        hashes.syncedMediaIds,
         media.isLoaded,
     ) { images, excluded, hidden, synced, loaded -> Snapshot(images, excluded, hidden, synced, loaded) }
 
@@ -199,15 +213,17 @@ class CollectionsViewModel @Inject constructor(
         )
     }
 
-    val uiState: StateFlow<CollectionsUiState> = combine(snapshot, local, uploads.state) { s, l, u ->
-        build(s, l).copy(upload = u)
-    }
-        .flowOn(Dispatchers.Default)
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), CollectionsUiState())
+    // The server check is run by PhotoHashIndexer (hash first, then check, with retry), so nothing is started here.
+    val uiState: StateFlow<CollectionsUiState> =
+        combine(snapshot, local, uploads.state, indexer.progress) { s, l, u, p ->
+            build(s, l, u.inFlightIds).copy(upload = u, indexing = p)
+        }
+            .flowOn(Dispatchers.Default)
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), CollectionsUiState())
 
     val uploadEvents: SharedFlow<String> = uploads.events
 
-    private fun build(s: Snapshot, l: LocalState): CollectionsUiState {
+    private fun build(s: Snapshot, l: LocalState, inFlight: Set<Long>): CollectionsUiState {
         val hiddenPerAlbum = HashMap<Long, Int>()
         val visibleCover = HashMap<Long, Uri>()
         val pendingPerAlbum = HashMap<Long, Int>()
@@ -215,6 +231,7 @@ class CollectionsViewModel @Inject constructor(
         var hiddenTotal = 0
         var shareable = 0
         var synced = 0
+        var uploadable = 0
 
         for (img in s.images) {
             if (img.id in s.hiddenPhotos) {
@@ -226,8 +243,14 @@ class CollectionsViewModel @Inject constructor(
             if (img.albumId !in visibleCover) visibleCover[img.albumId] = img.uri
             if (img.albumId !in s.excludedAlbums) {
                 shareable++
-                if (img.id in s.syncedPhotos) synced++
-                else pendingPerAlbum[img.albumId] = (pendingPerAlbum[img.albumId] ?: 0) + 1
+                when {
+                    img.id in s.syncedPhotos -> synced++
+                    img.id in inFlight -> Unit   // queued / uploading: waiting, but not offered again
+                    else -> {
+                        uploadable++
+                        pendingPerAlbum[img.albumId] = (pendingPerAlbum[img.albumId] ?: 0) + 1
+                    }
+                }
             }
         }
 
@@ -248,7 +271,7 @@ class CollectionsViewModel @Inject constructor(
             AlbumUi(
                 c.id, c.name, photos.size, photos.firstOrNull()?.uri,
                 included = true, hiddenPhotoCount = 0, isCustom = true,
-                pendingCount = photos.count { s.canUpload(it) && it.id !in s.syncedPhotos },
+                pendingCount = photos.count { s.canUpload(it) && it.id !in s.syncedPhotos && it.id !in inFlight },
             )
         }
 
@@ -273,7 +296,7 @@ class CollectionsViewModel @Inject constructor(
             AlbumUi(
                 u.id, u.title, list.size, cover = null,
                 included = true, hiddenPhotoCount = 0, utility = u,
-                pendingCount = if (u == Utility.NotUploaded) list.size else 0,
+                pendingCount = if (u == Utility.NotUploaded) list.count { it.id !in inFlight } else 0,
             )
         }
 
@@ -287,13 +310,17 @@ class CollectionsViewModel @Inject constructor(
                     album.isCustom -> collectionPhotos(id)
                     else -> visible.filter { it.albumId == id }
                 }
-                val uploadable = if (album.isTrash) emptyList() else photos.filter { s.canUpload(it) }
+                val uploadable2 = if (album.isTrash) emptyList() else photos.filter { s.canUpload(it) }
                 AlbumDetailUi(
                     album = album,
                     photos = photos,
                     selectedIds = l.selectedPhotoIds,
-                    pendingIds = uploadable.filter { it.id !in s.syncedPhotos }.map { it.id }.toSet(),
-                    uploadedIds = uploadable.filter { it.id in s.syncedPhotos }.map { it.id }.toSet(),
+                    pendingIds = uploadable2
+                        .filter { it.id !in s.syncedPhotos && it.id !in inFlight }
+                        .mapTo(HashSet()) { it.id },
+                    uploadedIds = uploadable2.filter { it.id in s.syncedPhotos }.mapTo(HashSet()) { it.id },
+                    uploadingIds = if (album.isTrash) emptySet()
+                    else photos.filter { it.id in inFlight && it.id !in s.syncedPhotos }.mapTo(HashSet()) { it.id },
                     trashedAt = if (album.isTrash) s.trashedAt else emptyMap(),
                 )
             }
@@ -305,6 +332,7 @@ class CollectionsViewModel @Inject constructor(
             totalPhotos = s.images.size,
             shareablePhotos = shareable,
             syncedPhotos = synced,
+            uploadablePhotos = uploadable,
             notIncludedPhotos = realAlbums.filter { !it.included }.sumOf { it.count },
             hiddenPhotos = hiddenTotal,
             albumSelectionMode = l.albumSelectionMode,
@@ -358,11 +386,13 @@ class CollectionsViewModel @Inject constructor(
     fun clearPhotoSelection() = local.update { it.copy(selectedPhotoIds = emptySet()) }
 
     fun setPhotosHidden(ids: Set<Long>, hidden: Boolean) {
+        if (hidden) uploads.dropFromQueue(ids)   // a hidden photo must not be uploaded any more
         viewModelScope.launch { privacy.setPhotosHidden(ids, hidden) }
     }
 
     // ---- Recently Deleted / Favorites ----
     fun trash(ids: Set<Long>) {
+        uploads.dropFromQueue(ids)
         viewModelScope.launch { activity.moveToTrash(ids) }
     }
 
@@ -376,34 +406,67 @@ class CollectionsViewModel @Inject constructor(
 
     /** Call after the photos were really deleted from the device. */
     fun onPurged(ids: Set<Long>) {
+        uploads.dropFromQueue(ids)
         viewModelScope.launch { activity.forget(ids) }
         media.refresh()
     }
 
     // ---- Uploads ----
-    fun uploadPending() {
-        viewModelScope.launch { uploads.start(snapshot.first().pendingImages()) }
+    /** True (and tells the user) while photos are being hashed / checked with the server. */
+    private fun blockedByCheck(): Boolean {
+        if (!uploads.isLocked) return false
+        uploads.announce(UploadManager.LOCKED_MESSAGE)
+        return true
     }
 
+    /** One job with everything that can still be uploaded. Photos already queued / uploading are skipped. */
+    fun uploadPending() {
+        if (blockedByCheck()) return
+        viewModelScope.launch {
+            val list = snapshot.first().pendingImages()
+            if (list.isEmpty()) uploads.announce("Everything is already uploaded")
+            else uploads.enqueue("All waiting photos", list)
+        }
+    }
+
+    /** One job for the selected photos. Photos already queued / uploading are skipped. */
     fun uploadPhotos(ids: Set<Long>) {
+        if (blockedByCheck()) return
         viewModelScope.launch {
             val s = snapshot.first()
             val toUpload = s.images.filter { it.id in ids && s.canUpload(it) && it.id !in s.syncedPhotos }
-            if (toUpload.isEmpty()) uploads.announce("Nothing to upload. These photos are already uploaded or not allowed to be sent.")
-            else uploads.start(toUpload)
+            if (toUpload.isEmpty()) {
+                uploads.announce("Nothing to upload. These photos are already uploaded or not allowed to be sent.")
+                return@launch
+            }
+            val from = uiState.value.detail?.album?.name
+            uploads.enqueue(if (from != null) "Selected from $from" else "%,d photos".format(toUpload.size), toUpload)
         }
     }
 
+    /**
+     * One job for the selected albums. Only the REMAINING photos are loaded: photos that are already synced,
+     * or that are queued / uploading from somewhere else (e.g. Home), are left out.
+     */
     fun uploadAlbums(albumIds: Set<Long>) {
+        if (blockedByCheck()) return
         viewModelScope.launch {
             val s = snapshot.first()
             val toUpload = s.images.filter { it.albumId in albumIds && s.canUpload(it) && it.id !in s.syncedPhotos }
-            if (toUpload.isEmpty()) uploads.announce("Everything in the selected albums is already uploaded")
-            else uploads.start(toUpload)
+            if (toUpload.isEmpty()) {
+                uploads.announce("Everything in the selected albums is already uploaded")
+                return@launch
+            }
+            val names = uiState.value.albums.filter { it.id in albumIds }.map { it.name }
+            uploads.enqueue(if (names.size == 1) names.first() else "${names.size} albums", toUpload)
         }
     }
 
-    fun cancelUpload() = uploads.cancel()
+    fun pauseJob(jobId: Long) = uploads.pause(jobId)
+
+    fun resumeJob(jobId: Long) = uploads.resume(jobId)
+
+    fun cancelJob(jobId: Long) = uploads.cancel(jobId)
 
     // ---- User collections ----
     fun createCollection(name: String, initialPhotos: Set<Long> = emptySet()) {

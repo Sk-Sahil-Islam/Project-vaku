@@ -110,7 +110,7 @@ def login(
     db: Session = Depends(get_db),
 ):
     user = db.query(User).filter(
-        User.email == data.email.strip()
+        User.email == str(data.email).strip().lower()
     ).first()
 
     if user is None or not verify_password(
@@ -192,7 +192,6 @@ def logout(
 ):
     # Only revoke a refresh token belonging to this user.
     token_hash = hash_refresh_token(data.refresh_token)
-    print(data)
 
     stored_token = db.query(RefreshToken).filter(
         RefreshToken.token_hash == token_hash,

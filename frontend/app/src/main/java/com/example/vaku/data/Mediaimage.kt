@@ -13,6 +13,8 @@ data class MediaImage(
     val albumName: String,
     /** Lower-cased text used by the local search (name, album, month, weekday, year). */
     val searchText: String,
+    val size: Long = 0L,
+    val dateModified: Long = 0L,
 )
 
 @Immutable

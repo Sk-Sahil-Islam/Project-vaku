@@ -125,13 +125,13 @@ def get_all_user_image_ids(user_id: str) -> list[str]:
             ),
             limit=256,
             offset=offset,
-            with_payload=["image_id"],
+            with_payload=["sha_id"],
             with_vectors=False,
         )
 
         for point in points:
             payload = point.payload or {}
-            image_ids.append(payload.get("image_id", str(point.id)))
+            image_ids.append(payload.get("sha_id", str(point.id)))
 
         if next_offset is None:
             break

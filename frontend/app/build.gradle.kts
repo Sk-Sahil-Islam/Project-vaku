@@ -27,8 +27,17 @@ android {
         release {
             optimization {
                 enable = true
-                packageScope = setOf("androidx.**", "kotlin.**", "kotlinx.**")
+                //packageScope = setOf("androidx.**", "kotlin.**", "kotlinx.**")
+                proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
             }
+        }
+        create("releaseTest") {
+            initWith(getByName("release"))
+            signingConfig = signingConfigs.getByName("debug")
+            matchingFallbacks += listOf("release")
+            isDebuggable = false
+            isMinifyEnabled = false
+            isShrinkResources = false
         }
     }
     compileOptions {
@@ -81,4 +90,13 @@ dependencies {
 
     //haze
     implementation("dev.chrisbanes.haze:haze:1.6.10")
+
+    //exif
+    implementation("androidx.exifinterface:exifinterface:1.3.7")
+
+    //room
+    val room = "2.7.2"
+    implementation("androidx.room:room-runtime:$room")
+    implementation("androidx.room:room-ktx:$room")
+    ksp("androidx.room:room-compiler:$room")
 }

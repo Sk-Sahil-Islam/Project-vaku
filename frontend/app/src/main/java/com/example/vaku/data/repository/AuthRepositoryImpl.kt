@@ -39,6 +39,7 @@ class AuthRepositoryImpl(
                 authResponse.tokens.accessToken.let { pref.saveAccessToken(it) }
                 authResponse.tokens.refreshToken.let { pref.saveRefreshToken(it) }
                 authResponse.user.id.let { pref.saveUserId(it) }
+                authResponse.user.email.let { pref.saveUserEmail(it) }
 
                 Log.d(TAG, "Signup successful: ${authResponse.user.email}")
                 emit(Resource.Success(authResponse))
@@ -70,6 +71,7 @@ class AuthRepositoryImpl(
                 authResponse.tokens.accessToken.let { pref.saveAccessToken(it) }
                 authResponse.tokens.refreshToken.let { pref.saveRefreshToken(it) }
                 authResponse.user.id.let { pref.saveUserId(it) }
+                authResponse.user.email.let { pref.saveUserEmail(it) }
 
                 Log.d(TAG, "Login successful: ${authResponse.user.email}")
                 emit(Resource.Success(authResponse))
@@ -101,6 +103,7 @@ class AuthRepositoryImpl(
                 pref.clearAccessToken()
                 pref.clearRefreshToken()
                 pref.clearUserId()
+                pref.clearUserEmail()
 
                 Log.d(TAG, "Logout successful: ${logoutResponse.detail}")
                 emit(Resource.Success(logoutResponse))
@@ -113,6 +116,7 @@ class AuthRepositoryImpl(
                 pref.clearAccessToken()
                 pref.clearRefreshToken()
                 pref.clearUserId()
+                pref.clearUserEmail()
 
                 emit(Resource.Error(message = errorMessage))
             }
@@ -123,6 +127,7 @@ class AuthRepositoryImpl(
             pref.clearAccessToken()
             pref.clearRefreshToken()
             pref.clearUserId()
+            pref.clearUserEmail()
 
             emit(Resource.Error(message = errorMessage))
         } catch (e: Exception) {
@@ -133,6 +138,7 @@ class AuthRepositoryImpl(
             pref.clearAccessToken()
             pref.clearRefreshToken()
             pref.clearUserId()
+            pref.clearUserEmail()
 
             emit(Resource.Error(message = errorMessage))
         }

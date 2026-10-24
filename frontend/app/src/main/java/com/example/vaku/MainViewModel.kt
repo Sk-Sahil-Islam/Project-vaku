@@ -51,7 +51,7 @@ class MainViewModel @Inject constructor(
         // Session ended while an upload is running: stop it, otherwise every remaining photo 401s
         viewModelScope.launch {
             authStateManager.authState.collect { state ->
-                if (state is AuthState.Unauthenticated && uploads.state.value.running) uploads.cancel()
+                if (state is AuthState.Unauthenticated && uploads.state.value.running) uploads.cancelAll()
             }
         }
     }

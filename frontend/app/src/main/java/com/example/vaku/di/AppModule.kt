@@ -338,6 +338,7 @@ class AuthStateManager @Inject constructor(
         vakuPref.clearAccessToken()
         vakuPref.clearRefreshToken()
         vakuPref.clearUserId()
+        vakuPref.clearUserEmail()
         val previous = _authState.getAndUpdate { AuthState.Unauthenticated }
         if (previous is AuthState.Authenticated) _sessionExpired.value = true
     }
@@ -357,6 +358,7 @@ class AuthStateManager @Inject constructor(
         vakuPref.clearAccessToken()
         vakuPref.clearRefreshToken()
         vakuPref.clearUserId()
+        vakuPref.clearUserEmail()
         _authState.value = AuthState.Unauthenticated
     }
 

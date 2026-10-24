@@ -5,6 +5,7 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import javax.inject.Inject
@@ -75,6 +76,21 @@ class VakuPrefImpl @Inject constructor(
             prefs.remove(USER_ID_KEY)
         }
     }
+
+    override suspend fun saveUserEmail(email: String) {
+        dataStore.edit { prefs ->
+            prefs[USER_EMAIL_KEY] = email
+        }
+    }
+
+    override suspend fun clearUserEmail() {
+        dataStore.edit { prefs ->
+            prefs.remove(USER_EMAIL_KEY)
+        }
+    }
+
+    override fun observeUserEmail(): Flow<String?> =
+        dataStore.data.map { prefs -> prefs[USER_EMAIL_KEY] }
 
     override suspend fun clearAll() {
         dataStore.edit { prefs ->

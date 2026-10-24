@@ -23,16 +23,23 @@ import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
 
-/** A real photo from the device, loaded asynchronously. */
+/** A real photo from the device, loaded asynchronously. Set [asThumbnail] = false where full quality matters (the viewer). */
 @Composable
 fun MediaThumbnail(
     uri: Uri,
     modifier: Modifier = Modifier,
     contentDescription: String? = null,
     contentScale: ContentScale = ContentScale.Crop,
+    asThumbnail: Boolean = true,
 ) {
     val context = LocalContext.current
-    val request = remember(uri) { ImageRequest.Builder(context).data(uri).crossfade(true).build() }
+    val request = remember(uri, asThumbnail) {
+        ImageRequest.Builder(context)
+            .data(uri)
+            .crossfade(false) // a fade on every tile costs frames during a fling
+            .apply { if (asThumbnail) setParameter(THUMB_PARAM, true) }
+            .build()
+    }
     AsyncImage(
         model = request,
         contentDescription = contentDescription,

@@ -10,7 +10,6 @@ import androidx.activity.enableEdgeToEdge
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.spring
-import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -61,6 +60,7 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
+import com.example.vaku.data.PhotoHashIndexer
 import com.example.vaku.ui.navigation.Screen
 import com.example.vaku.ui.presentation.auth_screens.SignInScreen
 import com.example.vaku.ui.presentation.auth_screens.SignUpScreen
@@ -69,19 +69,24 @@ import com.example.vaku.ui.presentation.common.LoginRequiredSheet
 import com.example.vaku.ui.presentation.common.glass
 import com.example.vaku.ui.presentation.common.hazeGlass
 import com.example.vaku.ui.presentation.home_screen.HomeScreen
-import com.example.vaku.ui.presentation.privacy_screen.CollectionsScreen
+import com.example.vaku.ui.presentation.collections_screen.CollectionsScreen
 import com.example.vaku.ui.presentation.profile_screen.ProfileScreen
 import com.example.vaku.ui.presentation.search_screen.SearchScreen
 import com.example.vaku.ui.theme.VakuTheme
 import dagger.hilt.android.AndroidEntryPoint
 import dev.chrisbanes.haze.HazeState
 import kotlinx.coroutines.flow.filter
+import javax.inject.Inject
 
 @AndroidEntryPoint
 class MainActivity : ComponentActivity() {
 
+    @Inject
+    lateinit var hashIndexer: PhotoHashIndexer      // import javax.inject.Inject
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        hashIndexer.start()
         enableEdgeToEdge(
             // Vaku has navy headers under the status bar, so use light icons
             statusBarStyle = SystemBarStyle.dark(AndroidColor.TRANSPARENT),
@@ -116,7 +121,7 @@ class MainActivity : ComponentActivity() {
                     }
                 }
 
-                // Signed out (or token expired) after being logged in -> back to Login
+                // Signed out (or token expired) after being logged in -> back to Log in
                 var wasAuthenticated by remember { mutableStateOf<Boolean?>(null) }
                 LaunchedEffect(session?.isAuthenticated) {
                     val now = session?.isAuthenticated ?: return@LaunchedEffect
@@ -155,7 +160,7 @@ class MainActivity : ComponentActivity() {
                 // Bottom bar only on the three main screens
                 val tabs = listOf(
                     Triple(Screen.HomeScreen, "Home", painterResource(R.drawable.rounded_home_24)),
-                    Triple(Screen.PrivacyScreen, "Privacy", painterResource(R.drawable.rounded_shield_24)),
+                    Triple(Screen.PrivacyScreen, "Collections", painterResource(R.drawable.rounded_photo_library_24)),
                     Triple(Screen.ProfileScreen, "Profile", painterResource(R.drawable.rounded_person_24)),
                 )
                 val showBottomBar = tabs.any { (screen, _, _) ->
@@ -290,6 +295,9 @@ class MainActivity : ComponentActivity() {
                         composable<Screen.HomeScreen> {
                             HomeScreen(
                                 hazeState = hazeState,
+                                dark = dark,
+                                isSignedIn = isAuthenticated,
+                                onLoginRequired = { showLoginSheet = true },
                                 contentPadding = innerPadding,
                                 onProfileClick = {
                                     requireAuth {
@@ -301,7 +309,6 @@ class MainActivity : ComponentActivity() {
                                     }
                                 },
                                 onSearchClick = { navController.navigate(Screen.SearchScreen) },
-                                dark = dark,
                             )
                         }
 
@@ -323,6 +330,8 @@ class MainActivity : ComponentActivity() {
 
                         composable<Screen.ProfileScreen> {
                             ProfileScreen(
+                                hazeState = hazeState,
+                                contentPadding = innerPadding,
                                 darkTheme = dark,
                                 onDarkThemeChange = { dark = it },
                                 onSignOut = mainViewModel::signOut,
@@ -373,7 +382,7 @@ private fun VakuBottomBar(
     ) {
         Box(
             Modifier
-                .hazeGlass(hazeState, CircleShape, isDark, elevation = 10.dp)
+                .hazeGlass(hazeState, CircleShape, isDark, blurRadius = 16.dp)
                 .padding(6.dp),
         ) {
             // Sliding glass lens

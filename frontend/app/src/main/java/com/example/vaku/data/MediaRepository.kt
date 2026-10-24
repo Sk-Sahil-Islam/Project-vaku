@@ -70,6 +70,8 @@ class MediaRepository @Inject constructor(
             MediaStore.Images.Media.DATE_ADDED,
             MediaStore.Images.Media.BUCKET_ID,
             MediaStore.Images.Media.BUCKET_DISPLAY_NAME,
+            MediaStore.Images.Media.SIZE,
+            MediaStore.Images.Media.DATE_MODIFIED,
         )
         val result = ArrayList<MediaImage>()
         try {
@@ -83,6 +85,9 @@ class MediaRepository @Inject constructor(
                 val addedCol = c.getColumnIndexOrThrow(MediaStore.Images.Media.DATE_ADDED)
                 val bucketIdCol = c.getColumnIndexOrThrow(MediaStore.Images.Media.BUCKET_ID)
                 val bucketNameCol = c.getColumnIndexOrThrow(MediaStore.Images.Media.BUCKET_DISPLAY_NAME)
+                val sizeCol = c.getColumnIndexOrThrow(MediaStore.Images.Media.SIZE)
+                val modifiedCol = c.getColumnIndexOrThrow(MediaStore.Images.Media.DATE_MODIFIED)
+
 
                 val cal = Calendar.getInstance()
                 val locale = Locale.getDefault()
@@ -106,6 +111,8 @@ class MediaRepository @Inject constructor(
                         albumId = c.getLong(bucketIdCol),
                         albumName = albumName,
                         searchText = "$name $albumName $monthLong $monthShort $weekday $year".lowercase(),
+                        size = c.getLong(sizeCol),
+                        dateModified = c.getLong(modifiedCol),
                     )
                 }
             }

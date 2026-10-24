@@ -17,6 +17,13 @@ class TokenResponse(BaseModel):
     refresh_token: str
 
 
+class UserResponse(BaseModel):
+    id: str
+    email: str
+
+    model_config = ConfigDict(from_attributes=True)
+
+
 class TokenUserResponse(BaseModel):
     tokens: TokenResponse
     user: UserResponse
@@ -24,10 +31,3 @@ class TokenUserResponse(BaseModel):
 
 class RefreshRequest(BaseModel):
     refresh_token: str
-
-
-class UserResponse(BaseModel):
-    id: str
-    email: str
-
-    model_config = ConfigDict(from_attributes=True)

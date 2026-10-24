@@ -7,9 +7,14 @@ import com.example.vaku.data.ActivityRepository
 import com.example.vaku.data.Album
 import com.example.vaku.data.CustomCollection
 import com.example.vaku.data.GalleryRepository
+import com.example.vaku.data.IndexProgress
 import com.example.vaku.data.MediaImage
+import com.example.vaku.data.PhotoHashIndexer
+import com.example.vaku.data.PhotoHashRepository
 import com.example.vaku.data.PhotoSection
 import com.example.vaku.data.PrivacyRepository
+import com.example.vaku.data.UploadManager
+import com.example.vaku.data.UploadState
 import com.example.vaku.data.toAlbums
 import com.example.vaku.ui.presentation.common.groupByDay
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -18,6 +23,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
@@ -38,15 +44,30 @@ data class HomeUiState(
     val selectedIds: Set<Long> = emptySet(),
     val collections: List<CustomCollection> = emptyList(),
     val favorites: Set<Long> = emptySet(),
+    val synced: Set<Long> = emptySet(),
+    val upload: UploadState = UploadState(),
+    val indexing: IndexProgress = IndexProgress(),
 ) {
     val selecting: Boolean get() = selectedIds.isNotEmpty()
+
+    /** Hashing / server check in progress: uploading is locked. */
+    val uploadLocked: Boolean get() = indexing.running
 }
+
+private data class SyncInfo(
+    val synced: Set<Long>,
+    val upload: UploadState,
+    val indexing: IndexProgress,
+)
 
 @HiltViewModel
 class HomeViewModel @Inject constructor(
     private val gallery: GalleryRepository,
     private val privacy: PrivacyRepository,
     private val activity: ActivityRepository,
+    private val uploads: UploadManager,
+    private val hashes: PhotoHashRepository,
+    indexer: PhotoHashIndexer,
 ) : ViewModel() {
 
     private val tab = MutableStateFlow(HomeTab.Photos)
@@ -88,9 +109,25 @@ class HomeViewModel @Inject constructor(
         )
     }
 
-    val uiState: StateFlow<HomeUiState> = combine(base, privacy.customCollections, activity.favorites) { s, collections, favs ->
-        s.copy(collections = collections, favorites = favs)
+    // "Synced" now comes from Room (same source as the Collections screen), not from the old DataStore set.
+    private val syncInfo = combine(
+        hashes.syncedMediaIds, uploads.state, indexer.progress,
+    ) { synced, up, idx -> SyncInfo(synced, up, idx) }
+
+    val uiState: StateFlow<HomeUiState> = combine(
+        base, privacy.customCollections, activity.favorites, syncInfo,
+    ) { s, collections, favs, sync ->
+        s.copy(
+            collections = collections,
+            favorites = favs,
+            synced = sync.synced,
+            upload = sync.upload,
+            indexing = sync.indexing,
+        )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), HomeUiState())
+
+    /** Upload results and errors ("Uploaded 12 photos", ...). */
+    val uploadEvents = uploads.events
 
     fun selectTab(newTab: HomeTab) {
         clearSelection()
@@ -141,11 +178,53 @@ class HomeViewModel @Inject constructor(
         }
     }
 
+    // ---- Upload ----
+    /**
+     * Only photos that may leave the phone are sent: not hidden, not deleted, album included, not uploaded yet.
+     * (Hidden photos are already missing from gallery.visibleImages.)
+     * Photos that are already queued / uploading are skipped by the UploadManager ("Skipped N already uploading").
+     */
+    fun uploadPhotos(ids: Set<Long>) {
+        if (uploads.isLocked) {
+            uploads.announce(UploadManager.LOCKED_MESSAGE)
+            return
+        }
+        viewModelScope.launch {
+            val excluded = privacy.excludedAlbumIds.first()
+            val synced = hashes.syncedMediaIds.first()
+            val toUpload = liveImages.first().filter {
+                it.id in ids && it.albumId !in excluded && it.id !in synced
+            }
+            if (toUpload.isEmpty()) {
+                uploads.announce("Already uploaded, or not allowed to be sent.")
+                return@launch
+            }
+            val label = if (toUpload.size == 1) toUpload.first().name else "%,d photos".format(toUpload.size)
+            uploads.enqueue(label, toUpload)
+        }
+    }
+
+    fun pauseUpload(jobId: Long) = uploads.pause(jobId)
+
+    fun resumeUpload(jobId: Long) = uploads.resume(jobId)
+
+    fun cancelUpload(jobId: Long) = uploads.cancel(jobId)
+
+    fun hidePhotos(ids: Set<Long>) {
+        uploads.dropFromQueue(ids)
+        viewModelScope.launch { privacy.setPhotosHidden(ids, true) }
+    }
+
+    fun unhidePhotos(ids: Set<Long>) {
+        viewModelScope.launch { privacy.setPhotosHidden(ids, false) }
+    }
+
     // ---- Recently Deleted / Favorites / history ----
     /** Moves photos to Recently Deleted. Nothing is erased from the device yet. */
     fun trash(ids: Set<Long>) {
         clearSelection()
         viewerIndex.value = null
+        uploads.dropFromQueue(ids)
         viewModelScope.launch { activity.moveToTrash(ids) }
     }
 

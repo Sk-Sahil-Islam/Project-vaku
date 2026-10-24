@@ -32,6 +32,7 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -172,6 +173,11 @@ fun SearchScreen(
                     }
                 }
 
+                state.results.isEmpty() && state.searching -> Box(
+                    Modifier.fillMaxSize().padding(top = headerHeight),
+                    contentAlignment = Alignment.Center,
+                ) { CircularProgressIndicator() }
+
                 state.results.isEmpty() -> Box(Modifier.fillMaxSize().padding(top = headerHeight)) {
                     CenteredMessage(
                         title = "No matches",
@@ -187,12 +193,18 @@ fun SearchScreen(
                     verticalArrangement = Arrangement.spacedBy(2.dp),
                 ) {
                     item(key = "count", span = { GridItemSpan(maxLineSpan) }) {
-                        Text(
-                            "%,d photos".format(state.results.size),
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.SemiBold,
-                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-                        )
+                        Row(
+                            Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                "%,d photos".format(state.results.size),
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.weight(1f),
+                            )
+                            if (state.searching) CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
+                        }
                     }
                     items(state.results, key = { it.id }) { photo ->
                         MediaThumbnail(
