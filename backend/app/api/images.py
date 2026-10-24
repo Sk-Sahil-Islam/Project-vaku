@@ -31,6 +31,7 @@ from app.schemas.image import (
 )
 from app.services.clip_service import clip_service
 from app.services.qdrant_service import (
+    existing_image_hashes,
     get_all_user_image_ids,
     image_exists,
     save_image_embedding,
@@ -177,7 +178,7 @@ async def upload_images(
                 )
             )
         except Exception:
-            logger.exception("U3nexpected error processing upload %s", image_hash)
+            logger.exception("Unexpected error processing upload %s", image_hash)
             results.append(
                 UploadResult(
                     sha256=image_hash,
@@ -214,7 +215,6 @@ def search_images(
         embedding=text_embedding,
         limit=request.limit,
     )
-    print(results)
 
     return ImageSearchResponse(
         query=query,
@@ -265,19 +265,14 @@ async def check_images(
     # Remove duplicates while preserving order.
     hashes = list(dict.fromkeys(hashes))
 
-    existing = []
+    # One batched lookup instead of one Qdrant call per hash.
+    found = await run_in_threadpool(
+        existing_image_hashes,
+        user_id,
+        hashes,
+    )
 
-    for image_hash in hashes:
-        found = await run_in_threadpool(
-            image_exists,
-            user_id,
-            image_hash,
-        )
-
-        if found:
-            existing.append(image_hash)
+    # Preserve the order the client sent.
+    existing = [h for h in hashes if h in found]
 
     return ImageCheckResponse(existing=existing)
-
-
-    

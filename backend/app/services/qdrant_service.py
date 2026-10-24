@@ -48,6 +48,35 @@ def image_exists(user_id: str, sha256: str) -> bool:
     return len(points) > 0
 
 
+def existing_image_hashes(
+    user_id: str,
+    sha256_hashes: list[str],
+    chunk_size: int = 500,
+) -> set[str]:
+    """Return the subset of sha256_hashes already stored for this user.
+
+    Uses one batched `retrieve` per chunk instead of one call per hash.
+    """
+    id_to_hash = {make_point_id(user_id, h): h for h in sha256_hashes}
+    point_ids = list(id_to_hash)
+    found: set[str] = set()
+
+    for i in range(0, len(point_ids), chunk_size):
+        chunk = point_ids[i : i + chunk_size]
+        points = client.retrieve(
+            collection_name=COLLECTION_NAME,
+            ids=chunk,
+            with_payload=False,
+            with_vectors=False,
+        )
+        for point in points:
+            image_hash = id_to_hash.get(str(point.id))
+            if image_hash is not None:
+                found.add(image_hash)
+
+    return found
+
+
 def save_image_embedding(
     sha_id: str,  
     user_id: str,
