@@ -198,7 +198,7 @@ class AuthRepositoryImpl(
     /**
      * Shared Loading / Success / Error handling for calls that don't touch the saved session.
      */
-    private fun <T> callApi(
+    private fun <T: Any> callApi(
         operation: String,
         call: suspend () -> retrofit2.Response<T>,
     ): Flow<Resource<T>> = flow {

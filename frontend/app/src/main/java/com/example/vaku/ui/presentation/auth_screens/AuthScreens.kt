@@ -130,7 +130,7 @@ fun SignInScreen(
         state.error?.let {
             Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
         }
-        TextButton(onClick = { }, modifier = Modifier.align(Alignment.End)) {
+        TextButton(onClick = onForgotPassword, modifier = Modifier.align(Alignment.End)) {
             Text("Forgot password?", color = MaterialTheme.colorScheme.secondary)
         }
         PrimaryButton("Sign in", onClick = viewModel::signIn, loading = state.loading, enabled = state.canSignIn)

@@ -23,6 +23,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -32,18 +33,22 @@ import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.MediaType.Companion.toMediaTypeOrNull
 import okhttp3.MultipartBody
 import okhttp3.RequestBody
+import okhttp3.RequestBody.Companion.toRequestBody
 import okio.BufferedSink
 import okio.source
 import java.io.IOException
 import java.util.Collections
 import java.util.concurrent.ConcurrentHashMap
-import java.util.concurrent.atomic.AtomicReference
 import java.util.concurrent.atomic.AtomicLong
+import java.util.concurrent.atomic.AtomicReference
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlin.random.Random
 
 enum class JobStatus { Queued, Running, Paused }
 
@@ -91,6 +96,12 @@ private data class JobData(
     val batchIds: Set<Long> = emptySet(),
 )
 
+/** Result of sending ONE multipart request, after retries. */
+private sealed interface SendOutcome {
+    data class Ok(val results: List<ImageResult>) : SendOutcome
+    data class Failed(val message: String) : SendOutcome
+}
+
 /**
  * Upload queue. Every call to [enqueue] creates a job. Jobs run one after another, each in batches of 8 files.
  * Every file is sent together with its SHA-256 (files=<bytes> x N, then hashes=<hex> x N, same order).
@@ -101,6 +112,10 @@ private data class JobData(
  *  - Cancel: the job is removed at once and its request is aborted. Photos already uploaded stay uploaded,
  *    the rest are uploadable again immediately. (If the aborted request was stored by the server anyway, the
  *    next upload answers "already_existed" and the next server check marks it synced.)
+ *  - Network / server hiccups (timeouts, 5xx, 429, "server busy") are retried with exponential backoff.
+ *    This is safe because the server is idempotent (same user + same hash = same point).
+ *  - Only [CONCURRENCY] requests are on the wire at once: the server encodes images one batch at a time,
+ *    so more parallel requests only add queueing and timeouts.
  *  - A foreground service keeps the process alive while the queue is not empty (uploads continue in background).
  *
  * Callers must only pass photos that are allowed to leave the phone (not hidden, album included, not synced).
@@ -374,22 +389,20 @@ class UploadManager @Inject constructor(
 
             // 3. Upload
             if (toSend.isNotEmpty()) {
-                var requestError: String? = null
-                var results: List<ImageResult> = emptyList()
-                val parts = toSend.map { toFilePart(it.first) } + toSend.map { toHashPart(it.second) }
-                photoRepository.uploadImage(parts).collect { result ->
-                    when (result) {
-                        is Resource.Success -> results = result.data?.results.orEmpty()
-                        is Resource.Error -> requestError = result.message ?: "Upload failed"
-                        else -> Unit
-                    }
+                // Downscaling is blocking CPU + disk work: keep it off the Default dispatcher.
+                // The parts are built ONCE and reused if the request has to be retried.
+                val parts = withContext(Dispatchers.IO) {
+                    toSend.map { toFilePart(it.first) } + toSend.map { toHashPart(it.second) }
                 }
-                // The whole request was rejected (network, 401, 5xx...): stop this job
-                val rejected = requestError
-                if (rejected != null) {
-                    errorRef.compareAndSet(null, rejected)
+
+                val outcome = sendWithRetry(parts)
+
+                // The whole request was rejected (network down for good, 401, 4xx...): stop this job
+                if (outcome is SendOutcome.Failed) {
+                    errorRef.compareAndSet(null, outcome.message)
                     return
                 }
+                val results = (outcome as SendOutcome.Ok).results
 
                 // Per-file answers, matched to our photos by hash
                 val byHash = results.associateBy { it.sha256.trim().lowercase() }
@@ -426,6 +439,54 @@ class UploadManager @Inject constructor(
         }
     }
 
+    /**
+     * Sends one request. Transient failures (timeouts, dropped connections, 408/429/5xx, "server busy") are
+     * retried up to [MAX_ATTEMPTS] times with exponential backoff + jitter. Permanent ones (400/401/403/413/422)
+     * fail at once. Cancelling the job cancels the wait immediately.
+     */
+    private suspend fun sendWithRetry(parts: List<MultipartBody.Part>): SendOutcome {
+        var attempt = 0
+        while (true) {
+            currentCoroutineContext().ensureActive()
+
+            var results: List<ImageResult>? = null
+            var errorMessage: String? = null
+            var gotError = false
+
+            photoRepository.uploadImage(parts).collect { result ->
+                when (result) {
+                    is Resource.Success -> results = result.data?.results.orEmpty()
+                    is Resource.Error -> {
+                        gotError = true
+                        errorMessage = result.message
+                    }
+                    else -> Unit
+                }
+            }
+
+            if (!gotError) return SendOutcome.Ok(results.orEmpty())
+
+            attempt++
+            val message = errorMessage ?: "Upload failed"
+            if (!isRetryable(message) || attempt >= MAX_ATTEMPTS) return SendOutcome.Failed(message)
+
+            val backoff = minOf(MAX_BACKOFF_MS, BASE_BACKOFF_MS shl (attempt - 1))
+            Log.w(TAG, "Upload request failed ($message), retry $attempt/${MAX_ATTEMPTS - 1} in ~${backoff}ms")
+            delay(backoff + Random.nextLong(0, JITTER_MS))
+        }
+    }
+
+    /**
+     * TODO(recommended): replace this message check with the real HTTP status. Add `httpCode: Int?` to
+     * Resource.Error (null = IOException / timeout) and use:
+     *     code == null || code in setOf(408, 429, 500, 502, 503, 504)
+     * until then, anything that does not look like a permanent client error is retried.
+     */
+    private fun isRetryable(message: String): Boolean {
+        val m = message.lowercase()
+        return PERMANENT_MARKERS.none { it in m }
+    }
+
     private fun startService() {
         try {
             ContextCompat.startForegroundService(context, Intent(context, UploadService::class.java))
@@ -444,11 +505,28 @@ class UploadManager @Inject constructor(
         Handler(Looper.getMainLooper()).post { Toast.makeText(context, text, Toast.LENGTH_LONG).show() }
     }
 
-    /** File name still starts with the MediaStore id: the backend relies on that. */
+    /** Uploads a small JPEG copy. The hash sent with it is still the ORIGINAL file's hash. */
     private fun toFilePart(image: MediaImage): MultipartBody.Part {
         val resolver = context.contentResolver
-        val mime = resolver.getType(image.uri) ?: "image/jpeg"
-        return MultipartBody.Part.createFormData(FILE_FIELD, "${image.id}_${image.name}", UriRequestBody(resolver, image.uri, mime))
+        val small = ImageDownscaler.toJpeg(resolver, image.uri)
+
+        val body: RequestBody = if (small != null) {
+            small.toRequestBody("image/jpeg".toMediaType())
+        } else {
+            // Couldn't decode on the phone: fall back to the original bytes
+            UriRequestBody(resolver, image.uri, resolver.getType(image.uri) ?: "image/jpeg")
+        }
+
+        // The server only accepts jpg/jpeg/png/webp/bmp names, so a downscaled HEIC
+        // (for example) must be renamed. The "<id>_" prefix is kept.
+        val extension = image.name.substringAfterLast('.', "").lowercase()
+        val name = if (small != null && extension !in SERVER_EXTENSIONS) {
+            "${image.name.substringBeforeLast('.')}.jpg"
+        } else {
+            image.name
+        }
+
+        return MultipartBody.Part.createFormData(FILE_FIELD, "${image.id}_$name", body)
     }
 
     private fun toHashPart(sha256: String): MultipartBody.Part =
@@ -458,13 +536,34 @@ class UploadManager @Inject constructor(
         const val LOCKED_MESSAGE = "Still checking your photos. Try again in a moment."
 
         private const val TAG = "UploadManager"
+
+        /** Must stay <= the server's MAX_FILES_PER_REQUEST (16). */
         private const val BATCH_SIZE = 8
-        /** Batches sent at the same time inside one job. */
-        private const val CONCURRENCY = 4
+
+        /**
+         * Requests on the wire at once, per device. The server encodes with CLIP one batch at a time, so 2 is
+         * enough to overlap network transfer with encoding; more only makes requests wait in line and time out.
+         */
+        private const val CONCURRENCY = 2
+
+        /** First try + 3 retries. */
+        private const val MAX_ATTEMPTS = 4
+        private const val BASE_BACKOFF_MS = 1_000L
+        private const val MAX_BACKOFF_MS = 30_000L
+        private const val JITTER_MS = 500L
+
         private const val MAX_TOAST_LINES = 5
         private const val FILE_FIELD = "files"
+
         /** Repeated once per file, in the same order as the files. Must match what your backend reads. */
         private const val HASH_FIELD = "hashes"
+        private val SERVER_EXTENSIONS = setOf("jpg", "jpeg", "png", "webp", "bmp")
+
+        /** Substrings of error messages that mean "retrying will not help". */
+        private val PERMANENT_MARKERS = listOf(
+            "400", "401", "403", "404", "413", "422",
+            "unauthorized", "forbidden", "too large", "unsupported",
+        )
     }
 }
 
