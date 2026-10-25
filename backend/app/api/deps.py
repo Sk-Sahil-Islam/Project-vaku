@@ -1,4 +1,3 @@
-
 import jwt
 
 from fastapi import Depends, HTTPException, status
@@ -57,5 +56,14 @@ def get_current_user(
 
     if user is None:
         raise unauthorized
+
+    # Release the DB connection NOW instead of when the request ends.
+    # Image uploads can run for many seconds (CLIP encoding); holding a
+    # pooled connection that whole time would exhaust the pool under load.
+    # The loaded fields (e.g. user.id) stay readable on the detached object.
+    # Routes that lazy-load relationships or modify `user` must use their
+    # own `Depends(get_db)` session instead.
+    db.expunge(user)
+    db.close()
 
     return user

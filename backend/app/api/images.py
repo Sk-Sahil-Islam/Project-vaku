@@ -53,12 +53,28 @@ MAX_FILE_SIZE = 10 * 1024 * 1024  # 10 MB per image
 HEX_CHARS = set("0123456789abcdef")
 GENERIC_ERROR = "Could not process this image"
 
-# --- Performance tuning -----------------------------------------------------
+# Guard against decompression bombs: a tiny, highly compressed file that
+# expands into a gigantic bitmap. Pillow raises an error above this size.
+Image.MAX_IMAGE_PIXELS = 50_000_000
+
+# --- Performance / concurrency tuning ---------------------------------------
 
 # Files handled per pipeline pass: they are decoded in parallel, encoded by
-# CLIP in one forward pass, and written to Qdrant in one request. It also
-# bounds memory: at most this many raw files are held at a time.
-CHUNK_SIZE = 32
+# CLIP in one forward pass, and written to Qdrant in one request. Smaller
+# chunks let simultaneous uploads interleave on the single CLIP thread
+# instead of one user waiting behind another user's long encode.
+CHUNK_SIZE = 16
+
+# The Android client sends 8 files per request. Anything above this is
+# rejected so a single request can't monopolise the pipeline.
+MAX_FILES_PER_REQUEST = 16
+
+# Upload requests allowed inside the pipeline at once. 2 users x 2 requests
+# in flight each, plus headroom. Beyond this the server answers 503 with
+# Retry-After and the client backs off and retries (uploads are idempotent).
+MAX_UPLOADS_IN_PIPELINE = 6
+_upload_slots = asyncio.Semaphore(MAX_UPLOADS_IN_PIPELINE)
+RETRY_AFTER_SECONDS = "3"
 
 # CLIP ViT-B/32 looks at 224x224, so there is no point decoding more pixels.
 CLIP_INPUT_SIZE = 224
@@ -74,7 +90,8 @@ DECODE_POOL = ThreadPoolExecutor(
 
 # One thread for CLIP: torch already uses all cores for a single forward
 # pass, so concurrent passes would only fight each other. This also queues
-# encodes from simultaneous uploads instead of overloading the machine.
+# encodes (images AND search text) from simultaneous requests instead of
+# overloading the machine.
 CLIP_POOL = ThreadPoolExecutor(max_workers=1, thread_name_prefix="clip")
 
 
@@ -228,32 +245,11 @@ async def _process_chunk(
         item.status = UploadStatus.stored
 
 
-@router.post(
-    "/upload",
-    response_model=ImageUploadResponse,
-    response_model_exclude_none=True,  # omits "message" unless the upload failed
-    status_code=status.HTTP_200_OK,
-)
-async def upload_images(
-    files: list[UploadFile] = File(...),
-    hashes: list[str] = Form(...),
-    current_user: User = Depends(get_current_user),
-):
-    user_id = str(current_user.id)
-
-    if not files:
-        raise HTTPException(
-            status_code=400,
-            detail="Upload at least one image.",
-        )
-
-    # Ensure every image has a corresponding SHA value.
-    if len(files) != len(hashes):
-        raise HTTPException(
-            status_code=400,
-            detail="The number of hashes must match the number of images.",
-        )
-
+async def _run_upload(
+    files: list[UploadFile],
+    hashes: list[str],
+    user_id: str,
+) -> ImageUploadResponse:
     items: list[_Item] = []
     first_seen: dict[str, int] = {}
 
@@ -345,10 +341,58 @@ async def upload_images(
 
 
 @router.post(
+    "/upload",
+    response_model=ImageUploadResponse,
+    response_model_exclude_none=True,  # omits "message" unless the upload failed
+    status_code=status.HTTP_200_OK,
+)
+async def upload_images(
+    files: list[UploadFile] = File(...),
+    hashes: list[str] = Form(...),
+    current_user: User = Depends(get_current_user),
+):
+    user_id = str(current_user.id)
+
+    if not files:
+        raise HTTPException(
+            status_code=400,
+            detail="Upload at least one image.",
+        )
+
+    if len(files) > MAX_FILES_PER_REQUEST:
+        raise HTTPException(
+            status_code=413,
+            detail=f"At most {MAX_FILES_PER_REQUEST} images per request.",
+        )
+
+    # Ensure every image has a corresponding SHA value.
+    if len(files) != len(hashes):
+        raise HTTPException(
+            status_code=400,
+            detail="The number of hashes must match the number of images.",
+        )
+
+    # Backpressure: if the pipeline is full, tell the client to retry
+    # shortly instead of piling more work onto the CLIP queue.
+    # (No await between this check and the acquire below, so it is race-free.)
+    if _upload_slots.locked():
+        for file in files:
+            await file.close()
+        raise HTTPException(
+            status_code=503,
+            detail="Server is busy, retry shortly.",
+            headers={"Retry-After": RETRY_AFTER_SECONDS},
+        )
+
+    async with _upload_slots:
+        return await _run_upload(files, hashes, user_id)
+
+
+@router.post(
     "/search",
     response_model=ImageSearchResponse,
 )
-def search_images(
+async def search_images(
     request: ImageSearchRequest,
     current_user: User = Depends(get_current_user),
 ):
@@ -360,11 +404,19 @@ def search_images(
             detail="Search query cannot be blank.",
         )
 
-    # Encode the user's text query into a CLIP embedding.
-    text_embedding = clip_service.encode_text(query)
+    loop = asyncio.get_running_loop()
+
+    # Same single CLIP thread as uploads: a search waits behind at most the
+    # chunks already queued, and never fights them for CPU.
+    text_embedding = await loop.run_in_executor(
+        CLIP_POOL,
+        clip_service.encode_text,
+        query,
+    )
 
     # Qdrant only searches images belonging to this user.
-    results = search_user_images(
+    results = await run_in_threadpool(
+        search_user_images,
         user_id=str(current_user.id),
         embedding=text_embedding,
         limit=request.limit,
@@ -394,8 +446,8 @@ def list_image_ids(
 
 
 @router.post(
-"/check",
-response_model=ImageCheckResponse,
+    "/check",
+    response_model=ImageCheckResponse,
 )
 async def check_images(
     request: ImageCheckRequest,
