@@ -1,5 +1,4 @@
 import asyncio
-import hashlib
 import logging
 import os
 from concurrent.futures import ThreadPoolExecutor
@@ -96,17 +95,18 @@ class _Item:
 
 def _prepare(
     content: bytes,
-    expected_hash: str,
     decode: bool,
 ) -> tuple[Image.Image | None, str | None]:
     """Blocking, runs in DECODE_POOL.
 
-    Verifies the SHA-256 (off the event loop) and, if `decode` is set,
-    returns a small RGB image ready for CLIP. Returns (image, error).
-    """
-    if hashlib.sha256(content).hexdigest() != expected_hash:
-        return None, "Hash does not match file contents"
+    If `decode` is set, returns a small RGB image ready for CLIP.
+    Returns (image, error).
 
+    The SHA-256 is NOT checked against the uploaded bytes: the client
+    uploads a downscaled copy but identifies the photo by the hash of the
+    ORIGINAL file, so the two intentionally differ. Hashes are namespaced
+    per user, so a wrong hash can only affect the sender's own library.
+    """
     if not decode:
         return None, None
 
@@ -163,15 +163,14 @@ async def _process_chunk(
     if not ready:
         return
 
-    # 2. Verify hash + decode/downscale in parallel. Files that already
-    #    exist skip decoding (but their hash is still verified).
+    # 2. Decode/downscale in parallel. Files that already exist skip
+    #    decoding.
     prepared = await asyncio.gather(
         *(
             loop.run_in_executor(
                 DECODE_POOL,
                 _prepare,
                 content,
-                item.image_hash,
                 item.image_hash not in existing,
             )
             for item, content in ready
@@ -431,4 +430,3 @@ async def check_images(
     existing = [h for h in hashes if h in found]
 
     return ImageCheckResponse(existing=existing)
-
