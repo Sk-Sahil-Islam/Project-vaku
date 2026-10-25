@@ -5,6 +5,8 @@ import com.example.vaku.data.remote.dto.auth.AuthResponse
 import com.example.vaku.data.remote.dto.auth.LoginRequest
 import com.example.vaku.data.remote.dto.auth.LogoutResponse
 import com.example.vaku.data.remote.dto.auth.SignupRequest
+import com.example.vaku.data.remote.dto.auth.DetailResponse
+import com.example.vaku.data.remote.dto.auth.VerifyResetCodeResponse
 import kotlinx.coroutines.flow.Flow
 
 interface AuthRepository {
@@ -16,4 +18,10 @@ interface AuthRepository {
     suspend fun logout(refreshToken: String): Flow<Resource<LogoutResponse>>
 
     suspend fun refreshToken(refreshToken: String): Flow<Resource<AuthResponse>>
+
+    suspend fun forgotPassword(email: String): Flow<Resource<DetailResponse>>
+
+    suspend fun verifyResetCode(email: String, code: String): Flow<Resource<VerifyResetCodeResponse>>
+
+    suspend fun resetPassword(resetToken: String, newPassword: String): Flow<Resource<DetailResponse>>
 }

@@ -263,3 +263,197 @@ def get_me(
     current_user: User = Depends(get_current_user),
 ):
     return current_user
+
+
+# ---------------------------------------------------------------------------
+# Forgot password / create a new password
+#
+#   1. POST /auth/forgot-password     {email}                  -> emails a 6-digit code
+#   2. POST /auth/verify-reset-code   {email, code}            -> {reset_token}
+#   3. POST /auth/reset-password      {reset_token, new_password}
+# ---------------------------------------------------------------------------
+
+FORGOT_PASSWORD_MESSAGE = (
+    "If an account exists for that email, a reset code has been sent."
+)
+
+
+def _as_utc(value: datetime) -> datetime:
+    # SQLite returns naive datetimes even for DateTime(timezone=True).
+    if value.tzinfo is None:
+        return value.replace(tzinfo=timezone.utc)
+    return value
+
+
+def _invalid_code() -> HTTPException:
+    return HTTPException(
+        status_code=status.HTTP_400_BAD_REQUEST,
+        detail="Invalid or expired code",
+    )
+
+
+@router.post("/forgot-password", response_model=DetailResponse)
+def forgot_password(
+    data: ForgotPasswordRequest,
+    background_tasks: BackgroundTasks,
+    db: Session = Depends(get_db),
+):
+    # Always answer the same way, so the endpoint cannot be used to find out
+    # which emails are registered.
+    response = DetailResponse(detail=FORGOT_PASSWORD_MESSAGE)
+
+    email = str(data.email).strip().lower()
+    user = db.query(User).filter(User.email == email).first()
+
+    if user is None:
+        return response
+
+    now = datetime.now(timezone.utc)
+
+    latest = (
+        db.query(PasswordResetCode)
+        .filter(PasswordResetCode.user_id == user.id)
+        .order_by(PasswordResetCode.created_at.desc())
+        .first()
+    )
+
+    # Throttle resends (stops email bombing).
+    if latest is not None:
+        age = (now - _as_utc(latest.created_at)).total_seconds()
+        if age < settings.PASSWORD_RESET_RESEND_COOLDOWN_SECONDS:
+            return response
+
+    # Only the newest code is valid.
+    db.query(PasswordResetCode).filter(
+        PasswordResetCode.user_id == user.id,
+        PasswordResetCode.used.is_(False),
+    ).update({"used": True})
+
+    code = generate_reset_code()
+
+    db.add(
+        PasswordResetCode(
+            user_id=user.id,
+            code_hash=hash_reset_code(user.id, code),
+            expires_at=now + timedelta(
+                minutes=settings.PASSWORD_RESET_CODE_EXPIRE_MINUTES
+            ),
+        )
+    )
+    db.commit()
+
+    background_tasks.add_task(send_password_reset_email, user.email, code)
+
+    return response
+
+
+@router.post("/verify-reset-code", response_model=VerifyResetCodeResponse)
+def verify_reset_code(
+    data: VerifyResetCodeRequest,
+    db: Session = Depends(get_db),
+):
+    email = str(data.email).strip().lower()
+    user = db.query(User).filter(User.email == email).first()
+
+    if user is None:
+        raise _invalid_code()
+
+    record = (
+        db.query(PasswordResetCode)
+        .filter(
+            PasswordResetCode.user_id == user.id,
+            PasswordResetCode.used.is_(False),
+        )
+        .order_by(PasswordResetCode.created_at.desc())
+        .with_for_update()
+        .first()
+    )
+
+    if record is None:
+        raise _invalid_code()
+
+    if _as_utc(record.expires_at) <= datetime.now(timezone.utc):
+        record.used = True
+        db.commit()
+        raise _invalid_code()
+
+    # Count the attempt before checking, so a wrong guess is always recorded.
+    record.attempts += 1
+
+    if record.attempts > settings.PASSWORD_RESET_MAX_ATTEMPTS:
+        record.used = True
+        db.commit()
+        raise _invalid_code()
+
+    if not hmac.compare_digest(
+        record.code_hash,
+        hash_reset_code(user.id, data.code),
+    ):
+        db.commit()
+        raise _invalid_code()
+
+    record.used = True
+    db.commit()
+
+    return VerifyResetCodeResponse(
+        reset_token=create_password_reset_token(user.id, user.password_hash)
+    )
+
+
+@router.post("/reset-password", response_model=DetailResponse)
+def reset_password(
+    data: ResetPasswordRequest,
+    db: Session = Depends(get_db),
+):
+    invalid = HTTPException(
+        status_code=status.HTTP_400_BAD_REQUEST,
+        detail="Reset link expired. Please request a new code.",
+    )
+
+    try:
+        payload = jwt.decode(
+            data.reset_token,
+            settings.SECRET_KEY,
+            algorithms=[settings.ALGORITHM],
+            options={"require": ["sub", "exp", "jti", "type", "pwf"]},
+        )
+    except InvalidTokenError:
+        raise invalid
+
+    if payload.get("type") != "password_reset":
+        raise invalid
+
+    user_id = payload.get("sub")
+
+    if not isinstance(user_id, str) or not user_id:
+        raise invalid
+
+    user = db.query(User).filter(User.id == user_id).first()
+
+    if user is None:
+        raise invalid
+
+    # The token is only valid while the password it was issued for is unchanged,
+    # which makes it single use.
+    if not hmac.compare_digest(
+        str(payload.get("pwf")),
+        password_fingerprint(user.password_hash),
+    ):
+        raise invalid
+
+    user.password_hash = hash_password(data.new_password)
+
+    # Sign out every device: a reset usually means the old password leaked.
+    db.query(RefreshToken).filter(
+        RefreshToken.user_id == user.id,
+        RefreshToken.revoked.is_(False),
+    ).update({"revoked": True})
+
+    db.query(PasswordResetCode).filter(
+        PasswordResetCode.user_id == user.id,
+        PasswordResetCode.used.is_(False),
+    ).update({"used": True})
+
+    db.commit()
+
+    return DetailResponse(detail="Password updated. Please sign in.")

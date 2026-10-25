@@ -28,7 +28,7 @@ import kotlinx.coroutines.delay
 import com.example.vaku.R
 
 @Composable
-private fun AuthScaffold(
+internal fun AuthScaffold(
     title: String,
     subtitle: String,
     content: @Composable ColumnScope.() -> Unit,
@@ -112,6 +112,7 @@ private fun GoogleButton(onClick: () -> Unit) {
 fun SignInScreen(
     onSignedIn: () -> Unit,
     onGoToSignUp: () -> Unit,
+    onForgotPassword: () -> Unit,
     viewModel: AuthViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()

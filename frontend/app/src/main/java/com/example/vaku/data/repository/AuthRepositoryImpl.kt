@@ -9,6 +9,11 @@ import com.example.vaku.data.remote.dto.auth.LoginRequest
 import com.example.vaku.data.remote.dto.auth.LogoutResponse
 import com.example.vaku.data.remote.dto.auth.RefreshTokenRequest
 import com.example.vaku.data.remote.dto.auth.SignupRequest
+import com.example.vaku.data.remote.dto.auth.DetailResponse
+import com.example.vaku.data.remote.dto.auth.ForgotPasswordRequest
+import com.example.vaku.data.remote.dto.auth.ResetPasswordRequest
+import com.example.vaku.data.remote.dto.auth.VerifyResetCodeRequest
+import com.example.vaku.data.remote.dto.auth.VerifyResetCodeResponse
 import com.example.vaku.domain.repository.AuthRepository
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
@@ -171,6 +176,49 @@ class AuthRepositoryImpl(
             val errorMessage = e.message ?: "An unexpected error occurred during token refresh"
             Log.e(TAG, "Token refresh exception: $errorMessage", e)
             emit(Resource.Error(message = errorMessage))
+        }
+    }.flowOn(Dispatchers.IO)
+
+
+    override suspend fun forgotPassword(email: String): Flow<Resource<DetailResponse>> =
+        callApi("forgot password") { authApi.forgotPassword(ForgotPasswordRequest(email)) }
+
+    override suspend fun verifyResetCode(
+        email: String,
+        code: String,
+    ): Flow<Resource<VerifyResetCodeResponse>> =
+        callApi("code verification") { authApi.verifyResetCode(VerifyResetCodeRequest(email, code)) }
+
+    override suspend fun resetPassword(
+        resetToken: String,
+        newPassword: String,
+    ): Flow<Resource<DetailResponse>> =
+        callApi("password reset") { authApi.resetPassword(ResetPasswordRequest(resetToken, newPassword)) }
+
+    /**
+     * Shared Loading / Success / Error handling for calls that don't touch the saved session.
+     */
+    private fun <T> callApi(
+        operation: String,
+        call: suspend () -> retrofit2.Response<T>,
+    ): Flow<Resource<T>> = flow {
+        emit(Resource.Loading())
+        try {
+            val response = call()
+            val body = response.body()
+
+            if (response.isSuccessful && body != null) {
+                emit(Resource.Success(body))
+            } else {
+                val errorMessage = parseErrorMessage(response.errorBody()?.string())
+                Log.e(TAG, "$operation error (${response.code()}): $errorMessage")
+                emit(Resource.Error(message = errorMessage))
+            }
+        } catch (e: HttpException) {
+            emit(Resource.Error(message = handleHttpException(e, operation)))
+        } catch (e: Exception) {
+            Log.e(TAG, "$operation exception: ${e.message}", e)
+            emit(Resource.Error(message = e.message ?: "An unexpected error occurred. Please try again."))
         }
     }.flowOn(Dispatchers.IO)
 

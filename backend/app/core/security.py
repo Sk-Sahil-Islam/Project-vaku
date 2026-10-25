@@ -1,4 +1,6 @@
 import hashlib
+import hmac
+import secrets
 from datetime import datetime, timedelta, timezone
 from uuid import uuid4
 
@@ -33,10 +35,12 @@ def create_token(
     user_id: str,
     token_type: str,
     expires_delta: timedelta,
+    extra_claims: dict | None = None,
 ) -> str:
     now = datetime.now(timezone.utc)
 
     payload = {
+        **(extra_claims or {}),
         "sub": user_id,
         "type": token_type,
         "jti": str(uuid4()),
@@ -75,3 +79,47 @@ def hash_refresh_token(token: str) -> str:
     return hashlib.sha256(
         token.encode("utf-8")
     ).hexdigest()
+
+
+# ---------------------------------------------------------------------------
+# Password reset helpers
+# ---------------------------------------------------------------------------
+
+def generate_reset_code() -> str:
+    """Cryptographically random 6-digit code, zero padded."""
+    return f"{secrets.randbelow(1_000_000):06d}"
+
+
+def hash_reset_code(user_id: str, code: str) -> str:
+    """Keyed hash, so a leaked DB row cannot be brute-forced offline
+    without SECRET_KEY (a bare SHA-256 of a 6-digit code is trivial to crack)."""
+    return hmac.new(
+        settings.SECRET_KEY.encode("utf-8"),
+        f"{user_id}:{code}".encode("utf-8"),
+        hashlib.sha256,
+    ).hexdigest()
+
+
+def password_fingerprint(stored_password_hash: str) -> str:
+    return hashlib.sha256(
+        stored_password_hash.encode("utf-8")
+    ).hexdigest()[:16]
+
+
+def create_password_reset_token(
+    user_id: str,
+    stored_password_hash: str,
+) -> str:
+    """Short-lived token proving the email code was verified.
+
+    The ``pwf`` claim is tied to the current password hash, so the token stops
+    working the moment the password changes (single use, no extra table).
+    """
+    return create_token(
+        user_id=user_id,
+        token_type="password_reset",
+        expires_delta=timedelta(
+            minutes=settings.PASSWORD_RESET_TOKEN_EXPIRE_MINUTES
+        ),
+        extra_claims={"pwf": password_fingerprint(stored_password_hash)},
+    )

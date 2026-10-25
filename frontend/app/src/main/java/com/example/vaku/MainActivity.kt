@@ -65,6 +65,7 @@ import com.example.vaku.ui.navigation.Screen
 import com.example.vaku.ui.presentation.auth_screens.SignInScreen
 import com.example.vaku.ui.presentation.auth_screens.SignUpScreen
 import com.example.vaku.ui.presentation.auth_screens.WelcomeScreen
+import com.example.vaku.ui.presentation.auth_screens.ForgotPasswordScreen
 import com.example.vaku.ui.presentation.common.LoginRequiredSheet
 import com.example.vaku.ui.presentation.common.glass
 import com.example.vaku.ui.presentation.common.hazeGlass
@@ -269,7 +270,18 @@ class MainActivity : ComponentActivity() {
                                         popUpTo(Screen.LoginScreen) { inclusive = true }
                                         launchSingleTop = true
                                     }
+                                },
+                                onForgotPassword = {
+                                    navController.navigate(Screen.ForgotPasswordScreen) {
+                                        launchSingleTop = true
+                                    }
                                 }
+                            )
+                        }
+
+                        composable<Screen.ForgotPasswordScreen> {
+                            ForgotPasswordScreen(
+                                onBackToSignIn = { navController.popBackStack() }
                             )
                         }
 

@@ -15,6 +15,9 @@ sealed class Screen {
     @Serializable
     data object SignUpScreen : Screen()
 
+    @Serializable
+    data object ForgotPasswordScreen : Screen()
+
     // ---- Main (bottom bar tabs) ----
     @Serializable
     data object HomeScreen : Screen()
