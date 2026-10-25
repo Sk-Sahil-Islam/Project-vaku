@@ -76,6 +76,34 @@ MAX_UPLOADS_IN_PIPELINE = 6
 _upload_slots = asyncio.Semaphore(MAX_UPLOADS_IN_PIPELINE)
 RETRY_AFTER_SECONDS = "3"
 
+# Upload requests ONE user may have in the pipeline at once. The Android app
+# sends 2 at a time (UploadManager.CONCURRENCY), so a single user, even with
+# several devices, can never fill the shared slots and starve everyone else.
+# Over the limit -> 429 + Retry-After; the client backs off and retries.
+MAX_UPLOADS_PER_USER = 2
+_user_active: dict[str, int] = {}  # user_id -> requests in the pipeline right now
+
+
+def _user_acquire(user_id: str) -> bool:
+    """Claim one of the user's slots. False if they are at their limit.
+
+    No `await` between the check and the increment, so on the single event
+    loop this cannot race.
+    """
+    active = _user_active.get(user_id, 0)
+    if active >= MAX_UPLOADS_PER_USER:
+        return False
+    _user_active[user_id] = active + 1
+    return True
+
+
+def _user_release(user_id: str) -> None:
+    remaining = _user_active.get(user_id, 1) - 1
+    if remaining <= 0:
+        _user_active.pop(user_id, None)  # idle users take no memory
+    else:
+        _user_active[user_id] = remaining
+
 # CLIP ViT-B/32 looks at 224x224, so there is no point decoding more pixels.
 CLIP_INPUT_SIZE = 224
 # JPEG "draft" mode decodes at 1/2, 1/4 or 1/8 scale directly. Ask for at
@@ -372,20 +400,38 @@ async def upload_images(
             detail="The number of hashes must match the number of images.",
         )
 
-    # Backpressure: if the pipeline is full, tell the client to retry
-    # shortly instead of piling more work onto the CLIP queue.
-    # (No await between this check and the acquire below, so it is race-free.)
-    if _upload_slots.locked():
+    # Fairness: one user may only have MAX_UPLOADS_PER_USER requests in the
+    # pipeline. Checked first, so a greedy user gets 429 and never takes a
+    # shared slot away from anybody else.
+    if not _user_acquire(user_id):
         for file in files:
             await file.close()
         raise HTTPException(
-            status_code=503,
-            detail="Server is busy, retry shortly.",
+            status_code=429,
+            detail="Too many uploads in progress, retry shortly.",
             headers={"Retry-After": RETRY_AFTER_SECONDS},
         )
 
-    async with _upload_slots:
-        return await _run_upload(files, hashes, user_id)
+    try:
+        # Backpressure: if the whole pipeline is full, tell the client to
+        # retry shortly instead of piling more work onto the CLIP queue.
+        # (No await between this check and the acquire below, so it is
+        # race-free.)
+        if _upload_slots.locked():
+            for file in files:
+                await file.close()
+            raise HTTPException(
+                status_code=503,
+                detail="Server is busy, retry shortly.",
+                headers={"Retry-After": RETRY_AFTER_SECONDS},
+            )
+
+        async with _upload_slots:
+            return await _run_upload(files, hashes, user_id)
+    finally:
+        # Always give the user's slot back: success, error, or the client
+        # disconnecting and the request being cancelled.
+        _user_release(user_id)
 
 
 @router.post(
