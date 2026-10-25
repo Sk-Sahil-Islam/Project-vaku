@@ -11,7 +11,6 @@ from app.services.token_cleanup import refresh_token_cleanup_loop
 # Import models so SQLAlchemy registers their tables.
 from app.models.user import User  # noqa: F401
 from app.models.refresh_token import RefreshToken  # noqa: F401
-from app.models.password_reset import PasswordResetCode  # noqa: F401
 
 
 @asynccontextmanager

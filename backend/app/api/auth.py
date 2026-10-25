@@ -1,9 +1,10 @@
+import hmac
 from datetime import datetime, timedelta, timezone
 from uuid import uuid4
 
 import jwt
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, status, BackgroundTasks
 from jwt.exceptions import InvalidTokenError
 from sqlalchemy import update
 from sqlalchemy.exc import IntegrityError
@@ -18,10 +19,15 @@ from app.core.security import (
     create_refresh_token,
     hash_refresh_token,
     DUMMY_HASH,
+    generate_reset_code,
+    hash_reset_code,
+    password_fingerprint,
+    create_password_reset_token,
 )
 from app.db.database import get_db
 from app.models.user import User
 from app.models.refresh_token import RefreshToken
+from app.models.password_reset import PasswordResetCode
 from app.schemas.auth import (
     RegisterRequest,
     LoginRequest,
@@ -29,7 +35,13 @@ from app.schemas.auth import (
     RefreshRequest,
     TokenUserResponse,
     UserResponse,
+    DetailResponse,
+    ForgotPasswordRequest,
+    VerifyResetCodeRequest,
+    VerifyResetCodeResponse,
+    ResetPasswordRequest,
 )
+from app.services.email_service import send_password_reset_email
 
 
 router = APIRouter(prefix="/auth", tags=["Authentication"])
@@ -265,14 +277,6 @@ def get_me(
     return current_user
 
 
-# ---------------------------------------------------------------------------
-# Forgot password / create a new password
-#
-#   1. POST /auth/forgot-password     {email}                  -> emails a 6-digit code
-#   2. POST /auth/verify-reset-code   {email, code}            -> {reset_token}
-#   3. POST /auth/reset-password      {reset_token, new_password}
-# ---------------------------------------------------------------------------
-
 FORGOT_PASSWORD_MESSAGE = (
     "If an account exists for that email, a reset code has been sent."
 )
@@ -298,8 +302,6 @@ def forgot_password(
     background_tasks: BackgroundTasks,
     db: Session = Depends(get_db),
 ):
-    # Always answer the same way, so the endpoint cannot be used to find out
-    # which emails are registered.
     response = DetailResponse(detail=FORGOT_PASSWORD_MESSAGE)
 
     email = str(data.email).strip().lower()

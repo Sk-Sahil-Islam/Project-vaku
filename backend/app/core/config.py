@@ -17,11 +17,11 @@ class Settings(BaseSettings):
     PASSWORD_RESET_MAX_ATTEMPTS: int = 5
     PASSWORD_RESET_RESEND_COOLDOWN_SECONDS: int = 60
 
-    SMTP_HOST: str = ""
+    SMTP_HOST: str = "smtp.gmail.com"
     SMTP_PORT: int = 587
-    SMTP_USERNAME: str = ""
-    SMTP_PASSWORD: str = ""
-    SMTP_FROM: str = ""
+    SMTP_USERNAME: str = "grgnld3970@gmail.com"
+    SMTP_PASSWORD: str = "cjicggvscqdiiolr"
+    SMTP_FROM: str = "grgnld3970@gmail.co"
     
     model_config = SettingsConfigDict(
         env_file=".env",

@@ -11,7 +11,7 @@ def send_password_reset_email(to_email: str, code: str) -> None:
     """Send the reset code. Meant to run as a FastAPI background task, so it
     must never raise into the request."""
     minutes = settings.PASSWORD_RESET_CODE_EXPIRE_MINUTES
-
+    print(to_email)
     if not settings.SMTP_HOST:
         # Development fallback: no SMTP configured, so show the code in the log.
         logger.warning(
