@@ -216,14 +216,21 @@ class CollectionsViewModel @Inject constructor(
     // The server check is run by PhotoHashIndexer (hash first, then check, with retry), so nothing is started here.
     val uiState: StateFlow<CollectionsUiState> =
         combine(snapshot, local, uploads.state, indexer.progress) { s, l, u, p ->
-            build(s, l, u.inFlightIds).copy(upload = u, indexing = p)
+            build(s, l, u).copy(upload = u, indexing = p)
         }
             .flowOn(Dispatchers.Default)
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), CollectionsUiState())
 
     val uploadEvents: SharedFlow<String> = uploads.events
 
-    private fun build(s: Snapshot, l: LocalState, inFlight: Set<Long>): CollectionsUiState {
+    private fun build(raw: Snapshot, l: LocalState, upload: UploadState): CollectionsUiState {
+        // Photos the upload manager just finished count as synced right away. They travel with the upload state
+        // itself, so there is never a moment where a photo is neither "uploading" nor "synced", however late the
+        // Room-derived set reaches this point through the combine chain.
+        val s = if (upload.uploadedIds.isEmpty()) raw
+        else raw.copy(syncedPhotos = raw.syncedPhotos + upload.uploadedIds)
+        val inFlight = upload.inFlightIds
+
         val hiddenPerAlbum = HashMap<Long, Int>()
         val visibleCover = HashMap<Long, Uri>()
         val pendingPerAlbum = HashMap<Long, Int>()
@@ -423,7 +430,8 @@ class CollectionsViewModel @Inject constructor(
     fun uploadPending() {
         if (blockedByCheck()) return
         viewModelScope.launch {
-            val list = snapshot.first().pendingImages()
+            val uploaded = uploads.state.value.uploadedIds
+            val list = snapshot.first().pendingImages().filter { it.id !in uploaded }
             if (list.isEmpty()) uploads.announce("Everything is already uploaded")
             else uploads.enqueue("All waiting photos", list)
         }
@@ -434,7 +442,8 @@ class CollectionsViewModel @Inject constructor(
         if (blockedByCheck()) return
         viewModelScope.launch {
             val s = snapshot.first()
-            val toUpload = s.images.filter { it.id in ids && s.canUpload(it) && it.id !in s.syncedPhotos }
+            val uploaded = uploads.state.value.uploadedIds
+            val toUpload = s.images.filter { it.id in ids && s.canUpload(it) && it.id !in s.syncedPhotos && it.id !in uploaded }
             if (toUpload.isEmpty()) {
                 uploads.announce("Nothing to upload. These photos are already uploaded or not allowed to be sent.")
                 return@launch
@@ -452,7 +461,8 @@ class CollectionsViewModel @Inject constructor(
         if (blockedByCheck()) return
         viewModelScope.launch {
             val s = snapshot.first()
-            val toUpload = s.images.filter { it.albumId in albumIds && s.canUpload(it) && it.id !in s.syncedPhotos }
+            val uploaded = uploads.state.value.uploadedIds
+            val toUpload = s.images.filter { it.albumId in albumIds && s.canUpload(it) && it.id !in s.syncedPhotos && it.id !in uploaded }
             if (toUpload.isEmpty()) {
                 uploads.announce("Everything in the selected albums is already uploaded")
                 return@launch

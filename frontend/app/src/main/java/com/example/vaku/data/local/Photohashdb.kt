@@ -110,7 +110,17 @@ abstract class PhotoHashDao {
     }
 }
 
-@Database(entities = [PhotoHashEntity::class, ServerHashEntity::class], version = 1, exportSchema = false)
+@Database(
+    entities = [
+        PhotoHashEntity::class,
+        ServerHashEntity::class,
+        UploadJobEntity::class,
+        UploadItemEntity::class,
+    ],
+    version = 2,
+    exportSchema = false,
+)
 abstract class VakuDatabase : RoomDatabase() {
     abstract fun photoHashDao(): PhotoHashDao
+    abstract fun uploadQueueDao(): UploadQueueDao
 }

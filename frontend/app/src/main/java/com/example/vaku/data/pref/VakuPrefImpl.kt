@@ -21,6 +21,7 @@ class VakuPrefImpl @Inject constructor(
         private val USER_EMAIL_KEY = stringPreferencesKey("user_email")
         private val USER_NAME_KEY = stringPreferencesKey("user_name")
         private val ONBOARDING_KEY = booleanPreferencesKey("onboarding_completed")
+        private val WIFI_ONLY_KEY = booleanPreferencesKey("wifi_only_uploads")
     }
 
     override suspend fun saveAccessToken(token: String) {
@@ -108,5 +109,12 @@ class VakuPrefImpl @Inject constructor(
     override suspend fun isOnboardingCompleted(): Boolean =
         dataStore.data.map { it[ONBOARDING_KEY] ?: false }.first()
 
+    override fun observeWifiOnlyUploads(): Flow<Boolean> =
+        dataStore.data.map { it[WIFI_ONLY_KEY] ?: false }
 
+    override suspend fun isWifiOnlyUploads(): Boolean = observeWifiOnlyUploads().first()
+
+    override suspend fun setWifiOnlyUploads(enabled: Boolean) {
+        dataStore.edit { it[WIFI_ONLY_KEY] = enabled }
+    }
 }

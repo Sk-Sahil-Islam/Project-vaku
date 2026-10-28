@@ -13,6 +13,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import javax.inject.Inject
@@ -41,10 +43,18 @@ class MainViewModel @Inject constructor(
         if (!isReady) null else Session(auth is AuthState.Authenticated, onboarded)
     }.stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
+    /** True while the upload queue has jobs. MainActivity uses it to ask for the notification permission. */
+    val uploadRunning: StateFlow<Boolean> = uploads.state
+        .map { it.running }
+        .distinctUntilChanged()
+        .stateIn(viewModelScope, SharingStarted.Eagerly, false)
+
     init {
         viewModelScope.launch {
             onboardingDone.value = pref.isOnboardingCompleted()
             authStateManager.checkAuthStatus()
+            // Bring back an upload queue that was interrupted (app killed, phone restarted)
+            uploads.resumeIfNeeded()
             ready.value = true
         }
 

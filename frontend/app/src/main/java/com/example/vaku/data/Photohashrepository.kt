@@ -10,12 +10,16 @@ import com.example.vaku.di.AuthState
 import com.example.vaku.di.AuthStateManager
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.shareIn
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -35,9 +39,19 @@ class PhotoHashRepository @Inject constructor(
     private val authStateManager: AuthStateManager,
 ) {
     private val checkMutex = Mutex()
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
-    /** MediaStore ids of local photos that exist on the server. Replaces PrivacyRepository.syncedPhotoIds. */
-    val syncedMediaIds: Flow<Set<Long>> = dao.syncedMediaIds().map { it.toSet() }.distinctUntilChanged()
+    /**
+     * MediaStore ids of local photos that exist on the server. Replaces PrivacyRepository.syncedPhotoIds.
+     *
+     * ONE query is shared by every collector (Home, Collections, UploadManager) and the latest set is replayed
+     * to new collectors. Before, each collector ran its own Room query, so after an upload batch they learned
+     * "these photos are synced" at slightly different moments, and the UI flickered in between.
+     */
+    val syncedMediaIds: Flow<Set<Long>> = dao.syncedMediaIds()
+        .map { it.toSet() }
+        .distinctUntilChanged()
+        .shareIn(scope, SharingStarted.Eagerly, replay = 1)
 
     /** Hash of one photo: from Room if the file is unchanged, otherwise computed now and stored. */
     suspend fun hashFor(image: MediaImage): String? = withContext(Dispatchers.IO) {

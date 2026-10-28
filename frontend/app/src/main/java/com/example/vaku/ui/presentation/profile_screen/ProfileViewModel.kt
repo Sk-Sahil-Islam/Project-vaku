@@ -7,8 +7,9 @@ import com.example.vaku.data.pref.VakuPref
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
 import javax.inject.Inject
 
 @Immutable
@@ -17,6 +18,8 @@ data class ProfileUiState(
     val loaded: Boolean = false,
     /** null or blank = nothing saved (e.g. logged in before the email was being stored). */
     val email: String? = null,
+    /** "Upload on Wi-Fi only". */
+    val wifiOnly: Boolean = false,
 ) {
     val hasEmail: Boolean get() = !email.isNullOrBlank()
 
@@ -26,10 +29,16 @@ data class ProfileUiState(
 
 @HiltViewModel
 class ProfileViewModel @Inject constructor(
-    pref: VakuPref,
+    private val pref: VakuPref,
 ) : ViewModel() {
 
-    val uiState: StateFlow<ProfileUiState> = pref.observeUserEmail()
-        .map { ProfileUiState(loaded = true, email = it) }
+    val uiState: StateFlow<ProfileUiState> = combine(
+        pref.observeUserEmail(),
+        pref.observeWifiOnlyUploads(),
+    ) { email, wifiOnly -> ProfileUiState(loaded = true, email = email, wifiOnly = wifiOnly) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), ProfileUiState())
+
+    fun setWifiOnly(enabled: Boolean) {
+        viewModelScope.launch { pref.setWifiOnlyUploads(enabled) }
+    }
 }

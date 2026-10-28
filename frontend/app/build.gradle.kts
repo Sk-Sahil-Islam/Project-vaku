@@ -72,6 +72,10 @@ dependencies {
     ksp(libs.androidx.hilt.compiler)
     implementation(libs.androidx.hilt.navigation.compose)
 
+    //workmanager (durable uploads)
+    implementation(libs.androidx.work.runtime)
+    implementation(libs.androidx.hilt.work)
+
     //navigation
     implementation(libs.navigation.compose)
     implementation(libs.kotlinx.serialization.json)

@@ -15,6 +15,7 @@ import com.example.vaku.data.PhotoSection
 import com.example.vaku.data.PrivacyRepository
 import com.example.vaku.data.UploadManager
 import com.example.vaku.data.UploadState
+import com.example.vaku.data.pref.VakuPref
 import com.example.vaku.data.toAlbums
 import com.example.vaku.ui.presentation.common.groupByDay
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -67,6 +68,8 @@ class HomeViewModel @Inject constructor(
     private val activity: ActivityRepository,
     private val uploads: UploadManager,
     private val hashes: PhotoHashRepository,
+    private val pref: VakuPref,
+
     indexer: PhotoHashIndexer,
 ) : ViewModel() {
 
@@ -81,6 +84,10 @@ class HomeViewModel @Inject constructor(
         val albums: List<Album>,
         val selectedAlbum: Album?,
     )
+
+    /** Saved email of the signed-in user (null when nothing is saved). */
+    val userEmail: StateFlow<String?> = pref.observeUserEmail()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
     /** Photos in Recently Deleted disappear from the gallery. */
     private val liveImages = combine(gallery.visibleImages, activity.trashed) { images, trashed ->
@@ -120,7 +127,8 @@ class HomeViewModel @Inject constructor(
         s.copy(
             collections = collections,
             favorites = favs,
-            synced = sync.synced,
+            // Photos the upload manager just finished count as synced right away (see UploadState.uploadedIds)
+            synced = if (sync.upload.uploadedIds.isEmpty()) sync.synced else sync.synced + sync.upload.uploadedIds,
             upload = sync.upload,
             indexing = sync.indexing,
         )
@@ -191,7 +199,7 @@ class HomeViewModel @Inject constructor(
         }
         viewModelScope.launch {
             val excluded = privacy.excludedAlbumIds.first()
-            val synced = hashes.syncedMediaIds.first()
+            val synced = hashes.syncedMediaIds.first() + uploads.state.value.uploadedIds
             val toUpload = liveImages.first().filter {
                 it.id in ids && it.albumId !in excluded && it.id !in synced
             }

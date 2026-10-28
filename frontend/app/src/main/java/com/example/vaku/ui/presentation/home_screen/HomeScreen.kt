@@ -166,10 +166,11 @@ fun HomeScreen(
     onSearchClick: () -> Unit,
     modifier: Modifier = Modifier,
     contentPadding: PaddingValues = PaddingValues(),
-    userName: String = "Aarav",
     viewModel: HomeViewModel = hiltViewModel(),
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val email by viewModel.userEmail.collectAsStateWithLifecycle()
+    val initial = email?.trim()?.firstOrNull()?.uppercase()
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val snackbar = remember { SnackbarHostState() }
@@ -374,7 +375,7 @@ fun HomeScreen(
 
         GalleryHeader(
             hazeState = hazeState,
-            userName = userName,
+            initial = initial,
             isSignedIn = isSignedIn,
             tab = state.tab,
             count = if (state.tab == HomeTab.Photos) state.photos.size else state.albums.size,
@@ -498,7 +499,7 @@ fun HomeScreen(
 @Composable
 private fun GalleryHeader(
     hazeState: HazeState,
-    userName: String,
+    initial: String?,
     isSignedIn: Boolean,
     tab: HomeTab,
     count: Int,
@@ -526,7 +527,7 @@ private fun GalleryHeader(
     ) {
         MorphingHeader(
             progress = progress,
-            userName = userName,
+            initial = initial,
             isSignedIn = isSignedIn,
             tab = tab,
             count = count,
@@ -551,7 +552,7 @@ private fun GalleryHeader(
 @Composable
 private fun MorphingHeader(
     progress: Float,
-    userName: String,
+    initial: String?,
     isSignedIn: Boolean,
     tab: HomeTab,
     count: Int,
@@ -582,7 +583,7 @@ private fun MorphingHeader(
                     .padding(horizontal = 12.dp, vertical = 7.dp),
             )
             // 3: avatar (drawn last, so it sits on top of the pill)
-            ProfileAvatar(isSignedIn, userName, 36.dp, onProfileClick)
+            ProfileAvatar(isSignedIn, initial, 36.dp, onProfileClick)
         },
     ) { measurables, constraints ->
         fun li(a: Int, b: Int) = (a + (b - a) * p).roundToInt()
@@ -663,27 +664,27 @@ private fun SearchPill(progress: Float, isDark: Boolean, onClick: () -> Unit) {
     }
 }
 
-/** Initial on the accent gradient when signed in, a blank person icon when not. */
+/** First letter of the email when signed in, a blank person icon when not (or when no email is saved). */
 @Composable
-private fun ProfileAvatar(isSignedIn: Boolean, userName: String, size: Dp, onClick: () -> Unit) {
+private fun ProfileAvatar(isSignedIn: Boolean, initial: String?, size: Dp, onClick: () -> Unit) {
     val colors = MaterialTheme.colorScheme
+    val showLetter = isSignedIn && initial != null
     Box(
         Modifier
             .size(size)
             .clip(CircleShape)
-            .background(if (isSignedIn) AccentGradient else Brush.linearGradient(listOf(colors.onSurface.copy(alpha = 0.12f), colors.onSurface.copy(alpha = 0.12f))))
+            .background(
+                if (showLetter) AccentGradient
+                else Brush.linearGradient(listOf(colors.onSurface.copy(alpha = 0.12f), colors.onSurface.copy(alpha = 0.12f)))
+            )
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
-        if (isSignedIn) {
-            Text(
-                userName.take(1).uppercase(),
-                color = Color.White,
-                style = MaterialTheme.typography.titleSmall,
-            )
+        if (showLetter) {
+            Text(initial.orEmpty(), color = Color.White, style = MaterialTheme.typography.titleSmall)
         } else {
             Icon(
-                painterResource(R.drawable.rounded_person_24), "Sign in",
+                painterResource(R.drawable.rounded_person_24), "Profile",
                 Modifier.size(size * 0.58f), tint = colors.onSurface.copy(alpha = 0.7f),
             )
         }
@@ -765,7 +766,13 @@ private fun UploadBanner(
     val paused = job.status == JobStatus.Paused
     val progress by animateFloatAsState(job.fraction, tween(400), label = "bannerProgress")
     val label = buildString {
-        append(if (paused) "Paused · " else "Uploading ")
+        append(
+            when {
+                paused -> "Paused · "
+                job.status == JobStatus.Waiting -> "Waiting · "
+                else -> "Uploading "
+            }
+        )
         append("${job.done + job.failed} of ${job.total}")
         if (moreQueued > 0) append(" · +$moreQueued queued")
     }

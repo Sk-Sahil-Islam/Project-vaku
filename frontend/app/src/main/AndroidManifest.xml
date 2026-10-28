@@ -35,10 +35,28 @@
             </intent-filter>
         </activity>
 
+        <!-- WorkManager's own foreground service (used while UploadWorker uploads). It needs the type too. -->
         <service
-            android:name=".data.UploadService"
+            android:name="androidx.work.impl.foreground.SystemForegroundService"
+            android:foregroundServiceType="dataSync"
+            tools:node="merge" />
+
+        <!-- WorkManager is started by our Application (HiltWorkerFactory), not by the default initializer -->
+        <provider
+            android:name="androidx.startup.InitializationProvider"
+            android:authorities="${applicationId}.androidx-startup"
             android:exported="false"
-            android:foregroundServiceType="dataSync" />
+            tools:node="merge">
+            <meta-data
+                android:name="androidx.work.WorkManagerInitializer"
+                android:value="androidx.startup"
+                tools:node="remove" />
+        </provider>
+
+        <!-- "Cancel all" button of the upload notification -->
+        <receiver
+            android:name=".data.UploadActionReceiver"
+            android:exported="false" />
     </application>
 
 </manifest>

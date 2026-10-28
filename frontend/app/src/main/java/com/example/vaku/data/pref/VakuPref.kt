@@ -24,4 +24,9 @@ interface VakuPref {
 
     suspend fun setOnboardingCompleted()
     suspend fun isOnboardingCompleted(): Boolean
+
+    /** "Upload on Wi-Fi only": uploads wait for an unmetered network. Off by default. */
+    fun observeWifiOnlyUploads(): Flow<Boolean>
+    suspend fun isWifiOnlyUploads(): Boolean
+    suspend fun setWifiOnlyUploads(enabled: Boolean)
 }

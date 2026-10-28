@@ -821,6 +821,7 @@ private fun UploadQueueCard(
                                         JobStatus.Running -> "Uploading $processed of ${job.total}"
                                         JobStatus.Paused -> "Paused · $processed of ${job.total}"
                                         JobStatus.Queued -> "Waiting in the queue"
+                                        JobStatus.Waiting -> "Waiting to continue · $processed of ${job.total}"
                                     },
                                 )
                                 if (job.failed > 0) append(" · ${job.failed} failed")
@@ -830,7 +831,7 @@ private fun UploadQueueCard(
                         )
                     }
                     when (job.status) {
-                        JobStatus.Running -> TextButton(onClick = { onPause(job.id) }) { Text("Pause") }
+                        JobStatus.Running, JobStatus.Waiting -> TextButton(onClick = { onPause(job.id) }) { Text("Pause") }
                         JobStatus.Paused -> TextButton(onClick = { onResume(job.id) }) { Text("Resume") }
                         JobStatus.Queued -> Unit
                     }

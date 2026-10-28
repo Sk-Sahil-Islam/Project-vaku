@@ -2,7 +2,9 @@ package com.example.vaku.di
 
 import android.content.Context
 import androidx.room.Room
+import com.example.vaku.data.local.MIGRATION_1_2
 import com.example.vaku.data.local.PhotoHashDao
+import com.example.vaku.data.local.UploadQueueDao
 import com.example.vaku.data.local.VakuDatabase
 import dagger.Module
 import dagger.Provides
@@ -18,8 +20,14 @@ object DatabaseModule {
     @Provides
     @Singleton
     fun provideDatabase(@ApplicationContext context: Context): VakuDatabase =
-        Room.databaseBuilder(context, VakuDatabase::class.java, "vaku.db").build()
+        Room.databaseBuilder(context, VakuDatabase::class.java, "vaku.db")
+            // v1 -> v2: adds the upload queue tables, keeps the photo hashes
+            .addMigrations(MIGRATION_1_2)
+            .build()
 
     @Provides
     fun providePhotoHashDao(db: VakuDatabase): PhotoHashDao = db.photoHashDao()
+
+    @Provides
+    fun provideUploadQueueDao(db: VakuDatabase): UploadQueueDao = db.uploadQueueDao()
 }

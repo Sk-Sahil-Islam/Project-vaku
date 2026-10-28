@@ -1,12 +1,17 @@
 package com.example.vaku
 
 import android.app.Activity
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Build
 import android.graphics.Color as AndroidColor
 import android.os.Bundle
 import android.util.Log
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
@@ -53,6 +58,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
+import androidx.core.content.ContextCompat
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavDestination.Companion.hasRoute
@@ -103,6 +109,27 @@ class MainActivity : ComponentActivity() {
                 val mainViewModel: MainViewModel = hiltViewModel()
                 val session by mainViewModel.session.collectAsStateWithLifecycle()
                 val isAuthenticated = session?.isAuthenticated == true
+
+                // Android 13+: ask for the notification permission the first time an upload starts.
+                // Uploads work without it. Only the progress and "uploads paused" notifications stay hidden.
+                val notificationPermission = rememberLauncherForActivityResult(
+                    ActivityResultContracts.RequestPermission()
+                ) { /* nothing to do: a "no" just means no notifications */ }
+                val uploadRunning by mainViewModel.uploadRunning.collectAsStateWithLifecycle()
+                var askedForNotifications by rememberSaveable { mutableStateOf(false) }
+
+                LaunchedEffect(uploadRunning) {
+                    if (uploadRunning &&
+                        !askedForNotifications &&
+                        Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                        ContextCompat.checkSelfPermission(
+                            this@MainActivity, Manifest.permission.POST_NOTIFICATIONS
+                        ) != PackageManager.PERMISSION_GRANTED
+                    ) {
+                        askedForNotifications = true
+                        notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+                    }
+                }
 
                 val navController = rememberNavController()
 
@@ -258,6 +285,12 @@ class MainActivity : ComponentActivity() {
                             )
                         }
 
+                        composable<Screen.ForgotPasswordScreen> {
+                            ForgotPasswordScreen(
+                                onBackToSignIn = { navController.popBackStack() }
+                            )
+                        }
+
                         composable<Screen.LoginScreen> {
                             SignInScreen(
                                 onSignedIn = {
@@ -272,17 +305,14 @@ class MainActivity : ComponentActivity() {
                                         launchSingleTop = true
                                     }
                                 },
-                                onForgotPassword = {
-                                    navController.navigate(Screen.ForgotPasswordScreen) {
+                                onForgotPassword = { navController.navigate(Screen.ForgotPasswordScreen) },
+                                onContinueAsGuest = {
+                                    mainViewModel.completeOnboarding()
+                                    navController.navigate(Screen.HomeScreen) {
+                                        popUpTo(0) { inclusive = true }
                                         launchSingleTop = true
                                     }
-                                }
-                            )
-                        }
-
-                        composable<Screen.ForgotPasswordScreen> {
-                            ForgotPasswordScreen(
-                                onBackToSignIn = { navController.popBackStack() }
+                                },
                             )
                         }
 
@@ -299,7 +329,14 @@ class MainActivity : ComponentActivity() {
                                         popUpTo(Screen.SignUpScreen) { inclusive = true }
                                         launchSingleTop = true
                                     }
-                                }
+                                },
+                                onContinueAsGuest = {
+                                    mainViewModel.completeOnboarding()
+                                    navController.navigate(Screen.HomeScreen) {
+                                        popUpTo(0) { inclusive = true }
+                                        launchSingleTop = true
+                                    }
+                                },
                             )
                         }
 
