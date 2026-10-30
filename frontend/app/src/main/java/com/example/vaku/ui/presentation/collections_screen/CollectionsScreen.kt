@@ -105,10 +105,26 @@ import com.example.vaku.ui.presentation.common.MediaPermissionGate
 import com.example.vaku.ui.presentation.common.MediaThumbnail
 import com.example.vaku.ui.presentation.common.NameDialog
 import com.example.vaku.ui.presentation.common.UploadingOverlay
-import com.example.vaku.ui.presentation.common.hazeGlass
 import com.example.vaku.ui.presentation.common.rememberMediaDeleter
 import com.example.vaku.ui.theme.Mint
 import com.example.vaku.ui.theme.Sky
+import android.content.Intent
+import android.provider.Settings
+import android.view.WindowManager
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
+import com.example.vaku.ui.presentation.common.DeviceLock
+import com.example.vaku.ui.presentation.common.findFragmentActivity
+import com.example.vaku.ui.presentation.common.BarAction
+import com.example.vaku.ui.presentation.common.ConfirmDialog
+import com.example.vaku.ui.presentation.common.SelectionActionBar
+import com.example.vaku.ui.presentation.common.sharePhotos
+import com.example.vaku.ui.presentation.common.SelectionBadge
+import com.example.vaku.ui.presentation.common.SelectionCountPill
+import com.example.vaku.data.CustomCollection
+import com.example.vaku.ui.presentation.common.AddToCollectionDialog
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.HazeStyle
 import dev.chrisbanes.haze.HazeTint
@@ -132,6 +148,9 @@ fun CollectionsScreen(
     hazeState: HazeState, // shared with MainActivity so the bottom bar blurs the same content
     dark: Boolean, // the in-app switch, not the system theme
     contentPadding: PaddingValues,
+    isSignedIn: Boolean, // guests get a plain gallery: no upload / sync / include controls
+    onLogin: () -> Unit,
+    onSignUp: () -> Unit,
     viewModel: CollectionsViewModel = hiltViewModel(),
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -153,6 +172,62 @@ fun CollectionsScreen(
             )
             if (result == SnackbarResult.ActionPerformed) undo?.invoke()
         }
+    }
+
+    // ── Hidden is locked: fingerprint, face or screen lock before it opens ──
+    val context = LocalContext.current
+    var showLockSetup by remember { mutableStateOf(false) }
+    var unlocking by remember { mutableStateOf(false) }
+
+    val openAlbum: (Long) -> Unit = { id ->
+        if (id != HIDDEN_ALBUM_ID) {
+            viewModel.openAlbum(id)
+        } else if (!unlocking) {
+            val activity = context.findFragmentActivity()
+            if (activity == null || !DeviceLock.canAuthenticate(context)) {
+                showLockSetup = true
+            } else {
+                unlocking = true
+                DeviceLock.authenticate(
+                    activity = activity,
+                    title = "Unlock Hidden",
+                    subtitle = "Your hidden photos are private",
+                    onSuccess = { unlocking = false; viewModel.openAlbum(id) },
+                    onError = { message -> unlocking = false; if (message != null) notify(message) },
+                )
+            }
+        }
+    }
+
+    // Lock again as soon as the app goes to the background or this tab is left
+    LifecycleEventEffect(Lifecycle.Event.ON_STOP) { viewModel.lockHidden() }
+    // Leaving this tab (not just rotating): back to the album list with nothing selected. This also re-locks Hidden.
+    DisposableEffect(Unit) {
+        onDispose {
+            if (context.findFragmentActivity()?.isChangingConfigurations != true) viewModel.resetScreen()
+        }
+    }
+
+    // While Hidden is open: no screenshots and no preview in the recent apps list
+    val hiddenOpen = detail?.album?.isHiddenAlbum == true
+    DisposableEffect(hiddenOpen) {
+        val window = context.findFragmentActivity()?.window
+        if (hiddenOpen) window?.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        onDispose { if (hiddenOpen) window?.clearFlags(WindowManager.LayoutParams.FLAG_SECURE) }
+    }
+
+    if (showLockSetup) {
+        ConfirmDialog(
+            iconRes = R.drawable.rounded_lock_24,
+            title = "Set up a screen lock",
+            message = "Hidden photos are protected with your fingerprint, face or screen lock. Add one in your phone's settings, then try again.",
+            confirmLabel = "Open settings",
+            onConfirm = {
+                showLockSetup = false
+                context.startActivity(Intent(Settings.ACTION_SECURITY_SETTINGS))
+            },
+            onDismiss = { showLockSetup = false },
+        )
     }
 
     // Permanent deletion (system confirmation on Android 11+)
@@ -187,6 +262,7 @@ fun CollectionsScreen(
                     hazeState = hazeState,
                     dark = dark,
                     bottomInset = bottomInset,
+                    isSignedIn = isSignedIn,
                     detail = detail,
                     collections = customCollections,
                     upload = state.upload,
@@ -242,6 +318,14 @@ fun CollectionsScreen(
                     },
                     onRename = { viewModel.renameCollection(detail.album.id, it) },
                     onDelete = { viewModel.deleteCollection(detail.album.id) },
+                    onShare = { ids ->
+                        val uris = detail.photos.filter { it.id in ids }.map { it.uri }
+                        if (uris.isNotEmpty()) {
+                            context.sharePhotos(uris)
+                            viewModel.recordShared(ids)
+                            viewModel.clearPhotoSelection()
+                        }
+                    },
                     onRecover = { ids ->
                         viewModel.restore(ids)
                         viewModel.clearPhotoSelection()
@@ -263,7 +347,10 @@ fun CollectionsScreen(
                     dark = dark,
                     bottomInset = bottomInset,
                     state = state,
-                    onOpenAlbum = viewModel::openAlbum,
+                    isSignedIn = isSignedIn,
+                    onLogin = onLogin,
+                    onSignUp = onSignUp,
+                    onOpenAlbum = openAlbum,
                     onStartSelection = viewModel::startAlbumSelection,
                     onToggleSelected = viewModel::toggleAlbumSelected,
                     onSelectAll = viewModel::selectAllAlbums,
@@ -430,6 +517,9 @@ private fun AlbumsOverview(
     dark: Boolean,
     bottomInset: Dp,
     state: CollectionsUiState,
+    isSignedIn: Boolean,
+    onLogin: () -> Unit,
+    onSignUp: () -> Unit,
     onOpenAlbum: (Long) -> Unit,
     onStartSelection: (Long?) -> Unit,
     onToggleSelected: (Long) -> Unit,
@@ -445,7 +535,7 @@ private fun AlbumsOverview(
     onResumeJob: (Long) -> Unit,
     onCancelJob: (Long) -> Unit,
 ) {
-    val selecting = state.albumSelectionMode
+    val selecting = isSignedIn && state.albumSelectionMode
     val locked = state.uploadLocked
     val selected = state.albums.filter { it.id in state.selectedAlbumIds }
     val toExclude = selected.filter { it.included }.map { it.id }.toSet()
@@ -457,7 +547,10 @@ private fun AlbumsOverview(
     val custom = state.albums.filter { it.isCustom }
     val deviceAlbums = state.albums.filter { it.selectable }
     val utilities = state.albums.filter { it.utility != null }
-    val regularUtilities = utilities.filter { it.utility?.isPrivate != true }
+    // "Not Uploaded" means nothing to a guest
+    val regularUtilities = utilities.filter {
+        it.utility?.isPrivate != true && (isSignedIn || it.utility != Utility.NotUploaded)
+    }
     val quietUtilities = utilities.filter { it.utility?.isPrivate == true }
 
     var showCreate by remember { mutableStateOf(false) }
@@ -493,11 +586,19 @@ private fun AlbumsOverview(
             ) {
                 item(key = "summary", span = { GridItemSpan(maxLineSpan) }) {
                     Reveal(shown, 0) {
-                        SummaryCard(
-                            modifier = Modifier.padding(top = 4.dp),
-                            state = state,
-                            onUploadPending = onUploadPending,
-                        )
+                        if (isSignedIn) {
+                            SummaryCard(
+                                modifier = Modifier.padding(top = 4.dp),
+                                state = state,
+                                onUploadPending = onUploadPending,
+                            )
+                        } else {
+                            GuestSearchCard(
+                                modifier = Modifier.padding(top = 4.dp),
+                                onLogin = onLogin,
+                                onSignUp = onSignUp,
+                            )
+                        }
                     }
                 }
 
@@ -540,7 +641,11 @@ private fun AlbumsOverview(
                     Box(Modifier.padding(top = 10.dp)) {
                         SectionHeader(
                             "Albums",
-                            if (selecting) "Tap albums to select them" else "Tap to manage photos · long-press to select",
+                            when {
+                                selecting -> "Tap albums to select them"
+                                isSignedIn -> "Tap to manage photos · long-press to select"
+                                else -> "Tap an album to open it"
+                            },
                         )
                     }
                 }
@@ -550,8 +655,12 @@ private fun AlbumsOverview(
                         album = album,
                         selecting = selecting,
                         selected = album.id in state.selectedAlbumIds,
+                        showSyncUi = isSignedIn,
                         onClick = { if (selecting) onToggleSelected(album.id) else onOpenAlbum(album.id) },
-                        onLongClick = { if (selecting) onToggleSelected(album.id) else onStartSelection(album.id) },
+                        onLongClick = {
+                            if (!isSignedIn) onOpenAlbum(album.id)
+                            else if (selecting) onToggleSelected(album.id) else onStartSelection(album.id)
+                        },
                         onToggleVisible = { onToggleAlbum(album, it) },
                     )
                 }
@@ -580,7 +689,7 @@ private fun AlbumsOverview(
             selecting = selecting,
             selectedCount = selected.size,
             subtitle = "${plural(state.totalPhotos, "photo")} · ${plural(deviceAlbums.size, "album")}",
-            canSelect = deviceAlbums.isNotEmpty(),
+            canSelect = isSignedIn && deviceAlbums.isNotEmpty(),
             onNew = { showCreate = true },
             onStartSelection = { onStartSelection(null) },
             onSelectAll = onSelectAll,
@@ -590,23 +699,31 @@ private fun AlbumsOverview(
                 .onSizeChanged { headerPx = it.height },
         )
 
-        SelectionBar(
+        SelectionActionBar(
             hazeState = hazeState,
             visible = selected.isNotEmpty(),
-            count = selected.size,
-            dark = dark,
+            isDark = dark,
             bottomInset = bottomInset,
+            fillWidth = false,
             modifier = Modifier.align(Alignment.BottomCenter),
         ) {
-            if (toInclude.isNotEmpty()) BarButton("Include ${toInclude.size}") { onBulkInclude(toInclude) }
-            if (uploadCount > 0) BarButton(
-                text = if (locked) "Checking…" else "Upload $uploadCount",
+            if (toInclude.isNotEmpty()) BarAction(
+                R.drawable.rounded_visibility_24, "Include",
+                onClick = { onBulkInclude(toInclude) },
+            )
+            if (uploadCount > 0) BarAction(
+                R.drawable.rounded_cloud_upload_24,
+                if (locked) "Checking…" else "Upload",
                 enabled = !locked,
-            ) {
-                onUploadAlbums(toUpload.map { it.id }.toSet())
-                onClearSelection()
-            }
-            if (toExclude.isNotEmpty()) BarButton("Don't include ${toExclude.size}", filled = true) { onBulkExclude(toExclude) }
+                onClick = {
+                    onUploadAlbums(toUpload.map { it.id }.toSet())
+                    onClearSelection()
+                },
+            )
+            if (toExclude.isNotEmpty()) BarAction(
+                R.drawable.rounded_visibility_off_24, "Leave out",
+                onClick = { onBulkExclude(toExclude) },
+            )
         }
     }
 }
@@ -652,6 +769,57 @@ private fun OverviewHeader(
                 }
                 GlassIconButton(R.drawable.rounded_add_24, "New collection", dark, onNew)
             }
+        }
+    }
+}
+
+// ───────────────────────────── Guest card ─────────────────────────────
+
+/** Shown instead of the sync summary when browsing without an account. Friendly, never blocking. */
+@Composable
+private fun GuestSearchCard(
+    onLogin: () -> Unit,
+    onSignUp: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = MaterialTheme.colorScheme
+    Column(
+        modifier.fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .border(1.dp, colors.onBackground.copy(0.1f), RoundedCornerShape(16.dp))
+            .background(colors.surfaceVariant)
+            .padding(16.dp)
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(
+                Modifier.size(40.dp).clip(CircleShape).background(colors.primary.copy(alpha = 0.12f)),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(painterResource(R.drawable.rounded_search_24), null, Modifier.size(20.dp), tint = colors.primary)
+            }
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text(
+                    "Find photos by what's in them",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                Text(
+                    "Back up your photos to a free account and Vaku can search them for you. " +
+                            "Try “beach at sunset” or “birthday cake”.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.onSurfaceVariant,
+                )
+            }
+        }
+        Spacer(Modifier.height(14.dp))
+        Row(
+            Modifier.align(Alignment.End),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            TextButton(onClick = onLogin) { Text("I have an account") }
+            Button(onClick = onSignUp, shape = CircleShape) { Text("Get started") }
         }
     }
 }
@@ -937,6 +1105,7 @@ private fun AlbumTile(
     album: AlbumUi,
     selecting: Boolean,
     selected: Boolean,
+    showSyncUi: Boolean,
     onClick: () -> Unit,
     onLongClick: () -> Unit,
     onToggleVisible: (Boolean) -> Unit,
@@ -955,7 +1124,7 @@ private fun AlbumTile(
     ) {
         album.cover?.let { MediaThumbnail(it, Modifier.fillMaxSize()) }
 
-        if (!album.included) Box(Modifier.matchParentSize().background(Color.Black.copy(alpha = 0.5f)))
+        if (showSyncUi && !album.included) Box(Modifier.matchParentSize().background(Color.Black.copy(alpha = 0.5f)))
 
         Box(
             Modifier
@@ -968,7 +1137,7 @@ private fun AlbumTile(
             Text("%,d".format(album.count), style = MaterialTheme.typography.labelMedium, color = Color.White.copy(alpha = 0.75f))
         }
 
-        if (album.included && album.pendingCount > 0) {
+        if (showSyncUi && album.included && album.pendingCount > 0) {
             Row(
                 Modifier
                     .align(Alignment.BottomEnd)
@@ -986,7 +1155,7 @@ private fun AlbumTile(
 
         if (selecting) {
             SelectionBadge(selected, Modifier.align(Alignment.TopStart).padding(10.dp))
-        } else {
+        } else if (showSyncUi) {
             IncludeToggle(
                 included = album.included,
                 onToggle = { onToggleVisible(!album.included) },
@@ -1081,11 +1250,19 @@ private fun QuietCard(items: List<AlbumUi>, onOpen: (Long) -> Unit) {
                     Icon(painterResource(u.icon()), null, Modifier.size(22.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                     Spacer(Modifier.width(14.dp))
                     Text(u.title, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
-                    Icon(
-                        painterResource(R.drawable.rounded_arrow_back_ios_24), null,
-                        Modifier.size(16.dp).graphicsLayer { rotationZ = 180f },
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
+                    if (u == Utility.Hidden) {
+                        Icon(
+                            painterResource(R.drawable.rounded_lock_24), "Locked",
+                            Modifier.size(18.dp),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    } else {
+                        Icon(
+                            painterResource(R.drawable.rounded_arrow_back_ios_24), null,
+                            Modifier.size(16.dp).graphicsLayer { rotationZ = 180f },
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
                 }
                 if (i < items.lastIndex) {
                     HorizontalDivider(
@@ -1134,6 +1311,7 @@ private fun AlbumDetail(
     hazeState: HazeState,
     dark: Boolean,
     bottomInset: Dp,
+    isSignedIn: Boolean,
     detail: AlbumDetailUi,
     collections: List<AlbumUi>,
     upload: UploadState,
@@ -1155,6 +1333,7 @@ private fun AlbumDetail(
     onRemoveFromCollection: (Set<Long>) -> Unit,
     onRename: (String) -> Unit,
     onDelete: () -> Unit,
+    onShare: (Set<Long>) -> Unit,
     onRecover: (Set<Long>) -> Unit,
     onDeleteForever: (Set<Long>) -> Unit,
     onUnfavorite: (Set<Long>) -> Unit,
@@ -1163,9 +1342,9 @@ private fun AlbumDetail(
     val inHiddenAlbum = album.isHiddenAlbum
     val isCustom = album.isCustom
     val selecting = detail.selectedIds.isNotEmpty()
-    val canSelect = inHiddenAlbum || isCustom || album.included
+    val canSelect = inHiddenAlbum || isCustom || album.included || !isSignedIn
     // pendingIds already leaves out photos that are queued / uploading
-    val pendingSelected = detail.selectedIds.count { it in detail.pendingIds }
+    val pendingSelected = if (isSignedIn) detail.selectedIds.count { it in detail.pendingIds } else 0
     val utility = album.utility
     val inTrash = album.isTrash
     val inFavorites = utility == Utility.Favorites
@@ -1175,41 +1354,48 @@ private fun AlbumDetail(
     var showRename by remember { mutableStateOf(false) }
     var showDelete by remember { mutableStateOf(false) }
     var menuOpen by remember { mutableStateOf(false) }
+    // Hide / Upload ask first, with the same dialogs as Home
+    var confirm by remember { mutableStateOf<Pair<DetailAction, Set<Long>>?>(null) }
 
     var headerPx by remember { mutableIntStateOf(0) }
     val headerHeight = with(LocalDensity.current) { headerPx.toDp() }
 
+    confirm?.let { (action, ids) ->
+        val what = plural(ids.size, "photo")
+        val close = { confirm = null }
+        when (action) {
+            DetailAction.Upload -> ConfirmDialog(
+                iconRes = R.drawable.rounded_cloud_upload_24,
+                title = "Upload $what?",
+                message = "They will be sent to your Vaku account.",
+                note = "Hidden photos, photos in albums you left out, and ones already uploaded or uploading are skipped.",
+                confirmLabel = "Upload",
+                onConfirm = { close(); onUpload(ids) },
+                onDismiss = close,
+            )
+            DetailAction.Hide -> ConfirmDialog(
+                iconRes = R.drawable.rounded_lock_24,
+                title = "Hide $what?",
+                message = if (isSignedIn) "They will disappear from your gallery and search, and won't be uploaded."
+                else "They will disappear from your gallery.",
+                note = "To unhide them later, open Collections → Hidden (you'll unlock it with your fingerprint, face or screen lock), select them and tap Unhide.",
+                confirmLabel = "Hide",
+                destructive = true,
+                onConfirm = { close(); onHide(ids) },
+                onDismiss = close,
+            )
+        }
+    }
+
     if (showPicker) {
-        AlertDialog(
-            onDismissRequest = { showPicker = false },
-            title = { Text("Add to collection") },
-            text = {
-                Column(Modifier.heightIn(max = 320.dp).verticalScroll(rememberScrollState())) {
-                    TextButton(onClick = { showPicker = false; showNew = true }) {
-                        Icon(painterResource(R.drawable.rounded_add_24), null, Modifier.size(18.dp))
-                        Spacer(Modifier.width(8.dp))
-                        Text("New collection")
-                    }
-                    collections.forEach { c ->
-                        Row(
-                            Modifier
-                                .fillMaxWidth()
-                                .clickable { showPicker = false; onAddToCollection(c, detail.selectedIds) }
-                                .padding(horizontal = 12.dp, vertical = 14.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Text(c.name, Modifier.weight(1f), maxLines = 1, style = MaterialTheme.typography.bodyLarge)
-                            Text(
-                                "%,d".format(c.count),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                    }
-                }
+        AddToCollectionDialog(
+            collections = collections.map { CustomCollection(it.id, it.name) },
+            onPick = { c ->
+                showPicker = false
+                collections.firstOrNull { it.id == c.id }?.let { onAddToCollection(it, detail.selectedIds) }
             },
-            confirmButton = {},
-            dismissButton = { TextButton(onClick = { showPicker = false }) { Text("Cancel") } },
+            onNew = { showPicker = false; showNew = true },
+            onDismiss = { showPicker = false },
         )
     }
     if (showNew) {
@@ -1230,12 +1416,14 @@ private fun AlbumDetail(
         )
     }
     if (showDelete) {
-        AlertDialog(
-            onDismissRequest = { showDelete = false },
-            title = { Text("Delete “${album.name}”?") },
-            text = { Text("Only the collection is removed. Your photos stay where they are.") },
-            confirmButton = { TextButton(onClick = { showDelete = false; onDelete() }) { Text("Delete") } },
-            dismissButton = { TextButton(onClick = { showDelete = false }) { Text("Cancel") } },
+        ConfirmDialog(
+            iconRes = R.drawable.rounded_delete_24,
+            title = "Delete “${album.name}”?",
+            message = "Only the collection is removed. Your photos stay where they are.",
+            confirmLabel = "Delete",
+            destructive = true,
+            onConfirm = { showDelete = false; onDelete() },
+            onDismiss = { showDelete = false },
         )
     }
 
@@ -1250,8 +1438,11 @@ private fun AlbumDetail(
                 verticalArrangement = Arrangement.spacedBy(2.dp),
             ) {
                 item(key = "info", span = { GridItemSpan(maxLineSpan) }) {
-                    Box(Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) {
+                    // A plain device album has nothing to say to a guest (the card is only the include switch)
+                    val plainAlbum = !inHiddenAlbum && !inTrash && !isCustom && utility == null
+                    if (isSignedIn || !plainAlbum) Box(Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) {
                         InfoCard(
+                            isSignedIn = isSignedIn,
                             album = album,
                             utility = utility,
                             inHiddenAlbum = inHiddenAlbum,
@@ -1276,14 +1467,14 @@ private fun AlbumDetail(
                 }
 
                 // Quick actions: pick everything in this list that can still be uploaded
-                if (!selecting && detail.pendingIds.isNotEmpty()) {
+                if (isSignedIn && !selecting && detail.pendingIds.isNotEmpty()) {
                     item(key = "quick", span = { GridItemSpan(maxLineSpan) }) {
                         Row(
                             Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
                             AssistChip(
-                                onClick = { onUpload(detail.pendingIds) },
+                                onClick = { confirm = DetailAction.Upload to detail.pendingIds },
                                 enabled = !locked,
                                 label = { Text(if (locked) "Checking photos…" else "Upload ${detail.pendingIds.size}") },
                             )
@@ -1312,8 +1503,10 @@ private fun AlbumDetail(
                                     inHiddenAlbum -> "Tap photos to select them, then choose Unhide."
                                     inTrash -> "Select photos to recover them or delete them for good."
                                     utility != null -> "Tap photos to select them."
-                                    isCustom -> "Tap photos to select them, then upload or remove them."
-                                    else -> "Tap photos to select them, then upload, add them to a collection or hide them."
+                                    isCustom -> if (isSignedIn) "Tap photos to select them, then upload or remove them."
+                                    else "Tap photos to select them, then remove them from this collection."
+                                    else -> if (isSignedIn) "Tap photos to select them, then upload, add them to a collection or hide them."
+                                    else "Tap photos to select them, then add them to a collection or hide them."
                                 },
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -1326,7 +1519,7 @@ private fun AlbumDetail(
                             photo = photo,
                             selected = photo.id in detail.selectedIds,
                             selecting = selecting,
-                            uploaded = photo.id in detail.uploadedIds,
+                            uploaded = isSignedIn && photo.id in detail.uploadedIds,
                             uploading = photo.id in detail.uploadingIds,
                             enabled = canSelect,
                             daysLeft = detail.trashedAt[photo.id]?.let(::daysLeft),
@@ -1355,14 +1548,15 @@ private fun AlbumDetail(
                         maxLines = 1,
                     )
                     Text(
-                        if (selecting) "${detail.selectedIds.size} selected" else plural(album.count, "photo"),
+                        plural(album.count, "photo"),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f),
                     )
                 }
                 if (canSelect && detail.photos.isNotEmpty()) {
-                    GlassPill(dark, onClick = { if (selecting) onClear() else onSelectAll(detail.photos.map { it.id }) }) {
-                        Text(if (selecting) "Clear" else "Select all", style = MaterialTheme.typography.labelLarge)
+                    val allSelected = selecting && detail.selectedIds.size == detail.photos.size
+                    GlassPill(dark, onClick = { if (allSelected) onClear() else onSelectAll(detail.photos.map { it.id }) }) {
+                        Text(if (allSelected) "Clear" else "Select all", style = MaterialTheme.typography.labelLarge)
                     }
                 }
                 if (isCustom && !selecting) {
@@ -1378,46 +1572,92 @@ private fun AlbumDetail(
             }
         }
 
-        SelectionBar(
+        // "✕ N selected", just under the header (same as Home)
+        AnimatedVisibility(
+            visible = selecting,
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .padding(top = headerHeight + 8.dp),
+            enter = fadeIn() + slideInVertically { -it },
+            exit = fadeOut() + slideOutVertically { -it },
+        ) {
+            SelectionCountPill(
+                hazeState = hazeState,
+                count = detail.selectedIds.size,
+                isDark = dark,
+                onClose = onClear,
+            )
+        }
+
+        // One continuous glass bar: everything for this list lives inside it
+        SelectionActionBar(
             hazeState = hazeState,
             visible = selecting,
-            count = detail.selectedIds.size,
-            dark = dark,
+            isDark = dark,
             bottomInset = bottomInset,
+            fillWidth = false,
             modifier = Modifier.align(Alignment.BottomCenter),
         ) {
-            val uploadText = if (locked) "Checking…" else "Upload $pendingSelected"
+            val ids = detail.selectedIds
+            val uploadLabel = if (locked) "Checking…" else "Upload"
             when {
-                inHiddenAlbum -> BarButton("Unhide ${detail.selectedIds.size}") { onUnhide(detail.selectedIds) }
+                inHiddenAlbum -> BarAction(
+                    R.drawable.rounded_visibility_24, "Unhide",
+                    onClick = { onUnhide(ids) },
+                )
 
                 inTrash -> {
-                    BarButton("Recover ${detail.selectedIds.size}") { onRecover(detail.selectedIds) }
-                    BarButton("Delete ${detail.selectedIds.size}", filled = true) { onDeleteForever(detail.selectedIds) }
+                    BarAction(R.drawable.ic_restore_24, "Recover", onClick = { onRecover(ids) })
+                    BarAction(
+                        R.drawable.rounded_delete_24, "Delete forever",
+                        tint = MaterialTheme.colorScheme.error,
+                        onClick = { onDeleteForever(ids) },
+                    )
                 }
 
                 isCustom -> {
-                    BarButton("Remove ${detail.selectedIds.size}") { onRemoveFromCollection(detail.selectedIds) }
-                    if (pendingSelected > 0) BarButton(uploadText, filled = true, enabled = !locked) { onUpload(detail.selectedIds) }
+                    BarAction(R.drawable.rounded_share_24, "Share", onClick = { onShare(ids) })
+                    BarAction(R.drawable.rounded_close_24, "Remove", onClick = { onRemoveFromCollection(ids) })
+                    if (pendingSelected > 0) BarAction(
+                        R.drawable.rounded_cloud_upload_24, uploadLabel,
+                        enabled = !locked,
+                        onClick = { confirm = DetailAction.Upload to ids },
+                    )
                 }
 
                 inFavorites -> {
-                    BarButton("Add to…") { showPicker = true }
-                    BarButton("Unfavorite") { onUnfavorite(detail.selectedIds) }
-                    BarButton("Hide ${detail.selectedIds.size}", filled = true) { onHide(detail.selectedIds) }
+                    BarAction(R.drawable.rounded_share_24, "Share", onClick = { onShare(ids) })
+                    BarAction(R.drawable.rounded_add_24, "Add", onClick = { showPicker = true })
+                    BarAction(R.drawable.rounded_favorite_24, "Unfavorite", onClick = { onUnfavorite(ids) })
+                    BarAction(
+                        R.drawable.rounded_lock_24, "Hide",
+                        onClick = { confirm = DetailAction.Hide to ids },
+                    )
                 }
 
                 else -> {
-                    BarButton("Add to…") { showPicker = true }
-                    if (pendingSelected > 0) BarButton(uploadText, enabled = !locked) { onUpload(detail.selectedIds) }
-                    BarButton("Hide ${detail.selectedIds.size}", filled = true) { onHide(detail.selectedIds) }
+                    BarAction(R.drawable.rounded_share_24, "Share", onClick = { onShare(ids) })
+                    BarAction(R.drawable.rounded_add_24, "Add", onClick = { showPicker = true })
+                    if (pendingSelected > 0) BarAction(
+                        R.drawable.rounded_cloud_upload_24, uploadLabel,
+                        enabled = !locked,
+                        onClick = { confirm = DetailAction.Upload to ids },
+                    )
+                    BarAction(
+                        R.drawable.rounded_lock_24, "Hide",
+                        onClick = { confirm = DetailAction.Hide to ids },
+                    )
                 }
             }
         }
     }
 }
 
+private enum class DetailAction { Upload, Hide }
+
 @Composable
 private fun InfoCard(
+    isSignedIn: Boolean,
     album: AlbumUi,
     utility: Utility?,
     inHiddenAlbum: Boolean,
@@ -1435,12 +1675,14 @@ private fun InfoCard(
         inHiddenAlbum -> {
             iconRes = R.drawable.rounded_lock_24
             title = "Private to this phone"
-            body = "These photos are never synced, searched or shown in your gallery."
+            body = if (isSignedIn) "These photos are never synced, searched or shown in your gallery. Locked with your fingerprint, face or screen lock."
+            else "These photos stay private and don't show in your gallery. Locked with your fingerprint, face or screen lock."
         }
         inTrash -> {
             iconRes = R.drawable.rounded_delete_24
             title = "Kept for $TRASH_RETENTION_DAYS days"
-            body = "Recover photos or delete them for good. Deleted photos are never uploaded."
+            body = if (isSignedIn) "Recover photos or delete them for good. Deleted photos are never uploaded."
+            else "Recover photos or delete them for good."
         }
         utility != null -> {
             iconRes = utility.icon()
@@ -1545,69 +1787,3 @@ private fun PhotoCell(
 }
 
 // ───────────────────────────── Shared bits ─────────────────────────────
-
-@Composable
-private fun SelectionBadge(selected: Boolean, modifier: Modifier = Modifier) {
-    Box(
-        modifier
-            .size(24.dp)
-            .clip(CircleShape)
-            .background(if (selected) MaterialTheme.colorScheme.primary else Color.Black.copy(alpha = 0.25f))
-            .border(2.dp, Color.White, CircleShape),
-        contentAlignment = Alignment.Center,
-    ) {
-        if (selected) Icon(painterResource(R.drawable.rounded_check_24), null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onPrimary)
-    }
-}
-
-/** Frosted-glass action bar (real Haze blur) that floats above the bottom navigation pill. */
-@Composable
-private fun SelectionBar(
-    hazeState: HazeState,
-    visible: Boolean,
-    count: Int,
-    dark: Boolean,
-    bottomInset: Dp,
-    modifier: Modifier = Modifier,
-    actions: @Composable RowScope.() -> Unit,
-) {
-    AnimatedVisibility(
-        visible = visible,
-        modifier = modifier,
-        enter = slideInVertically { it } + fadeIn(),
-        exit = slideOutVertically { it } + fadeOut(),
-    ) {
-        Column(
-            Modifier
-                .fillMaxWidth()
-                .padding(bottom = bottomInset)
-                .padding(16.dp)
-                .hazeGlass(hazeState, RoundedCornerShape(28.dp), dark)
-                .padding(horizontal = 20.dp, vertical = 14.dp),
-        ) {
-            Text("$count selected", style = MaterialTheme.typography.titleSmall)
-            Spacer(Modifier.height(10.dp))
-            Row(
-                Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                content = actions,
-            )
-        }
-    }
-}
-
-/** Equal-width action button for the selection bar. */
-@Composable
-private fun RowScope.BarButton(
-    text: String,
-    filled: Boolean = false,
-    enabled: Boolean = true,
-    onClick: () -> Unit,
-) {
-    val padding = PaddingValues(horizontal = 8.dp)
-    if (filled) {
-        Button(onClick = onClick, enabled = enabled, modifier = Modifier.weight(1f), contentPadding = padding) { Text(text, maxLines = 1) }
-    } else {
-        OutlinedButton(onClick = onClick, enabled = enabled, modifier = Modifier.weight(1f), contentPadding = padding) { Text(text, maxLines = 1) }
-    }
-}

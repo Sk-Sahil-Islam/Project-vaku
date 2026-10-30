@@ -24,8 +24,10 @@ fun Modifier.hazeGlass(
     isDark: Boolean,
     elevation: Dp = 8.dp,
     blurRadius: Dp = 24.dp,
+    /** Opacity of the tint over the blur. null = the normal, airy glass (0.40 dark / 0.50 light). Higher = less see-through. */
+    tintAlpha: Float? = null,
 ): Modifier {
-    val tint = if (isDark) Color.Black.copy(alpha = 0.40f) else Color.White.copy(alpha = 0.50f)
+    val tint = if (isDark) Color.Black.copy(alpha = tintAlpha ?: 0.40f) else Color.White.copy(alpha = tintAlpha ?: 0.50f)
     val rim = Brush.linearGradient(
         listOf(
             Color.White.copy(alpha = if (isDark) 0.60f else 1f),

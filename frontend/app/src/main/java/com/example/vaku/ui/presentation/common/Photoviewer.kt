@@ -497,8 +497,9 @@ fun PhotoViewer(
             ViewerAction.Hide -> ViewerConfirmDialog(
                 iconRes = R.drawable.rounded_lock_24,
                 title = "Hide this photo?",
-                message = "It will disappear from your gallery and search, and it won't be uploaded.",
-                note = "To unhide it later, open Collections → Hidden, select the photo and tap Unhide.",
+                message = if (onUpload != null) "It will disappear from your gallery and search, and it won't be uploaded."
+                else "It will disappear from your gallery.",
+                note = "To unhide it later, open Collections → Hidden (you'll unlock it with your fingerprint, face or screen lock), select the photo and tap Unhide.",
                 confirmLabel = "Hide Photo",
                 confirmColor = HideRed,
                 confirmTextColor = Color.White,

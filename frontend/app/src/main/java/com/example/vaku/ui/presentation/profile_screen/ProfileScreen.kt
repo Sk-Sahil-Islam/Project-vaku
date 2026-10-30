@@ -22,6 +22,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -42,6 +44,7 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -62,6 +65,9 @@ fun ProfileScreen(
     contentPadding: PaddingValues,
     darkTheme: Boolean, // the in-app switch, not the system theme
     onDarkThemeChange: (Boolean) -> Unit,
+    isSignedIn: Boolean, // guests only see what works without an account
+    onLogin: () -> Unit,
+    onSignUp: () -> Unit,
     onSignOut: () -> Unit,
     viewModel: ProfileViewModel = hiltViewModel(),
 ) {
@@ -102,17 +108,21 @@ fun ProfileScreen(
                     .padding(top = headerHeight + 8.dp, bottom = bottomInset + 24.dp)
                     .padding(horizontal = 16.dp),
             ) {
-                Identity(state)
+                if (isSignedIn) {
+                    Identity(state)
 
-                Spacer(Modifier.height(28.dp))
+                    Spacer(Modifier.height(28.dp))
 
-                SectionLabel("Account")
-                SettingsGroup {
-                    SettingRow(R.drawable.rounded_person_24, "Edit profile")
-                    RowDivider()
-                    SettingRow(R.drawable.rounded_face_24, "Name the faces Vaku finds")
-                    RowDivider()
-                    SettingRow(R.drawable.rounded_lock_24, "Change password")
+                    SectionLabel("Account")
+                    SettingsGroup {
+                        SettingRow(R.drawable.rounded_person_24, "Edit profile")
+                        RowDivider()
+                        SettingRow(R.drawable.rounded_face_24, "Name the faces Vaku finds")
+                        RowDivider()
+                        SettingRow(R.drawable.rounded_lock_24, "Change password")
+                    }
+                } else {
+                    GuestIdentity(onSignUp = onSignUp, onLogin = onLogin)
                 }
 
                 Spacer(Modifier.height(24.dp))
@@ -132,45 +142,49 @@ fun ProfileScreen(
                             )
                         },
                     )
-                    RowDivider()
-                    SettingRow(
-                        R.drawable.rounded_cloud_upload_24, "Upload on Wi-Fi only",
-                        subtitle = "Wait for Wi-Fi instead of using mobile data",
-                        trailing = {
-                            Switch(
-                                checked = state.wifiOnly,
-                                onCheckedChange = viewModel::setWifiOnly,
-                                colors = SwitchDefaults.colors(
-                                    checkedTrackColor = colors.primary,
-                                    checkedThumbColor = Color.White,
-                                ),
-                            )
-                        },
-                    )
-                    RowDivider()
-                    SettingRow(R.drawable.rounded_notifications_24, "Notifications")
+                    if (isSignedIn) {
+                        RowDivider()
+                        SettingRow(
+                            R.drawable.rounded_cloud_upload_24, "Upload on Wi-Fi only",
+                            subtitle = "Wait for Wi-Fi instead of using mobile data",
+                            trailing = {
+                                Switch(
+                                    checked = state.wifiOnly,
+                                    onCheckedChange = viewModel::setWifiOnly,
+                                    colors = SwitchDefaults.colors(
+                                        checkedTrackColor = colors.primary,
+                                        checkedThumbColor = Color.White,
+                                    ),
+                                )
+                            },
+                        )
+                        RowDivider()
+                        SettingRow(R.drawable.rounded_notifications_24, "Notifications")
+                    }
                 }
 
-                Spacer(Modifier.height(24.dp))
+                if (isSignedIn) {
+                    Spacer(Modifier.height(24.dp))
 
-                SectionLabel("Data")
-                SettingsGroup {
-                    SettingRow(
-                        R.drawable.rounded_storage_24, "Delete my data from Vaku",
-                        subtitle = "Remove everything sent to the server",
-                    )
-                }
+                    SectionLabel("Data")
+                    SettingsGroup {
+                        SettingRow(
+                            R.drawable.rounded_storage_24, "Delete my data from Vaku",
+                            subtitle = "Remove everything sent to the server",
+                        )
+                    }
 
-                Spacer(Modifier.height(24.dp))
+                    Spacer(Modifier.height(24.dp))
 
-                SettingsGroup {
-                    SettingRow(
-                        iconRes = R.drawable.rounded_logout_24,
-                        title = "Sign out",
-                        destructive = true,
-                        showChevron = false,
-                        onClick = { showSignOutConfirm = true },
-                    )
+                    SettingsGroup {
+                        SettingRow(
+                            iconRes = R.drawable.rounded_logout_24,
+                            title = "Sign out",
+                            destructive = true,
+                            showChevron = false,
+                            onClick = { showSignOutConfirm = true },
+                        )
+                    }
                 }
             }
         }
@@ -262,6 +276,48 @@ private fun Identity(state: ProfileUiState) {
                 style = MaterialTheme.typography.titleMedium,
                 color = colors.onSurfaceVariant,
             )
+        }
+    }
+}
+
+/**
+ * Guest header: a calm invitation, not a wall. Everything else on this screen keeps working without an account.
+ */
+@Composable
+private fun GuestIdentity(onSignUp: () -> Unit, onLogin: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    Column(
+        Modifier.fillMaxWidth(),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Box(
+            Modifier
+                .size(80.dp)
+                .clip(CircleShape)
+                .background(colors.onSurface.copy(alpha = 0.12f)),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                painterResource(R.drawable.rounded_person_24), null,
+                Modifier.size(40.dp), tint = colors.onSurface.copy(alpha = 0.7f),
+            )
+        }
+
+        Spacer(Modifier.height(14.dp))
+        Text("Welcome to Vaku", style = MaterialTheme.typography.titleMedium)
+        Spacer(Modifier.height(4.dp))
+        Text(
+            "Your gallery works just as it is. Add a free account to back up your photos " +
+                    "and find them by describing what's in them.",
+            style = MaterialTheme.typography.bodyMedium,
+            color = colors.onSurfaceVariant,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.padding(horizontal = 12.dp),
+        )
+        Spacer(Modifier.height(16.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Button(onClick = onSignUp, shape = CircleShape) { Text("Create account") }
+            OutlinedButton(onClick = onLogin, shape = CircleShape) { Text("Log in") }
         }
     }
 }

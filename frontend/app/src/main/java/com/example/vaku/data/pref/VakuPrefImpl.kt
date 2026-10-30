@@ -22,6 +22,7 @@ class VakuPrefImpl @Inject constructor(
         private val USER_NAME_KEY = stringPreferencesKey("user_name")
         private val ONBOARDING_KEY = booleanPreferencesKey("onboarding_completed")
         private val WIFI_ONLY_KEY = booleanPreferencesKey("wifi_only_uploads")
+        private val DARK_THEME_KEY = booleanPreferencesKey("dark_theme")
     }
 
     override suspend fun saveAccessToken(token: String) {
@@ -116,5 +117,12 @@ class VakuPrefImpl @Inject constructor(
 
     override suspend fun setWifiOnlyUploads(enabled: Boolean) {
         dataStore.edit { it[WIFI_ONLY_KEY] = enabled }
+    }
+
+    override fun observeDarkTheme(): Flow<Boolean?> =
+        dataStore.data.map { it[DARK_THEME_KEY] }
+
+    override suspend fun setDarkTheme(enabled: Boolean) {
+        dataStore.edit { it[DARK_THEME_KEY] = enabled }
     }
 }

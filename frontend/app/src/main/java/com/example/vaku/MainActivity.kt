@@ -7,7 +7,7 @@ import android.os.Build
 import android.graphics.Color as AndroidColor
 import android.os.Bundle
 import android.util.Log
-import androidx.activity.ComponentActivity
+import androidx.fragment.app.FragmentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -19,7 +19,6 @@ import androidx.compose.animation.core.spring
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -73,7 +72,6 @@ import com.example.vaku.ui.presentation.auth_screens.SignInScreen
 import com.example.vaku.ui.presentation.auth_screens.SignUpScreen
 import com.example.vaku.ui.presentation.auth_screens.WelcomeScreen
 import com.example.vaku.ui.presentation.auth_screens.ForgotPasswordScreen
-import com.example.vaku.ui.presentation.common.LoginRequiredSheet
 import com.example.vaku.ui.presentation.common.glass
 import com.example.vaku.ui.presentation.common.hazeGlass
 import com.example.vaku.ui.presentation.home_screen.HomeScreen
@@ -87,7 +85,7 @@ import kotlinx.coroutines.flow.filter
 import javax.inject.Inject
 
 @AndroidEntryPoint
-class MainActivity : ComponentActivity() {
+class MainActivity : FragmentActivity() {
 
     @Inject
     lateinit var hashIndexer: PhotoHashIndexer      // import javax.inject.Inject
@@ -102,11 +100,13 @@ class MainActivity : ComponentActivity() {
         )
 
         setContent {
-            val systemDark = isSystemInDarkTheme()
-            var dark by rememberSaveable { mutableStateOf(systemDark) }
+            val mainViewModel: MainViewModel = hiltViewModel()
+            // The saved choice (default: dark). Not the phone's theme.
+            val savedDark by mainViewModel.darkTheme.collectAsStateWithLifecycle()
+            // Still reading it from disk: draw nothing for a moment instead of flashing the wrong theme.
+            val dark = savedDark ?: return@setContent
 
             VakuTheme(darkTheme = dark) {
-                val mainViewModel: MainViewModel = hiltViewModel()
                 val session by mainViewModel.session.collectAsStateWithLifecycle()
                 val isAuthenticated = session?.isAuthenticated == true
 
@@ -163,24 +163,12 @@ class MainActivity : ComponentActivity() {
                     wasAuthenticated = now
                 }
 
-                // Guest tapped something that needs an account
-                var showLoginSheet by remember { mutableStateOf(false) }
-                val requireAuth: (() -> Unit) -> Unit = { action ->
-                    if (isAuthenticated) action() else showLoginSheet = true
+                // Guests can use every screen. Only the sign-in / create-account buttons lead to the auth screens.
+                val goToLogin: () -> Unit = {
+                    navController.navigate(Screen.LoginScreen) { launchSingleTop = true }
                 }
-
-                if (showLoginSheet) {
-                    LoginRequiredSheet(
-                        onDismiss = { showLoginSheet = false },
-                        onLogin = {
-                            showLoginSheet = false
-                            navController.navigate(Screen.LoginScreen) { launchSingleTop = true }
-                        },
-                        onSignUp = {
-                            showLoginSheet = false
-                            navController.navigate(Screen.SignUpScreen) { launchSingleTop = true }
-                        },
-                    )
+                val goToSignUp: () -> Unit = {
+                    navController.navigate(Screen.SignUpScreen) { launchSingleTop = true }
                 }
 
                 val backStackEntry by navController.currentBackStackEntryAsState()
@@ -236,14 +224,11 @@ class MainActivity : ComponentActivity() {
                                     destination?.hierarchy?.any { it.hasRoute(screen::class) } == true
                                 },
                                 onClick = { screen ->
-                                    val go = {
-                                        navController.navigate(screen) {
-                                            popUpTo(Screen.HomeScreen) { saveState = true }
-                                            launchSingleTop = true
-                                            restoreState = true
-                                        }
+                                    navController.navigate(screen) {
+                                        popUpTo(Screen.HomeScreen) { saveState = true }
+                                        launchSingleTop = true
+                                        restoreState = true
                                     }
-                                    if (screen != Screen.HomeScreen) requireAuth { go() } else go()
                                 },
                                 isDark = dark,
                             )
@@ -347,15 +332,12 @@ class MainActivity : ComponentActivity() {
                                 hazeState = hazeState,
                                 dark = dark,
                                 isSignedIn = isAuthenticated,
-                                onLoginRequired = { showLoginSheet = true },
                                 contentPadding = innerPadding,
                                 onProfileClick = {
-                                    requireAuth {
-                                        navController.navigate(Screen.ProfileScreen) {
-                                            popUpTo(Screen.HomeScreen) { saveState = true }
-                                            launchSingleTop = true
-                                            restoreState = true
-                                        }
+                                    navController.navigate(Screen.ProfileScreen) {
+                                        popUpTo(Screen.HomeScreen) { saveState = true }
+                                        launchSingleTop = true
+                                        restoreState = true
                                     }
                                 },
                                 onSearchClick = { navController.navigate(Screen.SearchScreen) },
@@ -375,6 +357,9 @@ class MainActivity : ComponentActivity() {
                                 hazeState = hazeState,
                                 contentPadding = innerPadding,
                                 dark = dark,
+                                isSignedIn = isAuthenticated,
+                                onLogin = goToLogin,
+                                onSignUp = goToSignUp,
                             )
                         }
 
@@ -383,7 +368,10 @@ class MainActivity : ComponentActivity() {
                                 hazeState = hazeState,
                                 contentPadding = innerPadding,
                                 darkTheme = dark,
-                                onDarkThemeChange = { dark = it },
+                                onDarkThemeChange = mainViewModel::setDarkTheme,
+                                isSignedIn = isAuthenticated,
+                                onLogin = goToLogin,
+                                onSignUp = goToSignUp,
                                 onSignOut = mainViewModel::signOut,
                             )
                         }

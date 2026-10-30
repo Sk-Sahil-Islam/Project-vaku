@@ -96,6 +96,14 @@ import com.example.vaku.data.UploadJob
 import com.example.vaku.ui.presentation.common.AddToCollectionDialog
 import com.example.vaku.ui.presentation.common.CenteredMessage
 import com.example.vaku.ui.presentation.common.ConfirmDialog
+import androidx.compose.runtime.DisposableEffect
+import com.example.vaku.ui.presentation.common.findFragmentActivity
+import com.example.vaku.ui.presentation.common.BarAction
+import com.example.vaku.ui.presentation.common.BarCircle
+import com.example.vaku.ui.presentation.common.SelectionActionBar
+import com.example.vaku.ui.presentation.common.SelectionBadge
+import com.example.vaku.ui.presentation.common.SelectionBarHeight
+import com.example.vaku.ui.presentation.common.SelectionCountPill
 import com.example.vaku.ui.presentation.common.LoadingBox
 import com.example.vaku.ui.presentation.common.MediaPermissionGate
 import com.example.vaku.ui.presentation.common.MediaThumbnail
@@ -160,8 +168,7 @@ private fun HazeBackdrop(
 fun HomeScreen(
     hazeState: HazeState, // shared with MainActivity so the bottom bar blurs the same content
     dark: Boolean, // the in-app switch, not the system theme
-    isSignedIn: Boolean,
-    onLoginRequired: () -> Unit, // opens the "log in to continue" sheet
+    isSignedIn: Boolean, // guests get a plain gallery: no upload controls
     onProfileClick: () -> Unit,
     onSearchClick: () -> Unit,
     modifier: Modifier = Modifier,
@@ -172,6 +179,13 @@ fun HomeScreen(
     val email by viewModel.userEmail.collectAsStateWithLifecycle()
     val initial = email?.trim()?.firstOrNull()?.uppercase()
     val context = LocalContext.current
+
+    // Leaving this tab (not just rotating the phone): start fresh next time. No stale selection, open album or viewer.
+    DisposableEffect(Unit) {
+        onDispose {
+            if (context.findFragmentActivity()?.isChangingConfigurations != true) viewModel.resetScreen()
+        }
+    }
     val scope = rememberCoroutineScope()
     val snackbar = remember { SnackbarHostState() }
 
@@ -234,10 +248,7 @@ fun HomeScreen(
     }
 
     fun uploadSelected(ids: Set<Long>) {
-        if (!isSignedIn) {
-            onLoginRequired()
-            return
-        }
+        if (!isSignedIn) return
         viewModel.uploadPhotos(ids)
         viewModel.clearSelection()
     }
@@ -249,10 +260,7 @@ fun HomeScreen(
     }
 
     fun requestUpload(ids: Set<Long>) {
-        if (!isSignedIn) {
-            onLoginRequired()
-            return
-        }
+        if (!isSignedIn) return
         if (locked) {
             notify(LOCKED_MESSAGE)
             return
@@ -320,8 +328,9 @@ fun HomeScreen(
             SelectionAction.Hide -> ConfirmDialog(
                 iconRes = R.drawable.rounded_lock_24,
                 title = "Hide $what?",
-                message = "They will disappear from your gallery and search, and won't be uploaded.",
-                note = "To unhide them later, open Collections → Hidden, select them and tap Unhide.",
+                message = if (isSignedIn) "They will disappear from your gallery and search, and won't be uploaded."
+                else "They will disappear from your gallery.",
+                note = "To unhide them later, open Collections → Hidden (you'll unlock it with your fingerprint, face or screen lock), select them and tap Unhide.",
                 confirmLabel = "Hide",
                 destructive = true,
                 onConfirm = { close(); hide(ids) },
@@ -407,7 +416,7 @@ fun HomeScreen(
 
         // "Checking your photos…": shown while hashing / checking, when nothing else is at this spot
         AnimatedVisibility(
-            visible = locked && !state.selecting && !state.upload.running,
+            visible = isSignedIn && locked && !state.selecting && !state.upload.running,
             modifier = Modifier
                 .align(Alignment.TopCenter)
                 .padding(top = currentHeaderHeight + 8.dp),
@@ -445,6 +454,7 @@ fun HomeScreen(
             isDark = dark,
             bottomInset = bottomInset,
             uploadLocked = locked,
+            showUpload = isSignedIn,
             onAdd = { pickerIds = state.selectedIds },
             onUpload = { requestUpload(state.selectedIds) },
             onShare = { share(state.selectedIds) },
@@ -479,15 +489,8 @@ fun HomeScreen(
                 viewModel.recordShared(setOf(photo.id))
             },
             onAddToCollection = { photo -> pickerIds = setOf(photo.id) },
-            onUpload = { photo ->
-                if (isSignedIn) {
-                    viewModel.uploadPhotos(setOf(photo.id))
-                } else {
-                    // The login sheet lives in the main window, so close the viewer first
-                    viewModel.closeViewer()
-                    onLoginRequired()
-                }
-            },
+            // Guests have nothing to upload to, so the viewer simply doesn't show the button
+            onUpload = if (isSignedIn) { photo -> viewModel.uploadPhotos(setOf(photo.id)) } else null,
             onDelete = { photo -> trash(setOf(photo.id)) },
             onHide = { photo -> viewModel.hidePhotos(setOf(photo.id)) },
         )
@@ -1027,53 +1030,7 @@ private fun SelectablePhoto(
         )
         // Queued or uploading: dimmed tile + small spinner
         if (uploading) UploadingOverlay()
-        if (selecting) {
-            Box(
-                Modifier
-                    .align(Alignment.TopStart)
-                    .padding(6.dp)
-                    .size(24.dp)
-                    .clip(CircleShape)
-                    .background(if (selected) MaterialTheme.colorScheme.primary else Color.Black.copy(alpha = 0.25f))
-                    .border(2.dp, Color.White, CircleShape),
-                contentAlignment = Alignment.Center,
-            ) {
-                if (selected) {
-                    Icon(
-                        painterResource(R.drawable.rounded_check_24), null,
-                        Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onPrimary,
-                    )
-                }
-            }
-        }
-    }
-}
-
-private val SelectionBarHeight = 56.dp
-
-/** "✕  N selected" pill that floats just below the header while selecting. */
-@Composable
-private fun SelectionCountPill(
-    hazeState: HazeState,
-    count: Int,
-    isDark: Boolean,
-    onClose: () -> Unit,
-) {
-    val colors = MaterialTheme.colorScheme
-    Row(
-        Modifier
-            .hazeGlass(hazeState, CircleShape, isDark)
-            .clip(CircleShape)
-            .clickable(onClick = onClose)
-            .padding(start = 12.dp, end = 16.dp, top = 8.dp, bottom = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Icon(
-            painterResource(R.drawable.rounded_close_24), "Cancel selection",
-            Modifier.size(18.dp), tint = colors.onSurface,
-        )
-        Spacer(Modifier.width(8.dp))
-        Text("$count selected", style = MaterialTheme.typography.titleSmall, color = colors.onSurface)
+        if (selecting) SelectionBadge(selected, Modifier.align(Alignment.TopStart).padding(6.dp))
     }
 }
 
@@ -1089,6 +1046,7 @@ private fun HomeSelectionBar(
     isDark: Boolean,
     bottomInset: Dp,
     uploadLocked: Boolean,
+    showUpload: Boolean,
     onAdd: () -> Unit,
     onUpload: () -> Unit,
     onShare: () -> Unit,
@@ -1097,84 +1055,23 @@ private fun HomeSelectionBar(
     modifier: Modifier = Modifier,
 ) {
     val colors = MaterialTheme.colorScheme
-    AnimatedVisibility(
+    SelectionActionBar(
+        hazeState = hazeState,
         visible = visible,
+        isDark = isDark,
+        bottomInset = bottomInset,
         modifier = modifier,
-        enter = slideInVertically { it } + fadeIn(),
-        exit = slideOutVertically { it } + fadeOut(),
+        leading = { BarCircle(R.drawable.rounded_share_24, "Share", colors.onSurface, hazeState, isDark, onShare) },
+        trailing = { BarCircle(R.drawable.rounded_delete_24, "Delete", colors.error, hazeState, isDark, onDelete) },
     ) {
-        Column(
-            Modifier
-                .fillMaxWidth()
-                .padding(bottom = bottomInset)
-                .padding(16.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            Row(
-                Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                BarCircle(R.drawable.rounded_share_24, "Share", colors.onSurface, hazeState, isDark, onShare)
-
-                Row(
-                    Modifier
-                        .weight(1f)
-                        .height(SelectionBarHeight)
-                        .hazeGlass(hazeState, CircleShape, isDark),
-                    horizontalArrangement = Arrangement.SpaceEvenly,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    BarAction(R.drawable.rounded_add_24, "Add", onAdd)
-                    BarAction(
-                        R.drawable.rounded_cloud_upload_24,
-                        if (uploadLocked) "Checking…" else "Upload",
-                        onUpload,
-                        enabled = !uploadLocked,
-                    )
-                    BarAction(R.drawable.rounded_lock_24, "Hide", onHide)
-                }
-
-                BarCircle(R.drawable.rounded_delete_24, "Delete", colors.error, hazeState, isDark, onDelete)
-            }
-        }
-    }
-}
-
-@Composable
-private fun BarCircle(
-    iconRes: Int,
-    description: String,
-    tint: Color,
-    hazeState: HazeState,
-    isDark: Boolean,
-    onClick: () -> Unit,
-) {
-    Box(
-        Modifier
-            .size(SelectionBarHeight)
-            .hazeGlass(hazeState, CircleShape, isDark)
-            .clip(CircleShape)
-            .clickable(onClick = onClick),
-        contentAlignment = Alignment.Center,
-    ) {
-        Icon(painterResource(iconRes), description, Modifier.size(24.dp), tint = tint)
-    }
-}
-
-@Composable
-private fun BarAction(iconRes: Int, label: String, onClick: () -> Unit, enabled: Boolean = true) {
-    val color = MaterialTheme.colorScheme.onSurface
-    Column(
-        Modifier
-            .clip(CircleShape)
-            .clickable(enabled = enabled, onClick = onClick)
-            .graphicsLayer { alpha = if (enabled) 1f else 0.4f }
-            .padding(horizontal = 12.dp, vertical = 6.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        Icon(painterResource(iconRes), label, Modifier.size(22.dp), tint = color)
-        Text(label, style = MaterialTheme.typography.labelSmall, color = color.copy(alpha = 0.8f), maxLines = 1)
+        BarAction(R.drawable.rounded_add_24, "Add", onAdd)
+        if (showUpload) BarAction(
+            R.drawable.rounded_cloud_upload_24,
+            if (uploadLocked) "Checking…" else "Upload",
+            onUpload,
+            enabled = !uploadLocked,
+        )
+        BarAction(R.drawable.rounded_lock_24, "Hide", onHide)
     }
 }
 

@@ -379,6 +379,16 @@ class CollectionsViewModel @Inject constructor(
 
     fun closeAlbum() = local.update { it.copy(openAlbumId = null, selectedPhotoIds = emptySet()) }
 
+    /** Called when the person leaves the Collections tab: back to the album list, nothing selected. */
+    fun resetScreen() = local.update {
+        it.copy(openAlbumId = null, selectedPhotoIds = emptySet(), albumSelectionMode = false, selectedAlbumIds = emptySet())
+    }
+
+    /** Locks Hidden again: called when the app goes to the background or this screen is left. */
+    fun lockHidden() = local.update {
+        if (it.openAlbumId == HIDDEN_ALBUM_ID) it.copy(openAlbumId = null, selectedPhotoIds = emptySet()) else it
+    }
+
     fun togglePhotoSelected(id: Long) = local.update {
         it.copy(selectedPhotoIds = if (id in it.selectedPhotoIds) it.selectedPhotoIds - id else it.selectedPhotoIds + id)
     }
@@ -401,6 +411,10 @@ class CollectionsViewModel @Inject constructor(
     fun trash(ids: Set<Long>) {
         uploads.dropFromQueue(ids)
         viewModelScope.launch { activity.moveToTrash(ids) }
+    }
+
+    fun recordShared(ids: Set<Long>) {
+        viewModelScope.launch { activity.recordShared(ids) }
     }
 
     fun restore(ids: Set<Long>) {

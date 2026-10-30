@@ -31,6 +31,7 @@ val Sky = Color(0xFF6BB3FF)
 val Ice = Color(0xFFE9F0FF)
 val Mint = Color(0xFF3DDBB0)
 val Rose = Color(0xFFFF6B81)
+val ErrorColor = Color(0xFFFF3333)
 
 val NavyGradient = Brush.verticalGradient(listOf(Navy700, Navy900, Navy950))
 val AccentGradient = Brush.linearGradient(listOf(Navy600, Sky))
@@ -51,6 +52,13 @@ private val DarkColorScheme = darkColorScheme(
     onSurfaceVariant = Color(0xFF9DAEDA),
     outline = Color(0xFF2A3C75),
     error = Rose,
+
+    // Dialogs, menus and sheets read these. Left unset, Material falls back to a grey-purple.
+    surfaceContainerLowest = Color(0xFF0A0A0A),
+    surfaceContainerLow = Color(0xFF141414),
+    surfaceContainer = Color(0xFF181818),
+    surfaceContainerHigh = Color(0xFF1C1C1C),   // dialogs
+    surfaceContainerHighest = Color(0xFF242424),
 )
 
 private val LightColorScheme = lightColorScheme(
@@ -68,7 +76,14 @@ private val LightColorScheme = lightColorScheme(
     surfaceVariant = Color(0xFFE6ECFA),
     onSurfaceVariant = Color(0xFF55658A),
     outline = Color(0xFFC3CDE6),
-    error = Rose,
+    error = ErrorColor,
+
+    // Dialogs, menus and sheets read these. Left unset, Material falls back to a grey-purple.
+    surfaceContainerLowest = Color.White,
+    surfaceContainerLow = Color(0xFFFCFCFD),
+    surfaceContainer = Color(0xFFF8F9FC),
+    surfaceContainerHigh = Color.White,         // dialogs
+    surfaceContainerHighest = Color(0xFFF2F4F9),
 
     /* Other default colors to override
     background = Color(0xFFFFFBFE),

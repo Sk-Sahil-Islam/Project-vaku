@@ -29,4 +29,8 @@ interface VakuPref {
     fun observeWifiOnlyUploads(): Flow<Boolean>
     suspend fun isWifiOnlyUploads(): Boolean
     suspend fun setWifiOnlyUploads(enabled: Boolean)
+
+    /** In-app dark mode. null = the user never chose, so the app falls back to its default (dark). */
+    fun observeDarkTheme(): Flow<Boolean?>
+    suspend fun setDarkTheme(enabled: Boolean)
 }

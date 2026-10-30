@@ -14,6 +14,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -33,6 +34,18 @@ class MainViewModel @Inject constructor(
     private val ready = MutableStateFlow(false)
     private val onboardingDone = MutableStateFlow(false)
 
+    /**
+     * Dark mode. null only while the saved value is being read (a few ms after launch).
+     * Never chosen before -> dark. Once the user flips the switch, that choice is saved and wins.
+     */
+    private val _darkTheme = MutableStateFlow<Boolean?>(null)
+    val darkTheme: StateFlow<Boolean?> = _darkTheme
+
+    fun setDarkTheme(enabled: Boolean) {
+        _darkTheme.value = enabled                       // instant UI update
+        viewModelScope.launch { pref.setDarkTheme(enabled) }
+    }
+
     val sessionExpired = authStateManager.sessionExpired
     fun consumeSessionExpired() = authStateManager.consumeSessionExpired()
 
@@ -50,6 +63,10 @@ class MainViewModel @Inject constructor(
         .stateIn(viewModelScope, SharingStarted.Eagerly, false)
 
     init {
+        viewModelScope.launch {
+            _darkTheme.value = pref.observeDarkTheme().first() ?: true
+        }
+
         viewModelScope.launch {
             onboardingDone.value = pref.isOnboardingCompleted()
             authStateManager.checkAuthStatus()

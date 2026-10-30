@@ -148,6 +148,13 @@ class HomeViewModel @Inject constructor(
         clearSelection()
     }
 
+    /** Called when the person leaves the Home tab: next time it opens fresh. */
+    fun resetScreen() {
+        viewerIndex.value = null
+        selectedAlbumId.value = null
+        selectedIds.value = emptySet()
+    }
+
     fun clearAlbum() {
         selectedAlbumId.value = null
         clearSelection()
