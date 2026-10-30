@@ -1,5 +1,6 @@
 package com.example.vaku.ui.presentation.home_screen
 
+import com.example.vaku.ui.presentation.common.blockTouchesBehind
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
@@ -519,6 +520,7 @@ private fun GalleryHeader(
         modifier
             .fillMaxWidth()
             // Real blur of whatever scrolls behind the header (status bar area included)
+            .blockTouchesBehind()
             .hazeEffect(
                 state = hazeState,
                 style = HazeStyle(

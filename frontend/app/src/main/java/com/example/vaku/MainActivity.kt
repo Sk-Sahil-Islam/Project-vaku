@@ -1,5 +1,16 @@
 package com.example.vaku
 
+import androidx.compose.ui.draw.alpha
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.animation.shrinkHorizontally
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.expandHorizontally
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.ExperimentalAnimationApi
+import androidx.compose.animation.AnimatedVisibility
 import android.app.Activity
 import android.Manifest
 import android.content.pm.PackageManager
@@ -390,7 +401,11 @@ class MainActivity : FragmentActivity() {
     }
 }
 
-/** Floating frosted-glass pill with a lens that slides (and overshoots a little) to the selected tab. */
+/**
+ * Floating frosted-glass pill. The selected tab shows its icon with the label to the right, inside a glass
+ * lens; the other tabs show only their icon. The selected tab grows / shrinks smoothly when you switch.
+ */
+@OptIn(ExperimentalAnimationApi::class)
 @Composable
 private fun VakuBottomBar(
     hazeState: HazeState,
@@ -399,73 +414,82 @@ private fun VakuBottomBar(
     onClick: (Screen) -> Unit,
     isDark: Boolean,
 ) {
-    val tabWidth = 84.dp
-    val tabHeight = 56.dp
-    val selectedIndex = items.indexOfFirst { isSelected(it.first) }.coerceAtLeast(0)
-
-    val lensX by animateDpAsState(
-        targetValue = tabWidth * selectedIndex,
-        animationSpec = spring(dampingRatio = 0.62f, stiffness = Spring.StiffnessMediumLow),
-        label = "lensX",
-    )
+    val tabHeight = 48.dp
 
     // The lens is a little more opaque than the bar, so the selected tab stands out on the blur
     val lensFill = Brush.verticalGradient(
         if (isDark) listOf(Color.Black.copy(alpha = 0.50f), Color.Black.copy(alpha = 0.35f))
         else listOf(Color.White.copy(alpha = 0.95f), Color.White.copy(alpha = 0.70f))
     )
-
     val rim = if (isDark) Color.White.copy(alpha = 0.06f)
     else Color.Black.copy(alpha = 0.14f)
-
 
     Box(
         Modifier
             .fillMaxWidth()
             .navigationBarsPadding()
-            .padding(horizontal = 40.dp, vertical = 12.dp),
+            .padding(horizontal = 24.dp, vertical = 12.dp),
         contentAlignment = Alignment.Center,
     ) {
-        Box(
+        Row(
             Modifier
                 .hazeGlass(hazeState, CircleShape, isDark, blurRadius = 16.dp)
                 .padding(6.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            // Sliding glass lens
-            Box(
-                Modifier
-                    .offset(x = lensX)
-                    .size(tabWidth, tabHeight)
-                    .clip(CircleShape)
-                    .glass(CircleShape, isDark, elevation = 10.dp, fill = lensFill, rim = rim)
-                    .border(0.8.dp, Color.White.copy(alpha = if (isDark) 0.35f else 0.9f), CircleShape),
-            )
+            items.forEach { (screen, label, icon) ->
+                val selected = isSelected(screen)
+                val fg = if (selected) MaterialTheme.colorScheme.onSurface
+                else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.72f)
+                val lensAlpha by animateFloatAsState(
+                    targetValue = if (selected) 1f else 0f,
+                    animationSpec = tween(220),
+                    label = "lensAlpha",
+                )
 
-            Row {
-                items.forEach { (screen, label, icon) ->
-                    val selected = isSelected(screen)
-                    val fg = if (selected) MaterialTheme.colorScheme.onSurface
-                    else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.72f)
-                    Column(
+                Box(
+                    Modifier
+                        .height(tabHeight)
+                        .widthIn(min = 56.dp)
+                        .clip(CircleShape)
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                        ) { onClick(screen) }
+                        .animateContentSize(spring(dampingRatio = 0.75f, stiffness = Spring.StiffnessMediumLow)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    // Glass lens behind the selected tab (fades in / out)
+                    Box(
                         Modifier
-                            .size(tabWidth, tabHeight)
+                            .matchParentSize()
+                            .alpha(lensAlpha)
                             .clip(CircleShape)
-                            .clickable(
-                                interactionSource = remember { MutableInteractionSource() },
-                                indication = null,
-                            ) { onClick(screen) },
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.Center,
+                            .glass(CircleShape, isDark, elevation = 10.dp, fill = lensFill, rim = rim)
+                            .border(0.8.dp, Color.White.copy(alpha = if (isDark) 0.35f else 0.9f), CircleShape),
+                    )
+
+                    Row(
+                        Modifier.padding(horizontal = 16.dp),
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Icon(icon, contentDescription = label, tint = fg, modifier = Modifier.size(24.dp))
-                        Spacer(Modifier.height(2.dp))
-                        Text(
-                            label,
-                            color = fg,
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                            maxLines = 1,
-                        )
+                        AnimatedVisibility(
+                            visible = selected,
+                            enter = fadeIn(tween(200, delayMillis = 60)) + expandHorizontally(),
+                            exit = fadeOut(tween(100)) + shrinkHorizontally(),
+                        ) {
+                            Text(
+                                label,
+                                color = fg,
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                softWrap = false,
+                                modifier = Modifier.padding(start = 8.dp),
+                            )
+                        }
                     }
                 }
             }

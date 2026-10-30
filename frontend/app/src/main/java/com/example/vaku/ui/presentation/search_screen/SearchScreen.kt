@@ -1,5 +1,6 @@
 package com.example.vaku.ui.presentation.search_screen
 
+import com.example.vaku.ui.presentation.common.blockTouchesBehind
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -261,6 +262,7 @@ private fun SearchHeader(
         modifier
             .fillMaxWidth()
             // Real blur of whatever scrolls behind the header (status bar area included)
+            .blockTouchesBehind()
             .hazeEffect(
                 state = hazeState,
                 style = HazeStyle(

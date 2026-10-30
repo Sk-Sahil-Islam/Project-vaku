@@ -7,12 +7,20 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.HazeStyle
 import dev.chrisbanes.haze.HazeTint
 import dev.chrisbanes.haze.hazeEffect
+
+/**
+ * Makes this element swallow touches, so whatever is drawn underneath it (a grid or list scrolling behind a
+ * frosted header / bar) can't be tapped, long-pressed or scrolled through the glass. Children that are
+ * clickable still get their own events first.
+ */
+fun Modifier.blockTouchesBehind(): Modifier = pointerInput(Unit) {}
 
 /**
  * Real frosted glass: blurs whatever is behind it (anything drawn inside a hazeSource using the same state),
@@ -43,6 +51,7 @@ fun Modifier.hazeGlass(
             spotColor = Color.Black.copy(alpha = 0.25f),
         )
         .clip(shape)
+        .blockTouchesBehind()
         .hazeEffect(
             state = hazeState,
             style = HazeStyle(

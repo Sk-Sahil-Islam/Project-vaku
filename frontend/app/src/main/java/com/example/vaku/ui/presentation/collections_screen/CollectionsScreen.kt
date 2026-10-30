@@ -1,5 +1,6 @@
 package com.example.vaku.ui.presentation.collections_screen
 
+import com.example.vaku.ui.presentation.common.blockTouchesBehind
 import androidx.activity.compose.BackHandler
 import androidx.annotation.DrawableRes
 import androidx.compose.animation.AnimatedVisibility
@@ -20,6 +21,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
@@ -35,6 +37,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
@@ -90,6 +93,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import kotlin.random.Random
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.vaku.R
@@ -465,6 +469,7 @@ internal fun HeaderContainer(
     Box(
         modifier = modifier
             .fillMaxWidth()
+            .blockTouchesBehind()
             .hazeEffect(
                 state = hazeState,
                 style = HazeStyle(
@@ -1200,7 +1205,6 @@ private fun AllowLocationCard(onAllow: () -> Unit) {
 // ───────────────────────────── Album tile ─────────────────────────────
 
 /** Photo-first tile: name and count sit on the cover, a glass pill shows and toggles whether it's included. */
-@OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun AlbumTile(
     album: AlbumUi,
@@ -1520,45 +1524,20 @@ private fun AlbumDetail(
     Box(Modifier.fillMaxSize()) {
         // Photos run edge to edge and scroll under the floating header, like the Home gallery
         HazeBackdrop(hazeState, dark) {
-            LazyVerticalGrid(
-                columns = GridCells.Fixed(3),
-                modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(top = headerHeight, bottom = bottomInset + if (selecting) 130.dp else 24.dp),
-                horizontalArrangement = Arrangement.spacedBy(2.dp),
-                verticalArrangement = Arrangement.spacedBy(2.dp),
-            ) {
-                item(key = "info", span = { GridItemSpan(maxLineSpan) }) {
-                    // A plain device album has nothing to say to a guest (the card is only the include switch)
-                    val plainAlbum = !inHiddenAlbum && !inTrash && !isCustom && !album.isPlace && utility == null
-                    if (!plainAlbum) Box(Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) {
-                        InfoCard(
-                            isSignedIn = isSignedIn,
-                            album = album,
-                            utility = utility,
-                            inHiddenAlbum = inHiddenAlbum,
-                            inTrash = inTrash,
-                            isCustom = isCustom,
-                            onToggleAlbum = {},
-                        )
-                    }
+            // iOS / Google Photos style: photos are packed into blocks of 1, 2 or 3 per row (one big photo
+            // beside two stacked ones in the mosaic block). Every block is exactly as wide as the screen, so
+            // the start AND the end of every row line up.
+            BoxWithConstraints(Modifier.fillMaxSize()) {
+                val gap = 2.dp
+                val blocks = remember(detail.photos, maxWidth, album.id) {
+                    buildPhotoBlocks(detail.photos, maxWidth.value, gap.value, seed = album.id)
                 }
-
-                if (detail.photos.isEmpty()) {
-                    item(key = "empty", span = { GridItemSpan(maxLineSpan) }) {
-                        Box(Modifier.fillMaxWidth().height(320.dp)) {
-                            when {
-                                inHiddenAlbum -> CenteredMessage("Nothing hidden yet", "Photos you hide move here, and stay private.")
-                                inTrash -> CenteredMessage("Nothing here", "Photos you delete stay here for $TRASH_RETENTION_DAYS days.")
-                                utility != null -> CenteredMessage("Nothing here yet", "No photos in ${utility.title} yet.")
-                                isCustom -> CenteredMessage("Empty collection", "Open an album, select photos and choose Add to… to fill it.")
-                                else -> CenteredMessage("No photos here", "Everything in this album is in Hidden.")
-                            }
-                        }
-                    }
-                } else {
-                    items(detail.photos, key = { it.id }, contentType = { "photo" }) { photo ->
+                val cell: @Composable (MediaImage, Modifier) -> Unit = { photo, cellModifier ->
+                    key(photo.id) {
                         PhotoCell(
+                            modifier = cellModifier,
                             photo = photo,
+                            aspectRatio = photo.aspectRatio,
                             selected = photo.id in detail.selectedIds,
                             selecting = selecting,
                             uploaded = false,
@@ -1572,6 +1551,67 @@ private fun AlbumDetail(
                             },
                             onLongClick = { onTogglePhoto(photo.id) },
                         )
+                    }
+                }
+                LazyColumn(
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(top = headerHeight, bottom = bottomInset + if (selecting) 130.dp else 24.dp),
+                    verticalArrangement = Arrangement.spacedBy(gap),
+                ) {
+                    item(key = "info") {
+                        // A plain device album has nothing to say to a guest (the card is only the include switch)
+                        val plainAlbum = !inHiddenAlbum && !inTrash && !isCustom && !album.isPlace && utility == null
+                        if (!plainAlbum) Box(Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) {
+                            InfoCard(
+                                isSignedIn = isSignedIn,
+                                album = album,
+                                utility = utility,
+                                inHiddenAlbum = inHiddenAlbum,
+                                inTrash = inTrash,
+                                isCustom = isCustom,
+                                onToggleAlbum = {},
+                            )
+                        }
+                    }
+
+                    if (detail.photos.isEmpty()) {
+                        item(key = "empty") {
+                            Box(Modifier.fillMaxWidth().height(320.dp)) {
+                                when {
+                                    inHiddenAlbum -> CenteredMessage("Nothing hidden yet", "Photos you hide move here, and stay private.")
+                                    inTrash -> CenteredMessage("Nothing here", "Photos you delete stay here for $TRASH_RETENTION_DAYS days.")
+                                    utility != null -> CenteredMessage("Nothing here yet", "No photos in ${utility.title} yet.")
+                                    isCustom -> CenteredMessage("Empty collection", "Open an album, select photos and choose Add to… to fill it.")
+                                    else -> CenteredMessage("No photos here", "Everything in this album is in Hidden.")
+                                }
+                            }
+                        }
+                    } else {
+                        items(blocks, key = { it.photos.first().id }, contentType = { it::class }) { block ->
+                            when (block) {
+                                is RowBlock -> Row(horizontalArrangement = Arrangement.spacedBy(gap)) {
+                                    block.photos.forEach { photo ->
+                                        // widths follow the aspect ratios, so all photos in the row share one height
+                                        cell(
+                                            photo,
+                                            if (block.fill) Modifier.weight(photo.aspectRatio) else Modifier.fillMaxWidth(0.5f),
+                                        )
+                                    }
+                                }
+
+                                is MosaicBlock -> Row(horizontalArrangement = Arrangement.spacedBy(gap)) {
+                                    val big = block.photos[0]
+                                    val bigCell: @Composable () -> Unit = { cell(big, Modifier.weight(block.bigWeight)) }
+                                    val smallColumn: @Composable () -> Unit = {
+                                        Column(Modifier.weight(block.smallWeight), verticalArrangement = Arrangement.spacedBy(gap)) {
+                                            cell(block.photos[1], Modifier.fillMaxWidth())
+                                            cell(block.photos[2], Modifier.fillMaxWidth())
+                                        }
+                                    }
+                                    if (block.bigOnLeft) { bigCell(); smallColumn() } else { smallColumn(); bigCell() }
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -1704,6 +1744,92 @@ private fun AlbumDetail(
     }
 }
 
+/** A full-width piece of the gallery: 1–3 photos laid out so the block is exactly the screen width. */
+private sealed interface PhotoBlock { val photos: List<MediaImage> }
+
+/** 1, 2 or 3 photos side by side. [fill] = stretch to the full width (false: a lone portrait, half width). */
+private class RowBlock(override val photos: List<MediaImage>, val fill: Boolean = true) : PhotoBlock
+
+/** One big photo plus two stacked ones. Weights are in dp and add up to the width minus the gap. */
+private class MosaicBlock(
+    override val photos: List<MediaImage>,   // [big, small top, small bottom]
+    val bigOnLeft: Boolean,
+    val bigWeight: Float,
+    val smallWeight: Float,
+) : PhotoBlock
+
+private enum class BlockKind(val weight: Int) {
+    MosaicLeft(2), MosaicRight(2), Triple(3), Pair(2), Single(1)
+}
+
+/** Random next block type, never the same as the previous one (so there are no two mosaics or two singles in a row). */
+private fun nextKind(random: Random, previous: BlockKind?): BlockKind {
+    val pool = BlockKind.entries.filter { it != previous }
+    var roll = random.nextInt(pool.sumOf { it.weight })
+    for (kind in pool) {
+        roll -= kind.weight
+        if (roll < 0) return kind
+    }
+    return pool.last()
+}
+
+/** Height of a row of [photos] that is scaled to fill [widthDp]. */
+private fun rowHeight(photos: List<MediaImage>, widthDp: Float, gapDp: Float): Float =
+    (widthDp - gapDp * (photos.size - 1)) / photos.sumOf { it.aspectRatio.toDouble() }.toFloat()
+
+private fun mosaicOrNull(p: List<MediaImage>, left: Boolean, widthDp: Float, gapDp: Float): MosaicBlock? {
+    if (p.size < 3) return null
+    val ar = p[0].aspectRatio
+    val s = 1f / p[1].aspectRatio + 1f / p[2].aspectRatio          // stacked heights per unit of width
+    // big.height == smallColumn.height  and  big.width + gap + smallColumn.width == screen width
+    val small = (widthDp - gapDp - ar * gapDp) / (ar * s + 1f)
+    val total = small * s + gapDp
+    if (total !in (widthDp * 0.5f)..(widthDp * 1.3f)) return null   // too flat or too tall: use a plain row
+    return MosaicBlock(p, left, bigWeight = ar * total, smallWeight = small)
+}
+
+private fun rowOrNull(p: List<MediaImage>, widthDp: Float, gapDp: Float, min: Float, max: Float): RowBlock? {
+    val h = rowHeight(p, widthDp, gapDp)
+    return if (h in (widthDp * min)..(widthDp * max)) RowBlock(p) else null
+}
+
+/**
+ * Packs photos (in their given order) into blocks of at most 3 photos, in a random but repeatable order of block types.
+ * A kind that wouldn't look good for the photos at hand (e.g. three panoramas in one row) falls back
+ * to a smaller one.
+ */
+private fun buildPhotoBlocks(photos: List<MediaImage>, widthDp: Float, gapDp: Float, seed: Long): List<PhotoBlock> {
+    val blocks = ArrayList<PhotoBlock>()
+    // Seeded, so the "random" order is the same every time this album is shown (no reshuffle while scrolling)
+    val random = Random(seed)
+    var previous: BlockKind? = null
+    var i = 0
+    while (i < photos.size) {
+        val left = photos.size - i
+        val kind = nextKind(random, previous)
+        previous = kind
+        fun take(n: Int) = photos.subList(i, i + n)
+
+        val block: PhotoBlock = when {
+            kind == BlockKind.Single && photos[i].aspectRatio >= 1.2f -> RowBlock(take(1))
+            else -> {
+                var b: PhotoBlock? = null
+                if (b == null && left >= 3 && (kind == BlockKind.MosaicLeft || kind == BlockKind.MosaicRight))
+                    b = mosaicOrNull(take(3), kind == BlockKind.MosaicLeft, widthDp, gapDp)
+                if (b == null && left >= 3 && kind != BlockKind.Pair && kind != BlockKind.Single)
+                    b = rowOrNull(take(3), widthDp, gapDp, 0.2f, 0.8f)
+                if (b == null && left >= 2)
+                    b = rowOrNull(take(2), widthDp, gapDp, 0.2f, 1.1f)
+                // last lonely photo: landscape goes full width, anything else stays at half width
+                b ?: RowBlock(take(1), fill = photos[i].aspectRatio >= 1.2f)
+            }
+        }
+        i += block.photos.size
+        blocks += block
+    }
+    return blocks
+}
+
 private enum class DetailAction { Hide }
 
 @Composable
@@ -1792,6 +1918,8 @@ private fun InfoCard(
 @Composable
 private fun PhotoCell(
     photo: MediaImage,
+    modifier: Modifier = Modifier,
+    aspectRatio: Float = 1f,
     selected: Boolean,
     selecting: Boolean,
     uploaded: Boolean,
@@ -1803,8 +1931,8 @@ private fun PhotoCell(
 ) {
     val scale by animateFloatAsState(if (selected) 0.84f else 1f, label = "photoScale")
     Box(
-        Modifier
-            .aspectRatio(1f)
+        modifier
+            .aspectRatio(aspectRatio)
             .alpha(if (enabled) 1f else 0.4f)
             .combinedClickable(enabled = enabled, onClick = onClick, onLongClick = onLongClick),
     ) {

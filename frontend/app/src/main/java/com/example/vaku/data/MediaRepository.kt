@@ -72,6 +72,9 @@ class MediaRepository @Inject constructor(
             MediaStore.Images.Media.BUCKET_DISPLAY_NAME,
             MediaStore.Images.Media.SIZE,
             MediaStore.Images.Media.DATE_MODIFIED,
+            MediaStore.Images.Media.WIDTH,
+            MediaStore.Images.Media.HEIGHT,
+            MediaStore.Images.Media.ORIENTATION,
         )
         val result = ArrayList<MediaImage>()
         try {
@@ -87,6 +90,9 @@ class MediaRepository @Inject constructor(
                 val bucketNameCol = c.getColumnIndexOrThrow(MediaStore.Images.Media.BUCKET_DISPLAY_NAME)
                 val sizeCol = c.getColumnIndexOrThrow(MediaStore.Images.Media.SIZE)
                 val modifiedCol = c.getColumnIndexOrThrow(MediaStore.Images.Media.DATE_MODIFIED)
+                val widthCol = c.getColumnIndexOrThrow(MediaStore.Images.Media.WIDTH)
+                val heightCol = c.getColumnIndexOrThrow(MediaStore.Images.Media.HEIGHT)
+                val orientationCol = c.getColumnIndexOrThrow(MediaStore.Images.Media.ORIENTATION)
 
 
                 val cal = Calendar.getInstance()
@@ -103,6 +109,11 @@ class MediaRepository @Inject constructor(
                     val weekday = cal.getDisplayName(Calendar.DAY_OF_WEEK, Calendar.LONG, locale).orEmpty()
                     val year = cal.get(Calendar.YEAR)
 
+                    // MediaStore reports the stored pixels; a 90/270 EXIF rotation swaps what the user sees
+                    val rawW = c.getInt(widthCol)
+                    val rawH = c.getInt(heightCol)
+                    val rotated = c.getInt(orientationCol).let { it == 90 || it == 270 }
+
                     result += MediaImage(
                         id = id,
                         uri = ContentUris.withAppendedId(collection, id),
@@ -113,6 +124,8 @@ class MediaRepository @Inject constructor(
                         searchText = "$name $albumName $monthLong $monthShort $weekday $year".lowercase(),
                         size = c.getLong(sizeCol),
                         dateModified = c.getLong(modifiedCol),
+                        width = if (rotated) rawH else rawW,
+                        height = if (rotated) rawW else rawH,
                     )
                 }
             }

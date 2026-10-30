@@ -1,5 +1,6 @@
 package com.example.vaku.ui.presentation.profile_screen
 
+import com.example.vaku.ui.presentation.common.blockTouchesBehind
 import androidx.compose.ui.graphics.luminance
 import com.example.vaku.ui.presentation.common.GlassIconButton
 import androidx.compose.foundation.BorderStroke
@@ -213,6 +214,7 @@ private fun ProfileHeader(hazeState: HazeState, onBack: () -> Unit, modifier: Mo
     Box(
         modifier
             .fillMaxWidth()
+            .blockTouchesBehind()
             .hazeEffect(
                 state = hazeState,
                 style = HazeStyle(

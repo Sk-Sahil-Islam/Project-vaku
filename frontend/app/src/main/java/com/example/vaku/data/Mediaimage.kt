@@ -15,7 +15,14 @@ data class MediaImage(
     val searchText: String,
     val size: Long = 0L,
     val dateModified: Long = 0L,
-)
+    /** Display width/height in px (EXIF rotation already applied); 0 when MediaStore doesn't know. */
+    val width: Int = 0,
+    val height: Int = 0,
+) {
+    /** width / height, clamped so a panorama or a screenshot can't make a tile absurdly wide or tall. */
+    val aspectRatio: Float
+        get() = if (width > 0 && height > 0) (width.toFloat() / height).coerceIn(0.5f, 2f) else 1f
+}
 
 @Immutable
 data class Album(
