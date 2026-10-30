@@ -104,7 +104,7 @@ private data class Feature(val icon: Int, val title: String, val body: String)
 private val features = listOf(
     Feature(R.drawable.rounded_search_24, "Search by memory", "Describe a photo and Vaku finds it."),
     Feature(R.drawable.rounded_shield_24, "You're in control", "You choose which albums Vaku can use."),
-    Feature(R.drawable.rounded_lock_24, "Hidden stays hidden", "Hidden photos are never synced or searched."),
+    Feature(R.drawable.rounded_lock_24, "Hidden stays hidden", "Hidden photos are never uploaded or searched."),
 )
 
 private data class TilePalette(val top: Color, val bottom: Color, val sun: Color)

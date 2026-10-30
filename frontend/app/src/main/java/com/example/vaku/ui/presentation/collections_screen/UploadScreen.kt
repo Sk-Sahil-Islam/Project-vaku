@@ -1,0 +1,372 @@
+package com.example.vaku.ui.presentation.collections_screen
+
+import androidx.activity.compose.BackHandler
+import androidx.annotation.DrawableRes
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.AssistChip
+import androidx.compose.material3.Button
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.vaku.R
+import com.example.vaku.data.JobStatus
+import com.example.vaku.data.MediaImage
+import com.example.vaku.data.UploadJob
+import com.example.vaku.data.UploadState
+import com.example.vaku.ui.presentation.common.CenteredMessage
+import com.example.vaku.ui.presentation.common.GlassIconButton
+import com.example.vaku.ui.presentation.common.GlassPill
+import com.example.vaku.ui.presentation.common.LoadingBox
+import com.example.vaku.ui.presentation.common.MediaPermissionGate
+import com.example.vaku.ui.presentation.common.MediaThumbnail
+import com.example.vaku.ui.presentation.common.NameDialog
+import com.example.vaku.ui.presentation.common.UploadingOverlay
+import com.example.vaku.ui.presentation.common.rememberMediaDeleter
+import com.example.vaku.ui.theme.Mint
+import com.example.vaku.ui.theme.Sky
+import android.content.Intent
+import android.provider.Settings
+import android.view.WindowManager
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
+import com.example.vaku.ui.presentation.common.DeviceLock
+import com.example.vaku.ui.presentation.common.findFragmentActivity
+import com.example.vaku.ui.presentation.common.BarAction
+import com.example.vaku.ui.presentation.common.ConfirmDialog
+import com.example.vaku.ui.presentation.common.SelectionActionBar
+import com.example.vaku.ui.presentation.common.sharePhotos
+import com.example.vaku.ui.presentation.common.SelectionBadge
+import com.example.vaku.ui.presentation.common.SelectionCountPill
+import com.example.vaku.data.CustomCollection
+import com.example.vaku.ui.presentation.common.AddToCollectionDialog
+import dev.chrisbanes.haze.HazeState
+import dev.chrisbanes.haze.HazeStyle
+import dev.chrisbanes.haze.HazeTint
+import dev.chrisbanes.haze.hazeEffect
+import dev.chrisbanes.haze.hazeSource
+import kotlinx.coroutines.launch
+
+/**
+ * Everything about getting photos to the Vaku account lives here, so Home and Collections can stay plain
+ * gallery screens: backup progress, the upload queue, which albums may be uploaded, and bulk upload.
+ */
+@Composable
+fun UploadScreen(
+    hazeState: HazeState,
+    dark: Boolean,
+    isSignedIn: Boolean,
+    contentPadding: PaddingValues,
+    onLogin: () -> Unit,
+    onSignUp: () -> Unit,
+    viewModel: CollectionsViewModel = hiltViewModel(),
+) {
+    val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val snackbar = remember { SnackbarHostState() }
+    val scope = rememberCoroutineScope()
+
+    fun notify(message: String, undo: (() -> Unit)? = null) {
+        scope.launch {
+            snackbar.currentSnackbarData?.dismiss()
+            val result = snackbar.showSnackbar(
+                message,
+                actionLabel = if (undo != null) "Undo" else null,
+                duration = SnackbarDuration.Short,
+            )
+            if (result == SnackbarResult.ActionPerformed) undo?.invoke()
+        }
+    }
+
+    LaunchedEffect(Unit) { viewModel.uploadEvents.collect { notify(it) } }
+
+    BackHandler(enabled = state.albumSelectionMode) { viewModel.clearAlbumSelection() }
+    DisposableEffect(Unit) { onDispose { viewModel.clearAlbumSelection() } }
+
+    val bottomInset = contentPadding.calculateBottomPadding()
+    val selecting = isSignedIn && state.albumSelectionMode
+    val locked = state.uploadLocked
+    val deviceAlbums = state.albums.filter { it.selectable }
+    val selected = deviceAlbums.filter { it.id in state.selectedAlbumIds }
+    val toExclude = selected.filter { it.included }.map { it.id }.toSet()
+    val toInclude = selected.filter { !it.included }.map { it.id }.toSet()
+    val toUpload = selected.filter { it.included && it.pendingCount > 0 }
+    val uploadCount = toUpload.sumOf { it.pendingCount }
+
+    var headerPx by remember { mutableIntStateOf(0) }
+    val headerHeight = with(LocalDensity.current) { headerPx.toDp() }
+    var shown by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { shown = true }
+
+    Box(Modifier.fillMaxSize()) {
+        HazeBackdrop(hazeState, dark) {
+            LazyVerticalGrid(
+                columns = GridCells.Fixed(2),
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(
+                    start = 16.dp,
+                    end = 16.dp,
+                    top = headerHeight + 4.dp,
+                    bottom = bottomInset + 24.dp + if (selected.isNotEmpty()) 130.dp else 0.dp,
+                ),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                item(key = "summary", span = { GridItemSpan(maxLineSpan) }) {
+                    Reveal(shown, 0) {
+                        if (isSignedIn) {
+                            SummaryCard(
+                                modifier = Modifier.padding(top = 4.dp),
+                                state = state,
+                                onUploadPending = viewModel::uploadPending,
+                            )
+                        } else {
+                            GuestSearchCard(onLogin = onLogin, onSignUp = onSignUp, modifier = Modifier.padding(top = 4.dp))
+                        }
+                    }
+                }
+
+                item(key = "about", span = { GridItemSpan(maxLineSpan) }) { Reveal(shown, 60) { UploadInfoCard() } }
+
+                if (state.upload.jobs.isNotEmpty()) {
+                    item(key = "upload_queue", span = { GridItemSpan(maxLineSpan) }) {
+                        UploadQueueCard(
+                            jobs = state.upload.jobs,
+                            onPause = viewModel::pauseJob,
+                            onResume = viewModel::resumeJob,
+                            onCancel = viewModel::cancelJob,
+                        )
+                    }
+                }
+
+                if (isSignedIn) {
+                    item(key = "albums_title", span = { GridItemSpan(maxLineSpan) }) {
+                        Box(Modifier.padding(top = 10.dp)) {
+                            SectionHeader(
+                                "Albums to include",
+                                if (selecting) "Tap albums to select them"
+                                else "Tap Included to leave an album out · tap an album to select it",
+                            )
+                        }
+                    }
+                    items(deviceAlbums, key = { it.id }) { album ->
+                        AlbumTile(
+                            album = album,
+                            selecting = selecting,
+                            selected = album.id in state.selectedAlbumIds,
+                            showSyncUi = true,
+                            onClick = {
+                                if (selecting) viewModel.toggleAlbumSelected(album.id)
+                                else viewModel.startAlbumSelection(album.id)
+                            },
+                            onLongClick = {
+                                if (selecting) viewModel.toggleAlbumSelected(album.id)
+                                else viewModel.startAlbumSelection(album.id)
+                            },
+                            onToggleVisible = { include ->
+                                viewModel.setAlbumsIncluded(setOf(album.id), include)
+                                notify(
+                                    if (include) "“${album.name}” is included again" else "“${album.name}” is not included",
+                                ) { viewModel.setAlbumsIncluded(setOf(album.id), !include) }
+                            },
+                        )
+                    }
+                }
+            }
+        }
+
+        HeaderContainer(
+            hazeState = hazeState,
+            modifier = Modifier.align(Alignment.TopCenter).onSizeChanged { headerPx = it.height },
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (selecting) {
+                    GlassIconButton(R.drawable.rounded_close_24, "Cancel selection", dark, viewModel::clearAlbumSelection)
+                    Spacer(Modifier.width(12.dp))
+                    Text(
+                        if (selected.isEmpty()) "Select albums" else "${selected.size} selected",
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.weight(1f),
+                    )
+                    GlassPill(dark, onClick = viewModel::selectAllAlbums) {
+                        Text("Select all", style = MaterialTheme.typography.labelLarge)
+                    }
+                } else {
+                    Column(Modifier.weight(1f)) {
+                        Text("Upload", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.SemiBold)
+                        Text(
+                            "Make your photos searchable",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f),
+                        )
+                    }
+                    if (isSignedIn && deviceAlbums.isNotEmpty()) {
+                        GlassPill(dark, onClick = { viewModel.startAlbumSelection(null) }) {
+                            Text("Select", style = MaterialTheme.typography.labelLarge)
+                        }
+                    }
+                }
+            }
+        }
+
+        SelectionActionBar(
+            hazeState = hazeState,
+            visible = selected.isNotEmpty(),
+            isDark = dark,
+            bottomInset = bottomInset,
+            fillWidth = false,
+            modifier = Modifier.align(Alignment.BottomCenter),
+        ) {
+            if (toInclude.isNotEmpty()) BarAction(
+                R.drawable.rounded_visibility_24, "Include",
+                onClick = {
+                    viewModel.setAlbumsIncluded(toInclude, true)
+                    viewModel.clearAlbumSelection()
+                    notify("${plural(toInclude.size, "album")} included again") { viewModel.setAlbumsIncluded(toInclude, false) }
+                },
+            )
+            if (uploadCount > 0) BarAction(
+                R.drawable.rounded_cloud_upload_24,
+                if (locked) "Checking…" else "Upload",
+                enabled = !locked,
+                onClick = {
+                    viewModel.uploadAlbums(toUpload.map { it.id }.toSet())
+                    viewModel.clearAlbumSelection()
+                },
+            )
+            if (toExclude.isNotEmpty()) BarAction(
+                R.drawable.rounded_visibility_off_24, "Leave out",
+                onClick = {
+                    viewModel.setAlbumsIncluded(toExclude, false)
+                    viewModel.clearAlbumSelection()
+                    notify("${plural(toExclude.size, "album")} not included") { viewModel.setAlbumsIncluded(toExclude, true) }
+                },
+            )
+        }
+
+        SnackbarHost(
+            snackbar,
+            Modifier.align(Alignment.BottomCenter).padding(bottom = bottomInset).padding(16.dp),
+        )
+    }
+}
+
+/** Says plainly what uploading is for, and what it is not. */
+@Composable
+private fun UploadInfoCard() {
+    val colors = MaterialTheme.colorScheme
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .border(1.dp, colors.onBackground.copy(0.1f), RoundedCornerShape(16.dp))
+            .background(colors.surfaceVariant)
+            .padding(16.dp),
+        verticalAlignment = Alignment.Top,
+    ) {
+        Box(
+            Modifier.size(40.dp).clip(CircleShape).background(colors.primary.copy(alpha = 0.12f)),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(painterResource(R.drawable.rounded_search_24), null, Modifier.size(20.dp), tint = colors.primary)
+        }
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text("Upload for smarter search", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+            Spacer(Modifier.height(2.dp))
+            Text(
+                "Vaku isn't a backup service. Uploading only sends the image data that powers advanced search, " +
+                        "so you can find a photo just by describing it. Vaku doesn't read this data. " +
+                        "To keep your photos safe, use a dedicated backup service.",
+                style = MaterialTheme.typography.bodySmall,
+                color = colors.onSurfaceVariant,
+            )
+        }
+    }
+}

@@ -11,6 +11,9 @@ import com.example.vaku.data.MediaImage
 import com.example.vaku.data.MediaRepository
 import com.example.vaku.data.PhotoHashIndexer
 import com.example.vaku.data.PhotoHashRepository
+import com.example.vaku.data.PlaceGroup
+import com.example.vaku.data.PlaceRepository
+import com.example.vaku.data.PlaceScan
 import com.example.vaku.data.PrivacyRepository
 import com.example.vaku.data.Stamped
 import com.example.vaku.data.UploadManager
@@ -55,6 +58,13 @@ enum class Utility(val id: Long, val title: String) {
     }
 }
 
+/** The "See all" screens reached with the ">" next to a section title on the overview. */
+enum class CollectionSection(val title: String, val blurb: String) {
+    Collections("My collections", "Group photos your way. They stay in their original albums."),
+    Places("Places", "Photos grouped by where they were taken."),
+    Albums("Albums", "Your folders, as they are on this phone."),
+}
+
 @Immutable
 data class AlbumUi(
     val id: Long,
@@ -70,6 +80,8 @@ data class AlbumUi(
     val utility: Utility? = null,
     /** True for collections the user created. They only group photos; they have no include switch. */
     val isCustom: Boolean = false,
+    /** True for the automatic "Places" (photos grouped by where they were taken). Read-only, no include switch. */
+    val isPlace: Boolean = false,
     /** Photos here that can be uploaded NOW: allowed, not uploaded yet and not queued / uploading. */
     val pendingCount: Int = 0,
 ) {
@@ -77,7 +89,7 @@ data class AlbumUi(
     val isTrash: Boolean get() = utility == Utility.RecentlyDeleted
 
     /** Real device albums are the only ones that can be bulk included / not included. */
-    val selectable: Boolean get() = !isCustom && utility == null
+    val selectable: Boolean get() = !isCustom && !isPlace && utility == null
 }
 
 @Immutable
@@ -92,12 +104,14 @@ data class AlbumDetailUi(
     val uploadingIds: Set<Long> = emptySet(),
     /** Only filled in Recently Deleted: photo id -> when it was deleted. */
     val trashedAt: Map<Long, Long> = emptyMap(),
+    /** Hearted photos, for the photo viewer. */
+    val favoriteIds: Set<Long> = emptySet(),
 )
 
 @Immutable
 data class CollectionsUiState(
     val isLoading: Boolean = true,
-    /** Order: user collections, device albums, utilities. The screen splits them into sections. */
+    /** Order: user collections, places, device albums, utilities. The screen splits them into sections. */
     val albums: List<AlbumUi> = emptyList(),
     val totalPhotos: Int = 0,
     val shareablePhotos: Int = 0,
@@ -109,8 +123,12 @@ data class CollectionsUiState(
     val albumSelectionMode: Boolean = false,
     val selectedAlbumIds: Set<Long> = emptySet(),
     val detail: AlbumDetailUi? = null,
+    /** Non-null while a "See all" screen is open (an album can be open on top of it). */
+    val openSection: CollectionSection? = null,
     val upload: UploadState = UploadState(),
     val indexing: IndexProgress = IndexProgress(),
+    /** Reading photo locations in the background. */
+    val placeScan: PlaceScan = PlaceScan(),
 ) {
     val pendingPhotos: Int get() = (shareablePhotos - syncedPhotos).coerceAtLeast(0)
     val syncFraction: Float get() = if (shareablePhotos == 0) 1f else syncedPhotos / shareablePhotos.toFloat()
@@ -121,6 +139,7 @@ data class CollectionsUiState(
 
 private data class LocalState(
     val openAlbumId: Long? = null,
+    val openSection: CollectionSection? = null,
     val albumSelectionMode: Boolean = false,
     val selectedAlbumIds: Set<Long> = emptySet(),
     val selectedPhotoIds: Set<Long> = emptySet(),
@@ -147,6 +166,7 @@ private data class Snapshot(
     val favorites: Set<Long> = emptySet(),
     val viewed: List<Stamped> = emptyList(),
     val shared: List<Stamped> = emptyList(),
+    val places: List<PlaceGroup> = emptyList(),
 )
 
 /** A photo may leave the phone only if it isn't hidden, isn't deleted and its album is included. */
@@ -173,6 +193,7 @@ class CollectionsViewModel @Inject constructor(
     private val privacy: PrivacyRepository,
     private val activity: ActivityRepository,
     private val uploads: UploadManager,
+    private val placeRepo: PlaceRepository,
     hashes: PhotoHashRepository,
     indexer: PhotoHashIndexer,
 ) : ViewModel() {
@@ -199,7 +220,8 @@ class CollectionsViewModel @Inject constructor(
         privacy.customCollections,
         privacy.collectionItems,
         activityData,
-    ) { s, collections, items, a ->
+        placeRepo.places,
+    ) { s, collections, items, a, places ->
         val (gone, live) = s.images.partition { it.id in a.trashed }
         s.copy(
             images = live,
@@ -210,13 +232,26 @@ class CollectionsViewModel @Inject constructor(
             favorites = a.favorites,
             viewed = a.viewed,
             shared = a.shared,
+            places = places,
         )
+    }
+
+    init {
+        placeRepo.start(media.images)
+    }
+
+    /** Whether photo locations can be read (Android 10+ needs the "media location" permission). */
+    val locationAccess = MutableStateFlow(placeRepo.hasLocationAccess())
+
+    fun onLocationPermissionResult() {
+        locationAccess.value = placeRepo.hasLocationAccess()
+        if (locationAccess.value) placeRepo.rescan()
     }
 
     // The server check is run by PhotoHashIndexer (hash first, then check, with retry), so nothing is started here.
     val uiState: StateFlow<CollectionsUiState> =
-        combine(snapshot, local, uploads.state, indexer.progress) { s, l, u, p ->
-            build(s, l, u).copy(upload = u, indexing = p)
+        combine(snapshot, local, uploads.state, indexer.progress, placeRepo.scan) { s, l, u, p, ps ->
+            build(s, l, u).copy(upload = u, indexing = p, placeScan = ps)
         }
             .flowOn(Dispatchers.Default)
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), CollectionsUiState())
@@ -282,6 +317,19 @@ class CollectionsViewModel @Inject constructor(
             )
         }
 
+        // ── Places: one pass over the photos, not one per place ──
+        val placeOf = HashMap<Long, Long>()
+        for (g in s.places) for (pid in g.photoIds) placeOf[pid] = g.id
+        val photosByPlace = visible.filter { it.id in placeOf }.groupBy { placeOf.getValue(it.id) }
+        val placeAlbums = s.places.mapNotNull { g ->
+            val photos = photosByPlace[g.id] ?: return@mapNotNull null
+            AlbumUi(
+                g.id, g.name, photos.size, photos.first().uri,
+                included = true, hiddenPhotoCount = 0, isPlace = true,
+                pendingCount = photos.count { s.canUpload(it) && it.id !in s.syncedPhotos && it.id !in inFlight },
+            )
+        }
+
         // ── Smart lists ──
         val byId = visible.associateBy { it.id }
         fun ordered(stamps: List<Stamped>) = stamps.mapNotNull { byId[it.id] }
@@ -307,7 +355,7 @@ class CollectionsViewModel @Inject constructor(
             )
         }
 
-        val albums = customAlbums + realAlbums + utilityAlbums
+        val albums = customAlbums + placeAlbums + realAlbums + utilityAlbums
 
         val detail = l.openAlbumId?.let { id ->
             albums.firstOrNull { it.id == id }?.let { album ->
@@ -315,6 +363,7 @@ class CollectionsViewModel @Inject constructor(
                 val photos = when {
                     u != null -> utilityPhotos.getValue(u)
                     album.isCustom -> collectionPhotos(id)
+                    album.isPlace -> photosByPlace[id].orEmpty()
                     else -> visible.filter { it.albumId == id }
                 }
                 val uploadable2 = if (album.isTrash) emptyList() else photos.filter { s.canUpload(it) }
@@ -329,6 +378,7 @@ class CollectionsViewModel @Inject constructor(
                     uploadingIds = if (album.isTrash) emptySet()
                     else photos.filter { it.id in inFlight && it.id !in s.syncedPhotos }.mapTo(HashSet()) { it.id },
                     trashedAt = if (album.isTrash) s.trashedAt else emptyMap(),
+                    favoriteIds = s.favorites,
                 )
             }
         }
@@ -345,6 +395,7 @@ class CollectionsViewModel @Inject constructor(
             albumSelectionMode = l.albumSelectionMode,
             selectedAlbumIds = l.selectedAlbumIds,
             detail = detail,
+            openSection = l.openSection,
         )
     }
 
@@ -379,9 +430,17 @@ class CollectionsViewModel @Inject constructor(
 
     fun closeAlbum() = local.update { it.copy(openAlbumId = null, selectedPhotoIds = emptySet()) }
 
+    fun openSection(section: CollectionSection) = local.update { it.copy(openSection = section) }
+
+    fun closeSection() = local.update { it.copy(openSection = null) }
+
+    fun recordViewed(id: Long) {
+        viewModelScope.launch { activity.recordViewed(id) }
+    }
+
     /** Called when the person leaves the Collections tab: back to the album list, nothing selected. */
     fun resetScreen() = local.update {
-        it.copy(openAlbumId = null, selectedPhotoIds = emptySet(), albumSelectionMode = false, selectedAlbumIds = emptySet())
+        it.copy(openAlbumId = null, openSection = null, selectedPhotoIds = emptySet(), albumSelectionMode = false, selectedAlbumIds = emptySet())
     }
 
     /** Locks Hidden again: called when the app goes to the background or this screen is left. */

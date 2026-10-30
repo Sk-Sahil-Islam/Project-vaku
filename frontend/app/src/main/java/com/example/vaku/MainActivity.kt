@@ -76,6 +76,7 @@ import com.example.vaku.ui.presentation.common.glass
 import com.example.vaku.ui.presentation.common.hazeGlass
 import com.example.vaku.ui.presentation.home_screen.HomeScreen
 import com.example.vaku.ui.presentation.collections_screen.CollectionsScreen
+import com.example.vaku.ui.presentation.collections_screen.UploadScreen
 import com.example.vaku.ui.presentation.profile_screen.ProfileScreen
 import com.example.vaku.ui.presentation.search_screen.SearchScreen
 import com.example.vaku.ui.theme.VakuTheme
@@ -178,7 +179,7 @@ class MainActivity : FragmentActivity() {
                 val tabs = listOf(
                     Triple(Screen.HomeScreen, "Home", painterResource(R.drawable.rounded_home_24)),
                     Triple(Screen.PrivacyScreen, "Collections", painterResource(R.drawable.rounded_photo_library_24)),
-                    Triple(Screen.ProfileScreen, "Profile", painterResource(R.drawable.rounded_person_24)),
+                    Triple(Screen.UploadScreen, "Upload", painterResource(R.drawable.rounded_cloud_upload_24)),
                 )
                 val showBottomBar = tabs.any { (screen, _, _) ->
                     destination?.hierarchy?.any { it.hasRoute(screen::class) } == true
@@ -188,6 +189,7 @@ class MainActivity : FragmentActivity() {
                 val lightHeaderScreen = destination?.let {
                     it.hasRoute(Screen.HomeScreen::class) ||
                             it.hasRoute(Screen.PrivacyScreen::class) ||
+                            it.hasRoute(Screen.UploadScreen::class) ||
                             it.hasRoute(Screen.SearchScreen::class)
                 } == true
                 val darkStatusIcons = !dark && lightHeaderScreen
@@ -334,11 +336,7 @@ class MainActivity : FragmentActivity() {
                                 isSignedIn = isAuthenticated,
                                 contentPadding = innerPadding,
                                 onProfileClick = {
-                                    navController.navigate(Screen.ProfileScreen) {
-                                        popUpTo(Screen.HomeScreen) { saveState = true }
-                                        launchSingleTop = true
-                                        restoreState = true
-                                    }
+                                    navController.navigate(Screen.ProfileScreen) { launchSingleTop = true }
                                 },
                                 onSearchClick = { navController.navigate(Screen.SearchScreen) },
                             )
@@ -358,6 +356,15 @@ class MainActivity : FragmentActivity() {
                                 contentPadding = innerPadding,
                                 dark = dark,
                                 isSignedIn = isAuthenticated,
+                            )
+                        }
+
+                        composable<Screen.UploadScreen> {
+                            UploadScreen(
+                                hazeState = hazeState,
+                                dark = dark,
+                                isSignedIn = isAuthenticated,
+                                contentPadding = innerPadding,
                                 onLogin = goToLogin,
                                 onSignUp = goToSignUp,
                             )
@@ -370,6 +377,7 @@ class MainActivity : FragmentActivity() {
                                 darkTheme = dark,
                                 onDarkThemeChange = mainViewModel::setDarkTheme,
                                 isSignedIn = isAuthenticated,
+                                onBack = { navController.popBackStack() },
                                 onLogin = goToLogin,
                                 onSignUp = goToSignUp,
                                 onSignOut = mainViewModel::signOut,

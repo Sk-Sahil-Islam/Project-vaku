@@ -4,6 +4,8 @@ import android.content.Context
 import androidx.room.Room
 import com.example.vaku.data.local.MIGRATION_1_2
 import com.example.vaku.data.local.PhotoHashDao
+import com.example.vaku.data.local.PlaceDao
+import com.example.vaku.data.local.PlaceDatabase
 import com.example.vaku.data.local.UploadQueueDao
 import com.example.vaku.data.local.VakuDatabase
 import dagger.Module
@@ -30,4 +32,15 @@ object DatabaseModule {
 
     @Provides
     fun provideUploadQueueDao(db: VakuDatabase): UploadQueueDao = db.uploadQueueDao()
+
+    // Photo locations are derived from the gallery and can always be rebuilt, so a schema change just starts over.
+    @Provides
+    @Singleton
+    fun providePlaceDatabase(@ApplicationContext context: Context): PlaceDatabase =
+        Room.databaseBuilder(context, PlaceDatabase::class.java, "places.db")
+            .fallbackToDestructiveMigration(true)
+            .build()
+
+    @Provides
+    fun providePlaceDao(db: PlaceDatabase): PlaceDao = db.placeDao()
 }

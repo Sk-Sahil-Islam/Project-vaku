@@ -38,13 +38,16 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import com.example.vaku.R
 
-fun mediaPermissions(): Array<String> = when {
+fun mediaPermissions(): Array<String> = (when {
     Build.VERSION.SDK_INT >= 34 -> arrayOf(
         Manifest.permission.READ_MEDIA_IMAGES,
         Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED,
     )
     Build.VERSION.SDK_INT >= 33 -> arrayOf(Manifest.permission.READ_MEDIA_IMAGES)
     else -> arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE)
+}).let { base ->
+    // Needed to read where a photo was taken (Places). Optional: the app works without it.
+    if (Build.VERSION.SDK_INT >= 29) base + Manifest.permission.ACCESS_MEDIA_LOCATION else base
 }
 
 fun Context.hasMediaAccess(): Boolean {

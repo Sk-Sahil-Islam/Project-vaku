@@ -1,5 +1,7 @@
 package com.example.vaku.ui.presentation.profile_screen
 
+import androidx.compose.ui.graphics.luminance
+import com.example.vaku.ui.presentation.common.GlassIconButton
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -66,6 +68,7 @@ fun ProfileScreen(
     darkTheme: Boolean, // the in-app switch, not the system theme
     onDarkThemeChange: (Boolean) -> Unit,
     isSignedIn: Boolean, // guests only see what works without an account
+    onBack: () -> Unit,
     onLogin: () -> Unit,
     onSignUp: () -> Unit,
     onSignOut: () -> Unit,
@@ -192,6 +195,7 @@ fun ProfileScreen(
         // Sibling of the backdrop, NOT a child
         ProfileHeader(
             hazeState = hazeState,
+            onBack = onBack,
             modifier = Modifier
                 .align(Alignment.TopCenter)
                 .onSizeChanged { headerPx = it.height },
@@ -203,7 +207,7 @@ fun ProfileScreen(
 
 /** Same floating blurred header as Home and Collections. */
 @Composable
-private fun ProfileHeader(hazeState: HazeState, modifier: Modifier = Modifier) {
+private fun ProfileHeader(hazeState: HazeState, onBack: () -> Unit, modifier: Modifier = Modifier) {
     val colors = MaterialTheme.colorScheme
 
     Box(
@@ -225,7 +229,11 @@ private fun ProfileHeader(hazeState: HazeState, modifier: Modifier = Modifier) {
                 .padding(horizontal = 16.dp)
                 .padding(top = 6.dp, bottom = 14.dp),
         ) {
-            Text("Profile", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.SemiBold)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                GlassIconButton(R.drawable.rounded_arrow_back_ios_24, "Back", colors.background.luminance() < 0.5f, onBack)
+                Spacer(Modifier.width(12.dp))
+                Text("Profile", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.SemiBold)
+            }
         }
     }
 }
@@ -307,7 +315,7 @@ private fun GuestIdentity(onSignUp: () -> Unit, onLogin: () -> Unit) {
         Text("Welcome to Vaku", style = MaterialTheme.typography.titleMedium)
         Spacer(Modifier.height(4.dp))
         Text(
-            "Your gallery works just as it is. Add a free account to back up your photos " +
+            "Your gallery works just as it is. Add a free account to upload your photos " +
                     "and find them by describing what's in them.",
             style = MaterialTheme.typography.bodyMedium,
             color = colors.onSurfaceVariant,

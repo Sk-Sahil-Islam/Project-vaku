@@ -29,4 +29,8 @@ sealed class Screen {
 
     @Serializable
     data object ProfileScreen : Screen()
+
+    /** Backup progress, upload queue and which albums are uploaded. Opened from Collections. */
+    @Serializable
+    data object UploadScreen : Screen()
 }
