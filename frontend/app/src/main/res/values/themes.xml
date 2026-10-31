@@ -5,4 +5,11 @@
     <style name="Theme.Vaku" parent="android:Theme.Material.NoActionBar">
         <item name="android:windowBackground">#FF121212</item>
     </style>
+
+    <!-- Shown by the system while the process starts. Background colour only: VakuSplash draws and animates the logo. -->
+    <style name="Theme.Vaku.Starting" parent="Theme.SplashScreen">
+        <item name="windowSplashScreenBackground">@color/vaku_splash_bg</item>
+        <item name="windowSplashScreenAnimatedIcon">@drawable/ic_splash_logo</item>
+        <item name="postSplashScreenTheme">@style/Theme.Vaku</item>
+    </style>
 </resources>

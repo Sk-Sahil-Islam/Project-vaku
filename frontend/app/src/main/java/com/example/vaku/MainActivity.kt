@@ -1,6 +1,19 @@
 package com.example.vaku
 
 import androidx.compose.ui.draw.alpha
+import androidx.activity.compose.BackHandler
+import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
+import com.example.vaku.data.startup.AppStartup
+import com.example.vaku.ui.splash.SplashPhase
+import com.example.vaku.ui.splash.VakuSplash
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.wrapContentWidth
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.unit.Dp
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.animation.fadeOut
@@ -91,20 +104,38 @@ import com.example.vaku.ui.presentation.collections_screen.UploadScreen
 import com.example.vaku.ui.presentation.profile_screen.ProfileScreen
 import com.example.vaku.ui.presentation.search_screen.SearchScreen
 import com.example.vaku.ui.theme.VakuTheme
+import dagger.Lazy
 import dagger.hilt.android.AndroidEntryPoint
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.withContext
+import androidx.compose.runtime.withFrameNanos
+import com.example.vaku.data.startup.StartupState
 import dev.chrisbanes.haze.HazeState
 import kotlinx.coroutines.flow.filter
 import javax.inject.Inject
 
+/** The splash plays once per process: after it, rotating or re-opening the app goes straight to the app. */
+@Volatile
+private var splashShownInThisProcess = false
+
 @AndroidEntryPoint
 class MainActivity : FragmentActivity() {
 
+    // Lazy on purpose: building these (media, gallery, network, places...) takes a while, and nothing may delay the
+    // first frame. They are created right after the splash has been drawn once (see the LaunchedEffect in onCreate).
     @Inject
-    lateinit var hashIndexer: PhotoHashIndexer      // import javax.inject.Inject
+    lateinit var hashIndexer: Lazy<PhotoHashIndexer>      // import javax.inject.Inject
+
+    @Inject
+    lateinit var startupWork: Lazy<AppStartup>
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        // The system splash only shows the background colour (the logo is drawn by VakuSplash), and goes away at once.
+        val systemSplash = installSplashScreen()
+        systemSplash.setOnExitAnimationListener { it.remove() }
+
         super.onCreate(savedInstanceState)
-        hashIndexer.start()
         enableEdgeToEdge(
             // Vaku has navy headers under the status bar, so use light icons
             statusBarStyle = SystemBarStyle.dark(AndroidColor.TRANSPARENT),
@@ -115,12 +146,32 @@ class MainActivity : FragmentActivity() {
             val mainViewModel: MainViewModel = hiltViewModel()
             // The saved choice (default: dark). Not the phone's theme.
             val savedDark by mainViewModel.darkTheme.collectAsStateWithLifecycle()
-            // Still reading it from disk: draw nothing for a moment instead of flashing the wrong theme.
-            val dark = savedDark ?: return@setContent
+            // Still reading it from disk: the splash (which has its own colours) covers the screen until it is known,
+            // and the app behind it is not shown before that, so the wrong theme can never flash.
+            val dark = savedDark ?: true
 
             VakuTheme(darkTheme = dark) {
                 val session by mainViewModel.session.collectAsStateWithLifecycle()
                 val isAuthenticated = session?.isAuthenticated == true
+
+                // ---- Splash ----
+                // Skipped when the process is already warm (rotation, re-opening from recents): shown once per process.
+                var startup by remember { mutableStateOf<AppStartup?>(null) }
+                LaunchedEffect(Unit) {
+                    if (splashShownInThisProcess) return@LaunchedEffect
+                    withFrameNanos { }   // the splash has been drawn once: now (and only now) start the real work
+                    startup = withContext(Dispatchers.Default) {
+                        hashIndexer.get().start()
+                        startupWork.get().also { it.begin() }   // gallery, layout, hashing, thumbnails, network warm-up
+                    }
+                }
+                val startupFlow = remember(startup) { startup?.state ?: MutableStateFlow(StartupState()) }
+                val startupState by startupFlow.collectAsStateWithLifecycle()
+                var splashPhase by remember {
+                    mutableStateOf(if (splashShownInThisProcess) SplashPhase.Done else SplashPhase.Loading)
+                }
+                val appVisible = splashPhase != SplashPhase.Loading
+                val splashReady = savedDark != null && session != null && startupState.finished
 
                 // Android 13+: ask for the notification permission the first time an upload starts.
                 // Uploads work without it. Only the progress and "uploads paused" notifications stay hidden.
@@ -225,187 +276,206 @@ class MainActivity : FragmentActivity() {
                     }
                 }
 
-                Scaffold(
-                    modifier = Modifier.fillMaxSize(),
-                    snackbarHost = { SnackbarHost(snackbarHostState) },
-                    bottomBar = {
-                        if (showBottomBar) {
-                            VakuBottomBar(
-                                hazeState = hazeState,
-                                items = tabs,
-                                isSelected = { screen ->
-                                    destination?.hierarchy?.any { it.hasRoute(screen::class) } == true
-                                },
-                                onClick = { screen ->
-                                    navController.navigate(screen) {
-                                        popUpTo(Screen.HomeScreen) { saveState = true }
-                                        launchSingleTop = true
-                                        restoreState = true
-                                    }
-                                },
-                                isDark = dark,
-                            )
+                Box(Modifier.fillMaxSize()) {
+                    if (appVisible) Scaffold(
+                        modifier = Modifier.fillMaxSize(),
+                        snackbarHost = { SnackbarHost(snackbarHostState) },
+                        bottomBar = {
+                            if (showBottomBar) {
+                                VakuBottomBar(
+                                    hazeState = hazeState,
+                                    items = tabs,
+                                    isSelected = { screen ->
+                                        destination?.hierarchy?.any { it.hasRoute(screen::class) } == true
+                                    },
+                                    onClick = { screen ->
+                                        navController.navigate(screen) {
+                                            popUpTo(Screen.HomeScreen) { saveState = true }
+                                            launchSingleTop = true
+                                            restoreState = true
+                                        }
+                                    },
+                                    isDark = dark,
+                                )
+                            }
+                        },
+                        containerColor = MaterialTheme.colorScheme.background,
+                    ) { innerPadding ->
+                        val start = startDestination
+                        if (start == null) {
+                            // Reading the stored session; avoids flashing the wrong screen.
+                            Box(Modifier.fillMaxSize())
+                            return@Scaffold
                         }
-                    },
-                    containerColor = MaterialTheme.colorScheme.background,
-                ) { innerPadding ->
-                    val start = startDestination
-                    if (start == null) {
-                        // Reading the stored session; avoids flashing the wrong screen.
-                        Box(Modifier.fillMaxSize())
-                        return@Scaffold
+
+                        NavHost(
+                            navController = navController,
+                            startDestination = start,
+                            modifier = Modifier.fillMaxSize()
+                        ) {
+                            // ========== Onboarding + Auth ==========
+
+                            composable<Screen.WelcomeScreen> {
+                                WelcomeScreen(
+                                    onLogin = {
+                                        mainViewModel.completeOnboarding()
+                                        navController.navigate(Screen.LoginScreen)
+                                    },
+                                    onSignUp = {
+                                        mainViewModel.completeOnboarding()
+                                        navController.navigate(Screen.SignUpScreen)
+                                    },
+                                    onSkip = {
+                                        mainViewModel.completeOnboarding()
+                                        navController.navigate(Screen.HomeScreen) {
+                                            popUpTo(Screen.WelcomeScreen) { inclusive = true }
+                                            launchSingleTop = true
+                                        }
+                                    },
+                                )
+                            }
+
+                            composable<Screen.ForgotPasswordScreen> {
+                                ForgotPasswordScreen(
+                                    onBackToSignIn = { navController.popBackStack() }
+                                )
+                            }
+
+                            composable<Screen.LoginScreen> {
+                                SignInScreen(
+                                    onSignedIn = {
+                                        navController.navigate(Screen.HomeScreen) {
+                                            popUpTo(0) { inclusive = true }
+                                            launchSingleTop = true
+                                        }
+                                    },
+                                    onGoToSignUp = {
+                                        navController.navigate(Screen.SignUpScreen) {
+                                            popUpTo(Screen.LoginScreen) { inclusive = true }
+                                            launchSingleTop = true
+                                        }
+                                    },
+                                    onForgotPassword = { navController.navigate(Screen.ForgotPasswordScreen) },
+                                    onContinueAsGuest = {
+                                        mainViewModel.completeOnboarding()
+                                        navController.navigate(Screen.HomeScreen) {
+                                            popUpTo(0) { inclusive = true }
+                                            launchSingleTop = true
+                                        }
+                                    },
+                                )
+                            }
+
+                            composable<Screen.SignUpScreen> {
+                                SignUpScreen(
+                                    onSignedUp = {
+                                        navController.navigate(Screen.HomeScreen) {
+                                            popUpTo(0) { inclusive = true }
+                                            launchSingleTop = true
+                                        }
+                                    },
+                                    onGoToSignIn = {
+                                        navController.navigate(Screen.LoginScreen) {
+                                            popUpTo(Screen.SignUpScreen) { inclusive = true }
+                                            launchSingleTop = true
+                                        }
+                                    },
+                                    onContinueAsGuest = {
+                                        mainViewModel.completeOnboarding()
+                                        navController.navigate(Screen.HomeScreen) {
+                                            popUpTo(0) { inclusive = true }
+                                            launchSingleTop = true
+                                        }
+                                    },
+                                )
+                            }
+
+                            // ========== Main App Screens ==========
+
+                            composable<Screen.HomeScreen> {
+                                HomeScreen(
+                                    hazeState = hazeState,
+                                    dark = dark,
+                                    isSignedIn = isAuthenticated,
+                                    contentPadding = innerPadding,
+                                    onProfileClick = {
+                                        navController.navigate(Screen.ProfileScreen) { launchSingleTop = true }
+                                    },
+                                    onSearchClick = { navController.navigate(Screen.SearchScreen) },
+                                )
+                            }
+
+                            composable<Screen.SearchScreen> {
+                                SearchScreen(
+                                    hazeState = hazeState,
+                                    dark = dark,
+                                    onBack = { navController.popBackStack() }
+                                )
+                            }
+
+                            composable<Screen.PrivacyScreen> {
+                                CollectionsScreen(
+                                    hazeState = hazeState,
+                                    contentPadding = innerPadding,
+                                    dark = dark,
+                                    isSignedIn = isAuthenticated,
+                                )
+                            }
+
+                            composable<Screen.UploadScreen> {
+                                UploadScreen(
+                                    hazeState = hazeState,
+                                    dark = dark,
+                                    isSignedIn = isAuthenticated,
+                                    contentPadding = innerPadding,
+                                    onLogin = goToLogin,
+                                    onSignUp = goToSignUp,
+                                )
+                            }
+
+                            composable<Screen.ProfileScreen> {
+                                ProfileScreen(
+                                    hazeState = hazeState,
+                                    contentPadding = innerPadding,
+                                    darkTheme = dark,
+                                    onDarkThemeChange = mainViewModel::setDarkTheme,
+                                    isSignedIn = isAuthenticated,
+                                    onBack = { navController.popBackStack() },
+                                    onLogin = goToLogin,
+                                    onSignUp = goToSignUp,
+                                    onSignOut = mainViewModel::signOut,
+                                )
+                            }
+                        }
                     }
 
-                    NavHost(
-                        navController = navController,
-                        startDestination = start,
-                        modifier = Modifier.fillMaxSize()
-                    ) {
-                        // ========== Onboarding + Auth ==========
-
-                        composable<Screen.WelcomeScreen> {
-                            WelcomeScreen(
-                                onLogin = {
-                                    mainViewModel.completeOnboarding()
-                                    navController.navigate(Screen.LoginScreen)
-                                },
-                                onSignUp = {
-                                    mainViewModel.completeOnboarding()
-                                    navController.navigate(Screen.SignUpScreen)
-                                },
-                                onSkip = {
-                                    mainViewModel.completeOnboarding()
-                                    navController.navigate(Screen.HomeScreen) {
-                                        popUpTo(Screen.WelcomeScreen) { inclusive = true }
-                                        launchSingleTop = true
-                                    }
-                                },
-                            )
-                        }
-
-                        composable<Screen.ForgotPasswordScreen> {
-                            ForgotPasswordScreen(
-                                onBackToSignIn = { navController.popBackStack() }
-                            )
-                        }
-
-                        composable<Screen.LoginScreen> {
-                            SignInScreen(
-                                onSignedIn = {
-                                    navController.navigate(Screen.HomeScreen) {
-                                        popUpTo(0) { inclusive = true }
-                                        launchSingleTop = true
-                                    }
-                                },
-                                onGoToSignUp = {
-                                    navController.navigate(Screen.SignUpScreen) {
-                                        popUpTo(Screen.LoginScreen) { inclusive = true }
-                                        launchSingleTop = true
-                                    }
-                                },
-                                onForgotPassword = { navController.navigate(Screen.ForgotPasswordScreen) },
-                                onContinueAsGuest = {
-                                    mainViewModel.completeOnboarding()
-                                    navController.navigate(Screen.HomeScreen) {
-                                        popUpTo(0) { inclusive = true }
-                                        launchSingleTop = true
-                                    }
-                                },
-                            )
-                        }
-
-                        composable<Screen.SignUpScreen> {
-                            SignUpScreen(
-                                onSignedUp = {
-                                    navController.navigate(Screen.HomeScreen) {
-                                        popUpTo(0) { inclusive = true }
-                                        launchSingleTop = true
-                                    }
-                                },
-                                onGoToSignIn = {
-                                    navController.navigate(Screen.LoginScreen) {
-                                        popUpTo(Screen.SignUpScreen) { inclusive = true }
-                                        launchSingleTop = true
-                                    }
-                                },
-                                onContinueAsGuest = {
-                                    mainViewModel.completeOnboarding()
-                                    navController.navigate(Screen.HomeScreen) {
-                                        popUpTo(0) { inclusive = true }
-                                        launchSingleTop = true
-                                    }
-                                },
-                            )
-                        }
-
-                        // ========== Main App Screens ==========
-
-                        composable<Screen.HomeScreen> {
-                            HomeScreen(
-                                hazeState = hazeState,
-                                dark = dark,
-                                isSignedIn = isAuthenticated,
-                                contentPadding = innerPadding,
-                                onProfileClick = {
-                                    navController.navigate(Screen.ProfileScreen) { launchSingleTop = true }
-                                },
-                                onSearchClick = { navController.navigate(Screen.SearchScreen) },
-                            )
-                        }
-
-                        composable<Screen.SearchScreen> {
-                            SearchScreen(
-                                hazeState = hazeState,
-                                dark = dark,
-                                onBack = { navController.popBackStack() }
-                            )
-                        }
-
-                        composable<Screen.PrivacyScreen> {
-                            CollectionsScreen(
-                                hazeState = hazeState,
-                                contentPadding = innerPadding,
-                                dark = dark,
-                                isSignedIn = isAuthenticated,
-                            )
-                        }
-
-                        composable<Screen.UploadScreen> {
-                            UploadScreen(
-                                hazeState = hazeState,
-                                dark = dark,
-                                isSignedIn = isAuthenticated,
-                                contentPadding = innerPadding,
-                                onLogin = goToLogin,
-                                onSignUp = goToSignUp,
-                            )
-                        }
-
-                        composable<Screen.ProfileScreen> {
-                            ProfileScreen(
-                                hazeState = hazeState,
-                                contentPadding = innerPadding,
-                                darkTheme = dark,
-                                onDarkThemeChange = mainViewModel::setDarkTheme,
-                                isSignedIn = isAuthenticated,
-                                onBack = { navController.popBackStack() },
-                                onLogin = goToLogin,
-                                onSignUp = goToSignUp,
-                                onSignOut = mainViewModel::signOut,
-                            )
-                        }
+                    if (splashPhase != SplashPhase.Done) {
+                        VakuSplash(
+                            startup = startupState,
+                            ready = splashReady,
+                            onRevealStart = { splashPhase = SplashPhase.Revealing },
+                            onFinished = {
+                                splashShownInThisProcess = true
+                                splashPhase = SplashPhase.Done
+                            },
+                        )
+                        // Back must not leave the app (or reach the screen behind) while the splash is up
+                        BackHandler(enabled = true) { }
                     }
-                }
+                }   // Box
             }
         }
     }
 }
 
 /**
- * Floating frosted-glass pill. The selected tab shows its icon with the label to the right, inside a glass
- * lens; the other tabs show only their icon. The selected tab grows / shrinks smoothly when you switch.
+ * Floating frosted-glass pill. The selected tab shows its icon with the label to the right; the others show only
+ * their icon.
+ *
+ * One glass lens sits behind the tabs and glides to the selected tab. Every tab has a progress value (0 = icon
+ * only, 1 = icon + label) animated with the same spring. The tab widths, the label reveal and the lens position
+ * and size are all calculated from those same values, so they always move together and can never drift apart.
  */
-@OptIn(ExperimentalAnimationApi::class)
 @Composable
 private fun VakuBottomBar(
     hazeState: HazeState,
@@ -415,6 +485,52 @@ private fun VakuBottomBar(
     isDark: Boolean,
 ) {
     val tabHeight = 48.dp
+    val tabPadding = 16.dp     // left and right of the icon
+    val iconSize = 24.dp
+    val labelGap = 8.dp        // between the icon and the label
+    val tabSpacing = 4.dp
+
+    val density = LocalDensity.current
+    val textMeasurer = rememberTextMeasurer()
+    val labelStyle = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold)
+
+    // The label's real width, so a tab can grow to exactly fit it (no wrapping, no jumping at the end)
+    val labelWidths: List<Dp> = items.map { (_, label, _) ->
+        remember(label, labelStyle, density) {
+            with(density) {
+                textMeasurer.measure(label, labelStyle, maxLines = 1, softWrap = false).size.width.toDp()
+            }
+        }
+    }
+
+    // 0f..1f per tab. A calm spring with no bounce: it can't overshoot and squash the label.
+    val progress: List<Float> = items.map { (screen, _, _) ->
+        animateFloatAsState(
+            targetValue = if (isSelected(screen)) 1f else 0f,
+            animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = 450f),
+            label = "tabProgress",
+        ).value.coerceIn(0f, 1f)
+    }
+
+    // Tab geometry for the current progress values
+    val widths = items.indices.map { i ->
+        tabPadding * 2 + iconSize + (labelGap + labelWidths[i]) * progress[i]
+    }
+    val lefts = items.indices.map { i ->
+        var x = 0.dp
+        for (j in 0 until i) x += widths[j] + tabSpacing
+        x
+    }
+    // The lens is the average of the tab rectangles, weighted by progress: while one tab grows and the next
+    // shrinks, it slides and resizes from one to the other in a single smooth motion.
+    val total = progress.sum().coerceAtLeast(0.001f)
+    var lensLeft = 0.dp
+    var lensWidth = 0.dp
+    items.indices.forEach { i ->
+        val weight = progress[i] / total
+        lensLeft += lefts[i] * weight
+        lensWidth += widths[i] * weight
+    }
 
     // The lens is a little more opaque than the bar, so the selected tab stands out on the blur
     val lensFill = Brush.verticalGradient(
@@ -431,64 +547,67 @@ private fun VakuBottomBar(
             .padding(horizontal = 24.dp, vertical = 12.dp),
         contentAlignment = Alignment.Center,
     ) {
-        Row(
+        Box(
             Modifier
                 .hazeGlass(hazeState, CircleShape, isDark, blurRadius = 16.dp)
                 .padding(6.dp),
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
-            verticalAlignment = Alignment.CenterVertically,
         ) {
-            items.forEach { (screen, label, icon) ->
-                val selected = isSelected(screen)
-                val fg = if (selected) MaterialTheme.colorScheme.onSurface
-                else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.72f)
-                val lensAlpha by animateFloatAsState(
-                    targetValue = if (selected) 1f else 0f,
-                    animationSpec = tween(220),
-                    label = "lensAlpha",
-                )
+            // The one glass lens behind all tabs
+            Box(
+                Modifier
+                    .offset(x = lensLeft)
+                    .width(lensWidth)
+                    .height(tabHeight)
+                    .clip(CircleShape)
+                    .glass(CircleShape, isDark, elevation = 10.dp, fill = lensFill, rim = rim)
+                    .border(0.8.dp, Color.White.copy(alpha = if (isDark) 0.35f else 0.9f), CircleShape),
+            )
 
-                Box(
-                    Modifier
-                        .height(tabHeight)
-                        .widthIn(min = 56.dp)
-                        .clip(CircleShape)
-                        .clickable(
-                            interactionSource = remember { MutableInteractionSource() },
-                            indication = null,
-                        ) { onClick(screen) }
-                        .animateContentSize(spring(dampingRatio = 0.75f, stiffness = Spring.StiffnessMediumLow)),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    // Glass lens behind the selected tab (fades in / out)
-                    Box(
-                        Modifier
-                            .matchParentSize()
-                            .alpha(lensAlpha)
-                            .clip(CircleShape)
-                            .glass(CircleShape, isDark, elevation = 10.dp, fill = lensFill, rim = rim)
-                            .border(0.8.dp, Color.White.copy(alpha = if (isDark) 0.35f else 0.9f), CircleShape),
+            Row(horizontalArrangement = Arrangement.spacedBy(tabSpacing)) {
+                items.forEachIndexed { i, (screen, label, icon) ->
+                    val p = progress[i]
+                    val fg by animateColorAsState(
+                        targetValue = if (isSelected(screen)) MaterialTheme.colorScheme.onSurface
+                        else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.72f),
+                        animationSpec = tween(200),
+                        label = "tabColor",
                     )
 
-                    Row(
-                        Modifier.padding(horizontal = 16.dp),
-                        verticalAlignment = Alignment.CenterVertically,
+                    Box(
+                        Modifier
+                            .width(widths[i])
+                            .height(tabHeight)
+                            .clip(CircleShape)
+                            .clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null,
+                            ) { onClick(screen) },
                     ) {
-                        Icon(icon, contentDescription = label, tint = fg, modifier = Modifier.size(24.dp))
-                        AnimatedVisibility(
-                            visible = selected,
-                            enter = fadeIn(tween(200, delayMillis = 60)) + expandHorizontally(),
-                            exit = fadeOut(tween(100)) + shrinkHorizontally(),
+                        Row(
+                            Modifier
+                                .fillMaxHeight()
+                                .padding(start = tabPadding),
+                            verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Text(
-                                label,
-                                color = fg,
-                                style = MaterialTheme.typography.labelLarge,
-                                fontWeight = FontWeight.SemiBold,
-                                maxLines = 1,
-                                softWrap = false,
-                                modifier = Modifier.padding(start = 8.dp),
-                            )
+                            Icon(icon, contentDescription = label, tint = fg, modifier = Modifier.size(iconSize))
+                            // The label is revealed by the tab's width; it fades in only once there is room for it
+                            Box(
+                                Modifier
+                                    .width((labelGap + labelWidths[i]) * p)
+                                    .clipToBounds(),
+                            ) {
+                                Text(
+                                    label,
+                                    color = fg,
+                                    style = labelStyle,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    modifier = Modifier
+                                        .wrapContentWidth(Alignment.Start, unbounded = true)
+                                        .padding(start = labelGap)
+                                        .alpha(((p - 0.35f) / 0.65f).coerceIn(0f, 1f)),
+                                )
+                            }
                         }
                     }
                 }

@@ -16,7 +16,6 @@ import com.example.vaku.data.PrivacyRepository
 import com.example.vaku.data.UploadManager
 import com.example.vaku.data.UploadState
 import com.example.vaku.data.pref.VakuPref
-import com.example.vaku.data.toAlbums
 import com.example.vaku.ui.presentation.common.groupByDay
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Dispatchers
@@ -95,10 +94,15 @@ class HomeViewModel @Inject constructor(
     }
 
     private val content = combine(liveImages, selectedAlbumId) { images, albumId ->
-        val albums = images.toAlbums()
-        val selected = albums.firstOrNull { it.id == albumId }
-        val photos = if (selected != null) images.filter { it.albumId == selected.id } else images
-        Content(photos, photos.groupByDay(), albums, selected)
+        // Sections and albums of the whole gallery are usually already built (the splash screen does it).
+        val layout = gallery.layoutFor(images)
+        val selected = layout.albums.firstOrNull { it.id == albumId }
+        if (selected == null) {
+            Content(images, layout.sections, layout.albums, null)
+        } else {
+            val photos = images.filter { it.albumId == selected.id }
+            Content(photos, photos.groupByDay(), layout.albums, selected)
+        }
     }.flowOn(Dispatchers.Default)
 
     private val base = combine(

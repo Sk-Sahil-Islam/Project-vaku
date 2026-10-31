@@ -38,6 +38,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
@@ -75,6 +77,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -168,6 +171,7 @@ fun CollectionsScreen(
     val scope = rememberCoroutineScope()
 
     val detail = state.detail
+    val scrollMemory = viewModel.scrollMemory
     val bottomInset = contentPadding.calculateBottomPadding()
     val customCollections = remember(state.albums) { state.albums.filter { it.isCustom } }
     var pendingPurge by remember { mutableStateOf<Set<Long>>(emptySet()) }
@@ -211,10 +215,11 @@ fun CollectionsScreen(
 
     // Lock again as soon as the app goes to the background or this tab is left
     LifecycleEventEffect(Lifecycle.Event.ON_STOP) { viewModel.lockHidden() }
-    // Leaving this tab (not just rotating): back to the album list with nothing selected. This also re-locks Hidden.
+    // Leaving this tab keeps everything exactly as it was (open album, section, selection, scroll).
+    // The one exception is Hidden: it locks again, so it asks for the fingerprint next time.
     DisposableEffect(Unit) {
         onDispose {
-            if (context.findFragmentActivity()?.isChangingConfigurations != true) viewModel.resetScreen()
+            if (context.findFragmentActivity()?.isChangingConfigurations != true) viewModel.lockHidden()
         }
     }
 
@@ -271,6 +276,7 @@ fun CollectionsScreen(
                 detail != null -> AlbumDetail(
                     hazeState = hazeState,
                     dark = dark,
+                    listState = scrollMemory.list(detail.album.id),
                     bottomInset = bottomInset,
                     isSignedIn = isSignedIn,
                     detail = detail,
@@ -347,6 +353,7 @@ fun CollectionsScreen(
                     SectionScreen(
                         hazeState = hazeState,
                         dark = dark,
+                        gridState = scrollMemory.grid("section_${section.name}"),
                         bottomInset = bottomInset,
                         section = section,
                         albums = state.albums.filter {
@@ -371,6 +378,9 @@ fun CollectionsScreen(
                 else -> AlbumsOverview(
                     hazeState = hazeState,
                     dark = dark,
+                    gridState = scrollMemory.grid("overview"),
+                    introPlayed = scrollMemory.introPlayed,
+                    onIntroPlayed = { scrollMemory.introPlayed = true },
                     bottomInset = bottomInset,
                     state = state,
                     locationAccess = locationAccess,
@@ -517,6 +527,9 @@ internal fun SectionHeader(
 private fun AlbumsOverview(
     hazeState: HazeState,
     dark: Boolean,
+    gridState: LazyGridState,
+    introPlayed: Boolean,
+    onIntroPlayed: () -> Unit,
     bottomInset: Dp,
     state: CollectionsUiState,
     locationAccess: Boolean,
@@ -547,12 +560,14 @@ private fun AlbumsOverview(
     var headerPx by remember { mutableIntStateOf(0) }
     val headerHeight = with(LocalDensity.current) { headerPx.toDp() }
 
-    var shown by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) { shown = true }
+    // The fade-and-rise intro plays once. Coming back from an album or another tab starts already shown.
+    var shown by remember { mutableStateOf(introPlayed) }
+    LaunchedEffect(Unit) { shown = true; onIntroPlayed() }
 
     Box(Modifier.fillMaxSize()) {
         HazeBackdrop(hazeState, dark) {
             LazyVerticalGrid(
+                state = gridState,
                 columns = GridCells.Fixed(2),
                 modifier = Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(
@@ -723,6 +738,7 @@ private fun OverviewHeader(
 private fun SectionScreen(
     hazeState: HazeState,
     dark: Boolean,
+    gridState: LazyGridState,
     bottomInset: Dp,
     section: CollectionSection,
     albums: List<AlbumUi>,
@@ -750,6 +766,7 @@ private fun SectionScreen(
     Box(Modifier.fillMaxSize()) {
         HazeBackdrop(hazeState, dark) {
             LazyVerticalGrid(
+                state = gridState,
                 columns = GridCells.Fixed(2),
                 modifier = Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = headerHeight + 8.dp, bottom = bottomInset + 24.dp),
@@ -1415,6 +1432,7 @@ private fun daysLeft(trashedAt: Long): Int {
 private fun AlbumDetail(
     hazeState: HazeState,
     dark: Boolean,
+    listState: LazyListState,
     bottomInset: Dp,
     isSignedIn: Boolean,
     detail: AlbumDetailUi,
@@ -1450,7 +1468,7 @@ private fun AlbumDetail(
 
     var showPicker by remember { mutableStateOf(false) }
     var pickerIds by remember { mutableStateOf<Set<Long>?>(null) }   // set when the picker was opened from the viewer
-    var viewerIndex by remember { mutableStateOf<Int?>(null) }
+    var viewerIndex by rememberSaveable { mutableStateOf<Int?>(null) }
     var showNew by remember { mutableStateOf(false) }
     var showRename by remember { mutableStateOf(false) }
     var showDelete by remember { mutableStateOf(false) }
@@ -1554,6 +1572,7 @@ private fun AlbumDetail(
                     }
                 }
                 LazyColumn(
+                    state = listState,
                     modifier = Modifier.fillMaxSize(),
                     contentPadding = PaddingValues(top = headerHeight, bottom = bottomInset + if (selecting) 130.dp else 24.dp),
                     verticalArrangement = Arrangement.spacedBy(gap),

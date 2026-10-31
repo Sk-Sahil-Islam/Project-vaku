@@ -1,6 +1,8 @@
 package com.example.vaku.ui.presentation.collections_screen
 
 import android.net.Uri
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.runtime.Immutable
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -187,6 +189,26 @@ private fun MediaImage.isCaptured() = !isScreenshot() && albumName.equals("Camer
 private fun MediaImage.isImport() =
     !isScreenshot() && IMPORT_FOLDERS.any { albumName.startsWith(it, ignoreCase = true) }
 
+/**
+ * Things the screen should remember while the person moves around the app: scroll positions and whether the
+ * intro animation already played. They live in the ViewModel (not in the composition), so they survive
+ * opening an album and coming back, switching bottom-bar tabs, and rotating the phone.
+ */
+class ScrollMemory {
+    private val grids = HashMap<String, LazyGridState>()
+    private val lists = HashMap<Long, LazyListState>()
+
+    /** True once the overview's fade-and-rise intro has played. It must not play again on return. */
+    var introPlayed: Boolean = false
+
+    fun grid(key: String): LazyGridState = grids.getOrPut(key) { LazyGridState() }
+
+    fun list(albumId: Long): LazyListState = lists.getOrPut(albumId) { LazyListState() }
+
+    /** Closing an album forgets its scroll position, so opening it again starts at the top. */
+    fun forgetList(albumId: Long) { lists.remove(albumId) }
+}
+
 @HiltViewModel
 class CollectionsViewModel @Inject constructor(
     private val media: MediaRepository,
@@ -199,6 +221,8 @@ class CollectionsViewModel @Inject constructor(
 ) : ViewModel() {
 
     private val local = MutableStateFlow(LocalState())
+
+    val scrollMemory = ScrollMemory()
 
     private val baseSnapshot = combine(
         media.images,
@@ -428,7 +452,10 @@ class CollectionsViewModel @Inject constructor(
         it.copy(openAlbumId = id, selectedPhotoIds = emptySet(), albumSelectionMode = false, selectedAlbumIds = emptySet())
     }
 
-    fun closeAlbum() = local.update { it.copy(openAlbumId = null, selectedPhotoIds = emptySet()) }
+    fun closeAlbum() {
+        local.value.openAlbumId?.let { scrollMemory.forgetList(it) }
+        local.update { it.copy(openAlbumId = null, selectedPhotoIds = emptySet()) }
+    }
 
     fun openSection(section: CollectionSection) = local.update { it.copy(openSection = section) }
 
@@ -438,14 +465,17 @@ class CollectionsViewModel @Inject constructor(
         viewModelScope.launch { activity.recordViewed(id) }
     }
 
-    /** Called when the person leaves the Collections tab: back to the album list, nothing selected. */
+    /** Back to the album list with nothing selected. No longer called when switching tabs (the screen keeps its place). */
     fun resetScreen() = local.update {
         it.copy(openAlbumId = null, openSection = null, selectedPhotoIds = emptySet(), albumSelectionMode = false, selectedAlbumIds = emptySet())
     }
 
     /** Locks Hidden again: called when the app goes to the background or this screen is left. */
-    fun lockHidden() = local.update {
-        if (it.openAlbumId == HIDDEN_ALBUM_ID) it.copy(openAlbumId = null, selectedPhotoIds = emptySet()) else it
+    fun lockHidden() {
+        scrollMemory.forgetList(HIDDEN_ALBUM_ID)
+        local.update {
+            if (it.openAlbumId == HIDDEN_ALBUM_ID) it.copy(openAlbumId = null, selectedPhotoIds = emptySet()) else it
+        }
     }
 
     fun togglePhotoSelected(id: Long) = local.update {

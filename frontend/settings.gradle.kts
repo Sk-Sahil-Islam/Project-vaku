@@ -24,3 +24,4 @@ dependencyResolutionManagement {
 
 rootProject.name = "vaku"
 include(":app")
+include(":baselineprofile")

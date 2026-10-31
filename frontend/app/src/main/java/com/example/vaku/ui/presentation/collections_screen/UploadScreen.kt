@@ -180,12 +180,15 @@ fun UploadScreen(
 
     var headerPx by remember { mutableIntStateOf(0) }
     val headerHeight = with(LocalDensity.current) { headerPx.toDp() }
-    var shown by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) { shown = true }
+    // The intro plays once; coming back to this tab shows everything already in place
+    val scrollMemory = viewModel.scrollMemory
+    var shown by remember { mutableStateOf(scrollMemory.introPlayed) }
+    LaunchedEffect(Unit) { shown = true; scrollMemory.introPlayed = true }
 
     Box(Modifier.fillMaxSize()) {
         HazeBackdrop(hazeState, dark) {
             LazyVerticalGrid(
+                state = scrollMemory.grid("upload"),
                 columns = GridCells.Fixed(2),
                 modifier = Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(

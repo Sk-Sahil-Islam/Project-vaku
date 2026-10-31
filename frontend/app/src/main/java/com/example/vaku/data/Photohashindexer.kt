@@ -11,6 +11,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -54,6 +55,14 @@ class PhotoHashIndexer @Inject constructor(
     /** Drives the "Checking your photos" UI and the upload lock. */
     val progress: StateFlow<IndexProgress> = _progress.asStateFlow()
 
+    private val _hashPasses = MutableStateFlow(0)
+
+    /**
+     * How many hashing passes have finished over a non-empty gallery (the server check that follows a pass is not
+     * included). The splash screen waits for the first one.
+     */
+    val hashPasses: StateFlow<Int> = _hashPasses.asStateFlow()
+
     @Synchronized
     fun start() {
         if (started) return
@@ -84,6 +93,7 @@ class PhotoHashIndexer @Inject constructor(
                         }
                         // Hashing is finished, only now is the server asked
                         _progress.value = IndexProgress(checking = authed)
+                        _hashPasses.update { it + 1 }
 
                         if (authed) {
                             var attempt = 0
