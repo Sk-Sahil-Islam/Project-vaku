@@ -7,6 +7,10 @@ import com.example.vaku.data.startup.AppStartup
 import com.example.vaku.ui.splash.SplashPhase
 import com.example.vaku.ui.splash.VakuSplash
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.wrapContentWidth
@@ -30,7 +34,7 @@ import android.content.pm.PackageManager
 import android.os.Build
 import android.graphics.Color as AndroidColor
 import android.os.Bundle
-import android.util.Log
+import android.view.WindowInsetsController
 import androidx.fragment.app.FragmentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
@@ -112,6 +116,7 @@ import kotlinx.coroutines.withContext
 import androidx.compose.runtime.withFrameNanos
 import com.example.vaku.data.startup.StartupState
 import dev.chrisbanes.haze.HazeState
+import dev.chrisbanes.haze.rememberHazeState
 import kotlinx.coroutines.flow.filter
 import javax.inject.Inject
 
@@ -130,17 +135,40 @@ class MainActivity : FragmentActivity() {
     @Inject
     lateinit var startupWork: Lazy<AppStartup>
 
+    // The theme chosen in the app (not the phone's). Status/navigation bar icons are derived from it.
+    private var barsDark = true
+
+    /**
+     * Sets the status / navigation bar icon colour from the in-app theme.
+     *
+     * On API 30+ it MUST go straight to the platform controller: after a cold start (system splash handing over to
+     * the app window) the compat WindowInsetsControllerCompat call alone did not take effect. Older phones use compat.
+     */
+    private fun applyBarIcons() {
+        val light = !barsDark
+        if (Build.VERSION.SDK_INT >= 30) {
+            val mask = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or
+                    WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
+            window.insetsController?.setSystemBarsAppearance(if (light) mask else 0, mask)
+        } else {
+            WindowCompat.getInsetsController(window, window.decorView).apply {
+                isAppearanceLightStatusBars = light
+                isAppearanceLightNavigationBars = light
+            }
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         // The system splash only shows the background colour (the logo is drawn by VakuSplash), and goes away at once.
         val systemSplash = installSplashScreen()
-        systemSplash.setOnExitAnimationListener { it.remove() }
+        systemSplash.setOnExitAnimationListener {
+            it.remove()
+            // Re-apply after the system splash is gone (it can reset the icon colour on a cold start)
+            window.decorView.post { applyBarIcons() }
+        }
 
         super.onCreate(savedInstanceState)
-        enableEdgeToEdge(
-            // Vaku has navy headers under the status bar, so use light icons
-            statusBarStyle = SystemBarStyle.dark(AndroidColor.TRANSPARENT),
-            navigationBarStyle = SystemBarStyle.auto(AndroidColor.TRANSPARENT, AndroidColor.TRANSPARENT)
-        )
+
 
         setContent {
             val mainViewModel: MainViewModel = hiltViewModel()
@@ -150,7 +178,24 @@ class MainActivity : FragmentActivity() {
             // and the app behind it is not shown before that, so the wrong theme can never flash.
             val dark = savedDark ?: true
 
+            // Status / navigation bar icons follow the IN-APP theme (not the phone's). enableEdgeToEdge is the single
+            // place that sets them, and it is re-run every time the theme changes.
+            DisposableEffect(dark) {
+                enableEdgeToEdge(
+                    statusBarStyle = SystemBarStyle.auto(
+                        AndroidColor.TRANSPARENT, AndroidColor.TRANSPARENT
+                    ) { dark },
+                    navigationBarStyle = SystemBarStyle.auto(
+                        AndroidColor.TRANSPARENT, AndroidColor.TRANSPARENT
+                    ) { dark },
+                )
+                barsDark = dark
+                applyBarIcons()
+                onDispose { }
+            }
+
             VakuTheme(darkTheme = dark) {
+
                 val session by mainViewModel.session.collectAsStateWithLifecycle()
                 val isAuthenticated = session?.isAuthenticated == true
 
@@ -198,7 +243,7 @@ class MainActivity : FragmentActivity() {
 
                 // One Haze state for the whole app: the screens record their content into it (hazeSource),
                 // and the headers, selection bars and this bottom bar blur from it (hazeEffect).
-                val hazeState = remember { HazeState() }
+                val hazeState = rememberHazeState()
 
                 // Decided exactly once, when the stored session has been read.
                 var startDestination by remember { mutableStateOf<Screen?>(null) }
@@ -245,26 +290,6 @@ class MainActivity : FragmentActivity() {
                 )
                 val showBottomBar = tabs.any { (screen, _, _) ->
                     destination?.hierarchy?.any { it.hasRoute(screen::class) } == true
-                }
-
-                // Home, Search and Privacy have a light header in light mode → dark status bar icons
-                val lightHeaderScreen = destination?.let {
-                    it.hasRoute(Screen.HomeScreen::class) ||
-                            it.hasRoute(Screen.PrivacyScreen::class) ||
-                            it.hasRoute(Screen.UploadScreen::class) ||
-                            it.hasRoute(Screen.SearchScreen::class)
-                } == true
-                val darkStatusIcons = !dark && lightHeaderScreen
-
-                val view = LocalView.current
-
-                val onWelcome = destination?.hasRoute(Screen.WelcomeScreen::class) == true
-
-                SideEffect {
-                    val window = (view.context as Activity).window
-                    val controller = WindowCompat.getInsetsController(window, view)
-                    controller.isAppearanceLightStatusBars = darkStatusIcons
-                    controller.isAppearanceLightNavigationBars = !dark && !onWelcome
                 }
 
                 val snackbarHostState = remember { SnackbarHostState() }
@@ -492,7 +517,7 @@ private fun VakuBottomBar(
 
     val density = LocalDensity.current
     val textMeasurer = rememberTextMeasurer()
-    val labelStyle = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold)
+    val labelStyle = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold)
 
     // The label's real width, so a tab can grow to exactly fit it (no wrapping, no jumping at the end)
     val labelWidths: List<Dp> = items.map { (_, label, _) ->
@@ -507,7 +532,7 @@ private fun VakuBottomBar(
     val progress: List<Float> = items.map { (screen, _, _) ->
         animateFloatAsState(
             targetValue = if (isSelected(screen)) 1f else 0f,
-            animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = 450f),
+            animationSpec = spring(dampingRatio = 1f, stiffness = 260f),
             label = "tabProgress",
         ).value.coerceIn(0f, 1f)
     }
@@ -567,19 +592,27 @@ private fun VakuBottomBar(
                 items.forEachIndexed { i, (screen, label, icon) ->
                     val p = progress[i]
                     val fg by animateColorAsState(
-                        targetValue = if (isSelected(screen)) MaterialTheme.colorScheme.onSurface
+                        targetValue = if (isSelected(screen)) MaterialTheme.colorScheme.primary
                         else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.72f),
-                        animationSpec = tween(200),
+                        animationSpec = tween(380, easing = CubicBezierEasing(0.25f, 0.1f, 0.25f, 1f)),
                         label = "tabColor",
+                    )
+                    val interaction = remember { MutableInteractionSource() }
+                    val pressed by interaction.collectIsPressedAsState()
+                    val pressScale by animateFloatAsState(
+                        targetValue = if (pressed) 0.96f else 1f,
+                        animationSpec = spring(dampingRatio = 1f, stiffness = 700f),
+                        label = "tabPress",
                     )
 
                     Box(
                         Modifier
                             .width(widths[i])
                             .height(tabHeight)
+                            .graphicsLayer { scaleX = pressScale; scaleY = pressScale }
                             .clip(CircleShape)
                             .clickable(
-                                interactionSource = remember { MutableInteractionSource() },
+                                interactionSource = interaction,
                                 indication = null,
                             ) { onClick(screen) },
                     ) {
@@ -589,7 +622,16 @@ private fun VakuBottomBar(
                                 .padding(start = tabPadding),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Icon(icon, contentDescription = label, tint = fg, modifier = Modifier.size(iconSize))
+                            Icon(
+                                icon, contentDescription = label, tint = fg,
+                                modifier = Modifier
+                                    .size(iconSize)
+                                    .graphicsLayer {
+                                        val s = 1f + 0.06f * p
+                                        scaleX = s
+                                        scaleY = s
+                                    },
+                            )
                             // The label is revealed by the tab's width; it fades in only once there is room for it
                             Box(
                                 Modifier
@@ -605,6 +647,7 @@ private fun VakuBottomBar(
                                     modifier = Modifier
                                         .wrapContentWidth(Alignment.Start, unbounded = true)
                                         .padding(start = labelGap)
+                                        .graphicsLayer { translationX = -6.dp.toPx() * (1f - p) }
                                         .alpha(((p - 0.35f) / 0.65f).coerceIn(0f, 1f)),
                                 )
                             }

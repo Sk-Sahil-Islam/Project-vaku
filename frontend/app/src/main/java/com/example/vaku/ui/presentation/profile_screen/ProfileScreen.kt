@@ -54,10 +54,9 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.vaku.R
 import com.example.vaku.ui.presentation.common.ConfirmDialog
+import com.example.vaku.ui.presentation.common.hazeHeaderBlur
+import com.example.vaku.ui.presentation.common.rememberHeaderBlurStyle
 import dev.chrisbanes.haze.HazeState
-import dev.chrisbanes.haze.HazeStyle
-import dev.chrisbanes.haze.HazeTint
-import dev.chrisbanes.haze.hazeEffect
 import dev.chrisbanes.haze.hazeSource
 
 // ───────────────────────────── Screen ─────────────────────────────
@@ -146,6 +145,21 @@ fun ProfileScreen(
                             )
                         },
                     )
+                    RowDivider()
+                    SettingRow(
+                        R.drawable.rounded_star_24, "Star ratings",
+                        subtitle = "Rate photos from 1 to 5 stars in the viewer",
+                        trailing = {
+                            Switch(
+                                checked = state.ratingsEnabled,
+                                onCheckedChange = viewModel::setRatingsEnabled,
+                                colors = SwitchDefaults.colors(
+                                    checkedTrackColor = colors.primary,
+                                    checkedThumbColor = Color.White,
+                                ),
+                            )
+                        },
+                    )
                     if (isSignedIn) {
                         RowDivider()
                         SettingRow(
@@ -210,19 +224,13 @@ fun ProfileScreen(
 @Composable
 private fun ProfileHeader(hazeState: HazeState, onBack: () -> Unit, modifier: Modifier = Modifier) {
     val colors = MaterialTheme.colorScheme
+    val headerBlurStyle = rememberHeaderBlurStyle()
 
     Box(
         modifier
             .fillMaxWidth()
             .blockTouchesBehind()
-            .hazeEffect(
-                state = hazeState,
-                style = HazeStyle(
-                    blurRadius = 8.dp,
-                    tint = HazeTint(colors.background.copy(alpha = 0.55f)),
-                    noiseFactor = -1f,
-                ),
-            ),
+            .hazeHeaderBlur(hazeState, headerBlurStyle),
     ) {
         Column(
             Modifier

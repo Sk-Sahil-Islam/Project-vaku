@@ -33,4 +33,12 @@ interface VakuPref {
     /** In-app dark mode. null = the user never chose, so the app falls back to its default (dark). */
     fun observeDarkTheme(): Flow<Boolean?>
     suspend fun setDarkTheme(enabled: Boolean)
+
+    /** How Home shows the photos: "Grid" (default), "List" or "Calendar". null = the user never chose. */
+    suspend fun getHomeLayout(): String?
+    suspend fun setHomeLayout(layout: String)
+
+    /** 5-star photo ratings in the viewer. Off by default; turned on from the Profile screen. */
+    fun observeRatingsEnabled(): Flow<Boolean>
+    suspend fun setRatingsEnabled(enabled: Boolean)
 }

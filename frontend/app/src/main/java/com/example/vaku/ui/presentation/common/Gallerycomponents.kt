@@ -1,5 +1,6 @@
 package com.example.vaku.ui.presentation.common
 
+import android.content.Context
 import android.net.Uri
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -24,7 +25,49 @@ import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
 
-/** A real photo from the device, loaded asynchronously. Set [asThumbnail] = false where full quality matters (the viewer). */
+/**
+ * Decode sizes for the photo grid. Every zoom level maps to ONE tier, and every tier has its own memory-cache key per
+ * photo, so a photo that has been shown at a tier is always found again at that tier (nothing depends on the exact
+ * pixel size of a tile, which is what used to cause cache misses -> placeholders while zooming).
+ */
+object ThumbTier {
+    const val Small = 256    // 5+ columns
+    const val Medium = 512   // 2-4 columns
+    const val Large = 1080   // 1 column
+
+    fun forColumns(cols: Int): Int = when {
+        cols >= 5 -> Small
+        cols >= 2 -> Medium
+        else -> Large
+    }
+}
+
+private fun thumbKey(uri: Uri, sizePx: Int) = "vaku_thumb:$uri:$sizePx"
+
+/**
+ * Request for one grid tile at a fixed tier. [fallbackPx] is another tier of the same photo that is probably already in
+ * memory (the layout we are zooming away from): it is drawn, softly, while the sharper version loads, so a tile never
+ * flashes to the empty placeholder.
+ */
+fun thumbnailRequest(context: Context, uri: Uri, sizePx: Int, fallbackPx: Int = 0): ImageRequest =
+    ImageRequest.Builder(context)
+        .data(uri)
+        .size(sizePx)
+        .memoryCacheKey(thumbKey(uri, sizePx))
+        .apply {
+            if (fallbackPx > 0 && fallbackPx != sizePx) placeholderMemoryCacheKey(thumbKey(uri, fallbackPx))
+            if (sizePx < ThumbTier.Large) {
+                setParameter(THUMB_PARAM, true)
+                setParameter(THUMB_TIERED_PARAM, true)
+            }
+        }
+        .crossfade(false) // a fade on every tile costs frames during a fling
+        .build()
+
+/**
+ * A real photo from the device, loaded asynchronously. Set [asThumbnail] = false where full quality matters (the viewer).
+ * Pass [sizePx] (a [ThumbTier] value) for photo-grid tiles; leave it 0 everywhere else.
+ */
 @Composable
 fun MediaThumbnail(
     uri: Uri,
@@ -32,14 +75,20 @@ fun MediaThumbnail(
     contentDescription: String? = null,
     contentScale: ContentScale = ContentScale.Crop,
     asThumbnail: Boolean = true,
+    sizePx: Int = 0,
+    fallbackPx: Int = 0,
 ) {
     val context = LocalContext.current
-    val request = remember(uri, asThumbnail) {
-        ImageRequest.Builder(context)
-            .data(uri)
-            .crossfade(false) // a fade on every tile costs frames during a fling
-            .apply { if (asThumbnail) setParameter(THUMB_PARAM, true) }
-            .build()
+    val request = remember(uri, asThumbnail, sizePx, fallbackPx) {
+        if (sizePx > 0) {
+            thumbnailRequest(context, uri, sizePx, fallbackPx)
+        } else {
+            ImageRequest.Builder(context)
+                .data(uri)
+                .crossfade(false) // a fade on every tile costs frames during a fling
+                .apply { if (asThumbnail) setParameter(THUMB_PARAM, true) }
+                .build()
+        }
     }
     AsyncImage(
         model = request,

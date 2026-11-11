@@ -23,6 +23,8 @@ class VakuPrefImpl @Inject constructor(
         private val ONBOARDING_KEY = booleanPreferencesKey("onboarding_completed")
         private val WIFI_ONLY_KEY = booleanPreferencesKey("wifi_only_uploads")
         private val DARK_THEME_KEY = booleanPreferencesKey("dark_theme")
+        private val HOME_LAYOUT_KEY = stringPreferencesKey("home_layout")
+        private val RATINGS_ENABLED_KEY = booleanPreferencesKey("ratings_enabled")
     }
 
     override suspend fun saveAccessToken(token: String) {
@@ -124,5 +126,19 @@ class VakuPrefImpl @Inject constructor(
 
     override suspend fun setDarkTheme(enabled: Boolean) {
         dataStore.edit { it[DARK_THEME_KEY] = enabled }
+    }
+
+    override suspend fun getHomeLayout(): String? =
+        dataStore.data.map { it[HOME_LAYOUT_KEY] }.first()
+
+    override suspend fun setHomeLayout(layout: String) {
+        dataStore.edit { it[HOME_LAYOUT_KEY] = layout }
+    }
+
+    override fun observeRatingsEnabled(): Flow<Boolean> =
+        dataStore.data.map { it[RATINGS_ENABLED_KEY] ?: false }
+
+    override suspend fun setRatingsEnabled(enabled: Boolean) {
+        dataStore.edit { it[RATINGS_ENABLED_KEY] = enabled }
     }
 }

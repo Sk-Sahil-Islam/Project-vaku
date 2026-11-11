@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+   Used on Android 11 and below (API 30 and lower).
+   Excludes the DataStore file that holds the auth tokens so a reinstall
+   does not restore a logged-in session.
+-->
+<full-backup-content>
+    <exclude domain="file" path="datastore/vaku_preferences.preferences_pb"/>
+</full-backup-content>

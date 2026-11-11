@@ -86,7 +86,20 @@ data class AlbumUi(
     val isPlace: Boolean = false,
     /** Photos here that can be uploaded NOW: allowed, not uploaded yet and not queued / uploading. */
     val pendingCount: Int = 0,
+    /** Shown in the "Pinned" section at the top of Collections. */
+    val pinned: Boolean = false,
 ) {
+    /** Hidden, Recently Deleted and Not Uploaded are not meant to be shown on the front page. */
+    val pinnable: Boolean get() = utility == null || (!utility.isPrivate && utility != Utility.NotUploaded)
+
+    /** What to call this in menus: "Pin collection", "Pin smart list", "Pin place", "Pin album". */
+    val kindLabel: String get() = when {
+        utility != null -> "smart list"
+        isCustom -> "collection"
+        isPlace -> "place"
+        else -> "album"
+    }
+
     val isHiddenAlbum: Boolean get() = utility == Utility.Hidden
     val isTrash: Boolean get() = utility == Utility.RecentlyDeleted
 
@@ -131,6 +144,10 @@ data class CollectionsUiState(
     val indexing: IndexProgress = IndexProgress(),
     /** Reading photo locations in the background. */
     val placeScan: PlaceScan = PlaceScan(),
+    /** The pinned albums, in the order they were pinned. Shown first on the overview. */
+    val pinned: List<AlbumUi> = emptyList(),
+    /** Non-null while the "change cover" / "add photos" screen is open. */
+    val picker: PickerUi? = null,
 ) {
     val pendingPhotos: Int get() = (shareablePhotos - syncedPhotos).coerceAtLeast(0)
     val syncFraction: Float get() = if (shareablePhotos == 0) 1f else syncedPhotos / shareablePhotos.toFloat()
@@ -139,13 +156,40 @@ data class CollectionsUiState(
     val uploadLocked: Boolean get() = indexing.running
 }
 
+/** The full-screen photo pickers. */
+@Immutable
+sealed interface PickerUi {
+    val album: AlbumUi
+
+    /** Choose any photo of [album] as its cover. [currentCoverId] = the photo picked before (null = automatic). */
+    data class Cover(override val album: AlbumUi, val photos: List<MediaImage>, val currentCoverId: Long?) : PickerUi
+
+    /** Choose photos to put into the collection [album]. [alreadyIn] are shown as added. */
+    data class AddPhotos(override val album: AlbumUi, val photos: List<MediaImage>, val alreadyIn: Set<Long>) : PickerUi
+}
+
+private enum class PickerKind { Cover, AddPhotos }
+
+private data class PickerRequest(val kind: PickerKind, val albumId: Long)
+
 private data class LocalState(
     val openAlbumId: Long? = null,
     val openSection: CollectionSection? = null,
     val albumSelectionMode: Boolean = false,
     val selectedAlbumIds: Set<Long> = emptySet(),
     val selectedPhotoIds: Set<Long> = emptySet(),
+    val picker: PickerRequest? = null,
 )
+
+/** Places + the user's pin / cover choices, bundled so the snapshot combine stays within 5 flows. */
+private data class ExtraData(
+    val places: List<PlaceGroup>,
+    val pinned: List<Long>?,
+    val covers: Map<Long, Long>,
+)
+
+/** Pinned until the user pins or unpins something. */
+private val DEFAULT_PINNED = listOf(Utility.Favorites.id, Utility.Screenshots.id)
 
 private data class ActivityData(
     val trashed: Map<Long, Long>,
@@ -169,6 +213,9 @@ private data class Snapshot(
     val viewed: List<Stamped> = emptyList(),
     val shared: List<Stamped> = emptyList(),
     val places: List<PlaceGroup> = emptyList(),
+    /** null = never changed: the defaults apply. */
+    val pinned: List<Long>? = null,
+    val covers: Map<Long, Long> = emptyMap(),
 )
 
 /** A photo may leave the phone only if it isn't hidden, isn't deleted and its album is included. */
@@ -184,7 +231,8 @@ private val IMPORT_FOLDERS = listOf(
 private fun MediaImage.isScreenshot() =
     albumName.contains("screenshot", ignoreCase = true) || name.startsWith("Screenshot", ignoreCase = true)
 
-private fun MediaImage.isCaptured() = !isScreenshot() && albumName.equals("Camera", ignoreCase = true)
+/** Photos taken with this phone's camera. Shared with the Home filter "Captured by Me". */
+internal fun MediaImage.isCaptured() = !isScreenshot() && albumName.equals("Camera", ignoreCase = true)
 
 private fun MediaImage.isImport() =
     !isScreenshot() && IMPORT_FOLDERS.any { albumName.startsWith(it, ignoreCase = true) }
@@ -244,8 +292,8 @@ class CollectionsViewModel @Inject constructor(
         privacy.customCollections,
         privacy.collectionItems,
         activityData,
-        placeRepo.places,
-    ) { s, collections, items, a, places ->
+        combine(placeRepo.places, privacy.pinnedIds, privacy.albumCovers, ::ExtraData),
+    ) { s, collections, items, a, extra ->
         val (gone, live) = s.images.partition { it.id in a.trashed }
         s.copy(
             images = live,
@@ -256,7 +304,9 @@ class CollectionsViewModel @Inject constructor(
             favorites = a.favorites,
             viewed = a.viewed,
             shared = a.shared,
-            places = places,
+            places = extra.places,
+            pinned = extra.pinned,
+            covers = extra.covers,
         )
     }
 
@@ -320,11 +370,21 @@ class CollectionsViewModel @Inject constructor(
             }
         }
 
+        val byId = visible.associateBy { it.id }
+
+        /** The photo the user picked as cover, if it is still in this album / collection / list. */
+        fun pickedCover(albumId: Long, belongs: (MediaImage) -> Boolean): Uri? =
+            s.covers[albumId]?.let { byId[it] }?.takeIf(belongs)?.uri
+
         val realAlbums = s.images.toAlbums().mapNotNull { a ->
             val hiddenIn = hiddenPerAlbum[a.id] ?: 0
             val remaining = a.count - hiddenIn
             if (remaining <= 0) null
-            else AlbumUi(a.id, a.name, remaining, visibleCover[a.id], a.id !in s.excludedAlbums, hiddenIn, pendingCount = pendingPerAlbum[a.id] ?: 0)
+            else AlbumUi(
+                a.id, a.name, remaining,
+                pickedCover(a.id) { it.albumId == a.id } ?: visibleCover[a.id],
+                a.id !in s.excludedAlbums, hiddenIn, pendingCount = pendingPerAlbum[a.id] ?: 0,
+            )
         }
 
         fun collectionPhotos(id: Long): List<MediaImage> {
@@ -334,8 +394,9 @@ class CollectionsViewModel @Inject constructor(
 
         val customAlbums = s.collections.map { c ->
             val photos = collectionPhotos(c.id)
+            val members = s.collectionItems[c.id].orEmpty()
             AlbumUi(
-                c.id, c.name, photos.size, photos.firstOrNull()?.uri,
+                c.id, c.name, photos.size, pickedCover(c.id) { it.id in members } ?: photos.firstOrNull()?.uri,
                 included = true, hiddenPhotoCount = 0, isCustom = true,
                 pendingCount = photos.count { s.canUpload(it) && it.id !in s.syncedPhotos && it.id !in inFlight },
             )
@@ -348,14 +409,13 @@ class CollectionsViewModel @Inject constructor(
         val placeAlbums = s.places.mapNotNull { g ->
             val photos = photosByPlace[g.id] ?: return@mapNotNull null
             AlbumUi(
-                g.id, g.name, photos.size, photos.first().uri,
+                g.id, g.name, photos.size, pickedCover(g.id) { placeOf[it.id] == g.id } ?: photos.first().uri,
                 included = true, hiddenPhotoCount = 0, isPlace = true,
                 pendingCount = photos.count { s.canUpload(it) && it.id !in s.syncedPhotos && it.id !in inFlight },
             )
         }
 
         // ── Smart lists ──
-        val byId = visible.associateBy { it.id }
         fun ordered(stamps: List<Stamped>) = stamps.mapNotNull { byId[it.id] }
 
         val utilityPhotos: Map<Utility, List<MediaImage>> = mapOf(
@@ -372,14 +432,42 @@ class CollectionsViewModel @Inject constructor(
 
         val utilityAlbums = Utility.entries.map { u ->
             val list = utilityPhotos.getValue(u)
+            // Hidden / Recently Deleted never show a photo on the front page
+            val cover = if (u.isPrivate) null
+            else pickedCover(u.id) { p -> list.any { it.id == p.id } } ?: list.firstOrNull()?.uri
             AlbumUi(
-                u.id, u.title, list.size, cover = null,
+                u.id, u.title, list.size, cover = cover,
                 included = true, hiddenPhotoCount = 0, utility = u,
                 pendingCount = if (u == Utility.NotUploaded) list.count { it.id !in inFlight } else 0,
             )
         }
 
-        val albums = customAlbums + placeAlbums + realAlbums + utilityAlbums
+        val pinnedOrder = s.pinned ?: DEFAULT_PINNED
+        val pinnedSet = pinnedOrder.toHashSet()
+        val albums = (customAlbums + placeAlbums + realAlbums + utilityAlbums)
+            .map { if (it.id in pinnedSet && it.pinnable) it.copy(pinned = true) else it }
+        val albumById = albums.associateBy { it.id }
+        val pinnedAlbums = pinnedOrder.mapNotNull { albumById[it] }.filter { it.pinned }
+
+        fun photosOf(album: AlbumUi): List<MediaImage> {
+            val u = album.utility
+            return when {
+                u != null -> utilityPhotos.getValue(u)
+                album.isCustom -> collectionPhotos(album.id)
+                album.isPlace -> photosByPlace[album.id].orEmpty()
+                else -> visible.filter { it.albumId == album.id }
+            }
+        }
+
+        val picker: PickerUi? = l.picker?.let { req ->
+            albumById[req.albumId]?.let { album ->
+                when (req.kind) {
+                    PickerKind.Cover -> PickerUi.Cover(album, photosOf(album), s.covers[album.id])
+                    PickerKind.AddPhotos ->
+                        if (album.isCustom) PickerUi.AddPhotos(album, visible, s.collectionItems[album.id].orEmpty()) else null
+                }
+            }
+        }
 
         val detail = l.openAlbumId?.let { id ->
             albums.firstOrNull { it.id == id }?.let { album ->
@@ -420,6 +508,8 @@ class CollectionsViewModel @Inject constructor(
             selectedAlbumIds = l.selectedAlbumIds,
             detail = detail,
             openSection = l.openSection,
+            pinned = pinnedAlbums,
+            picker = picker,
         )
     }
 
@@ -608,6 +698,23 @@ class CollectionsViewModel @Inject constructor(
 
     fun removeFromCollection(collectionId: Long, photoIds: Set<Long>) {
         viewModelScope.launch { privacy.removeFromCollection(collectionId, photoIds) }
+    }
+
+    // ---- Pinned section + covers ----
+    fun setPinned(id: Long, pinned: Boolean) {
+        viewModelScope.launch { privacy.setPinned(id, pinned, DEFAULT_PINNED) }
+    }
+
+    fun openCoverPicker(albumId: Long) = local.update { it.copy(picker = PickerRequest(PickerKind.Cover, albumId)) }
+
+    fun openAddPhotosPicker(albumId: Long) = local.update { it.copy(picker = PickerRequest(PickerKind.AddPhotos, albumId)) }
+
+    fun closePicker() = local.update { it.copy(picker = null) }
+
+    /** [photoId] = null goes back to the automatic cover. */
+    fun setAlbumCover(albumId: Long, photoId: Long?) {
+        closePicker()
+        viewModelScope.launch { privacy.setAlbumCover(albumId, photoId) }
     }
 
     fun refresh() = media.refresh()

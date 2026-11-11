@@ -43,7 +43,6 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.drawscope.DrawScope
-import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.contentDescription
@@ -64,7 +63,6 @@ import kotlin.math.ln
 import kotlin.math.exp
 import kotlin.math.max
 import kotlin.math.sin
-import kotlin.random.Random
 
 enum class SplashPhase {
     /** Splash only. The app behind it is not even composed yet, so the animation never competes with it. */
@@ -128,7 +126,6 @@ fun VakuSplash(
     onFinished: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val bgIn = remember { Animatable(0f) }
     // The main card is already on screen (it is the system splash), so it starts in place.
     val glide = remember { Animatable(0f) }
     // Everything starts assembled: that is what the system splash shows, and the two must match.
@@ -144,7 +141,6 @@ fun VakuSplash(
     // ---- intro choreography ------------------------------------------------------------------------------------
     LaunchedEffect(Unit) {
         coroutineScope {
-            launch { bgIn.animateTo(1f, tween(900, easing = LinearOutSlowInEasing)) }
             // The logo rises and grows a little while the rest of the screen comes in
             launch { delay(120); glide.animateTo(1f, tween(1300, easing = FastOutSlowInEasing)) }
             // A small, springy "breath": the cards open a touch more, the ring pops, then both settle
@@ -176,11 +172,6 @@ fun VakuSplash(
 
     // ---- idle loops (read only while drawing, so they never recompose anything) -------------------------------
     val infinite = rememberInfiniteTransition(label = "splash")
-    val drift = infinite.animateFloat(
-        initialValue = 0f, targetValue = 1f,
-        animationSpec = infiniteRepeatable(tween(24_000, easing = LinearEasing), RepeatMode.Restart),
-        label = "drift",
-    )
     val scan = infinite.animateFloat(
         initialValue = 0f, targetValue = 1f,
         animationSpec = infiniteRepeatable(tween(3_600, easing = LinearEasing), RepeatMode.Restart),
@@ -242,7 +233,7 @@ fun VakuSplash(
             val lensCenter = Offset(topLeft.x + LOGO_LENS_X * unit, topLeft.y + LOGO_LENS_Y * unit)
             val e = exit.value
 
-            drawBackdrop(center, bgIn.value, drift.value, this.density)
+            drawRect(SplashBg)   // flat, exactly the system splash colour: no glow or blobs tinting it
 
             // Zoom until the glass is bigger than the screen
             val farthest = max(
@@ -382,83 +373,6 @@ private fun ProgressBar(
             size = Size(max(w, size.height), size.height),
             cornerRadius = r,
         )
-    }
-}
-
-private class Blob(val color: Color, val ax: Float, val ay: Float, val radius: Float, val orbit: Float, val laps: Int, val phase: Float)
-
-private val BLOBS = listOf(
-    Blob(Color(0xFF2BD9B8), 0.12f, 0.20f, 0.60f, 0.10f, 1, 0.0f),
-    Blob(Color(0xFF5B5BFF), 0.92f, 0.28f, 0.65f, 0.12f, 2, 2.1f),
-    Blob(Color(0xFFFF5C95), 0.85f, 0.88f, 0.60f, 0.10f, 1, 4.0f),
-    Blob(Color(0xFF2D8CFF), 0.08f, 0.82f, 0.65f, 0.12f, 2, 1.0f),
-)
-
-private class Tile(val x: Float, val laps: Int, val phase: Float, val size: Float, val color: Color, val tilt: Float)
-
-private val TILE_COLORS = listOf(Mint, Sky, Violet, Pink)
-
-/** Little "photos" drifting upward, very faint. Fixed seed: the same picture every launch. */
-private val TILES: List<Tile> = Random(7).let { r ->
-    List(16) {
-        Tile(
-            x = r.nextFloat(),
-            laps = 1 + r.nextInt(3),
-            phase = r.nextFloat(),
-            size = 8f + r.nextFloat() * 16f,
-            color = TILE_COLORS[r.nextInt(TILE_COLORS.size)],
-            tilt = r.nextFloat() * 40f - 20f,
-        )
-    }
-}
-
-/** [t] is 0..1 over 24 s and every motion uses whole laps, so the loop has no seam. */
-private fun DrawScope.drawBackdrop(logoCenter: Offset, appear: Float, t: Float, density: Float) {
-    drawRect(SplashBg)
-    if (appear <= 0f) return
-
-    // Cool glow behind the logo
-    drawRect(
-        brush = Brush.radialGradient(
-            listOf(Color(0xFF1B3A9E).copy(alpha = 0.55f * appear), Color.Transparent),
-            center = logoCenter,
-            radius = size.maxDimension * 0.6f,
-        ),
-    )
-
-    val twoPi = 2f * PI.toFloat()
-    for (b in BLOBS) {
-        val a = t * twoPi * b.laps + b.phase
-        val c = Offset(
-            size.width * b.ax + kotlin.math.cos(a) * size.width * b.orbit,
-            size.height * b.ay + sin(a) * size.height * b.orbit * 0.6f,
-        )
-        val radius = size.maxDimension * b.radius * 0.55f
-        drawCircle(
-            brush = Brush.radialGradient(
-                listOf(b.color.copy(alpha = 0.30f * appear), Color.Transparent),
-                center = c,
-                radius = radius,
-            ),
-            radius = radius,
-            center = c,
-        )
-    }
-
-    for (tile in TILES) {
-        val f = (tile.phase + t * tile.laps) % 1f
-        val y = size.height * (1.1f - 1.2f * f)
-        val x = size.width * tile.x + sin((f * 2f + tile.phase) * twoPi) * 14f * density
-        val fade = sin(PI.toFloat() * f)            // 0 at both ends: tiles fade in and out
-        val s = tile.size * density
-        rotate(degrees = tile.tilt, pivot = Offset(x, y)) {
-            drawRoundRect(
-                color = tile.color.copy(alpha = 0.20f * fade * appear),
-                topLeft = Offset(x - s * 0.625f, y - s / 2f),
-                size = Size(s * 1.25f, s),
-                cornerRadius = CornerRadius(s * 0.25f),
-            )
-        }
     }
 }
 

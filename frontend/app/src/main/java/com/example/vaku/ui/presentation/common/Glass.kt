@@ -76,6 +76,7 @@ fun GlassIconButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     size: Dp = 44.dp,
+    iconAlpha: Float = 0.85f,
 ) {
     Box(
         modifier
@@ -87,7 +88,7 @@ fun GlassIconButton(
         Icon(
             painterResource(icon), contentDescription,
             Modifier.size(22.dp),
-            tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.85f),
+            tint = MaterialTheme.colorScheme.onSurface.copy(alpha = iconAlpha),
         )
     }
 }

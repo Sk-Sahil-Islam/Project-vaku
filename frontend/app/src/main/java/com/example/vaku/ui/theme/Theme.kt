@@ -1,6 +1,5 @@
 package com.example.vaku.ui.theme
 
-import android.app.Activity
 import android.os.Build
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -24,7 +23,7 @@ import com.example.vaku.ui.theme.Typography
 // ---- Vaku palette: navy first, one cool accent ----
 val Navy950 = Color(0xFF121212)
 val Navy900 = Color(0xFF071336)
-val Navy800 = Color(0xFF0A1F5C)
+val Navy800 = Color(0xFF216EBE)
 val Navy700 = Color(0xFF102A7A)
 val Navy600 = Color(0xFF1C3FA0)
 val Sky = Color(0xFF6BB3FF)
@@ -134,8 +133,12 @@ fun VakuTheme(
     dynamicColor: Boolean = true,
     content: @Composable () -> Unit
 ) {
+    val colorScheme = when {
+        darkTheme -> DarkColorScheme
+        else -> LightColorScheme
+    }
     MaterialTheme(
-        colorScheme = if (darkTheme) DarkColorScheme else LightColorScheme,
+        colorScheme = colorScheme,
         typography = VakuTypography,
         shapes = Shapes(
             small = RoundedCornerShape(12.dp),

@@ -20,12 +20,16 @@ import kotlin.coroutines.resume
 
 const val THUMB_PARAM = "mediastore_thumb"
 
+/** Set by [thumbnailRequest]: the cache key already encodes the size, so the bitmap is valid exactly as it is. */
+const val THUMB_TIERED_PARAM = "mediastore_thumb_tiered"
+
 /** Loads the small system-cached thumbnail instead of decoding the full photo. */
 @RequiresApi(Build.VERSION_CODES.Q)
 class MediaStoreThumbnailFetcher(
     private val context: Context,
     private val uri: Uri,
     private val size: Size,
+    private val tiered: Boolean = false,
 ) : Fetcher {
 
     override suspend fun fetch(): FetchResult? {
@@ -45,7 +49,9 @@ class MediaStoreThumbnailFetcher(
 
         return DrawableResult(
             drawable = BitmapDrawable(context.resources, bitmap),
-            isSampled = true,
+            // Tiered requests have one cache key per size, so Coil must not second-guess the bitmap's size (a thumbnail
+            // that comes back a little smaller than asked, e.g. a small photo, would otherwise never count as a hit).
+            isSampled = !tiered,
             dataSource = DataSource.DISK,
         )
     }
@@ -55,7 +61,12 @@ class MediaStoreThumbnailFetcher(
             if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return null
             if (options.parameters.value<Boolean>(THUMB_PARAM) != true) return null
             if (data.scheme != "content" || data.authority != "media") return null
-            return MediaStoreThumbnailFetcher(options.context, data, options.size)
+            return MediaStoreThumbnailFetcher(
+                options.context,
+                data,
+                options.size,
+                tiered = options.parameters.value<Boolean>(THUMB_TIERED_PARAM) == true,
+            )
         }
     }
 }

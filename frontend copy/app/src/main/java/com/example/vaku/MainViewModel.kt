@@ -1,0 +1,102 @@
+package com.example.vaku
+
+import androidx.compose.runtime.Immutable
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.example.vaku.data.UploadManager
+import com.example.vaku.data.pref.VakuPref
+import com.example.vaku.di.AuthState
+import com.example.vaku.di.AuthStateManager
+import com.example.vaku.domain.repository.AuthRepository
+import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+import javax.inject.Inject
+
+@Immutable
+data class Session(val isAuthenticated: Boolean, val onboardingDone: Boolean)
+
+@HiltViewModel
+class MainViewModel @Inject constructor(
+    private val authStateManager: AuthStateManager,
+    private val pref: VakuPref,
+    private val authRepository: AuthRepository,
+    private val uploads: UploadManager,
+) : ViewModel() {
+
+    private val ready = MutableStateFlow(false)
+    private val onboardingDone = MutableStateFlow(false)
+
+    /**
+     * Dark mode. null only while the saved value is being read (a few ms after launch).
+     * Never chosen before -> dark. Once the user flips the switch, that choice is saved and wins.
+     */
+    private val _darkTheme = MutableStateFlow<Boolean?>(null)
+    val darkTheme: StateFlow<Boolean?> = _darkTheme
+
+    fun setDarkTheme(enabled: Boolean) {
+        _darkTheme.value = enabled                       // instant UI update
+        viewModelScope.launch { pref.setDarkTheme(enabled) }
+    }
+
+    val sessionExpired = authStateManager.sessionExpired
+    fun consumeSessionExpired() = authStateManager.consumeSessionExpired()
+
+    /** null while the stored token / onboarding flag are still being read. */
+    val session: StateFlow<Session?> = combine(
+        ready, onboardingDone, authStateManager.authState,
+    ) { isReady, onboarded, auth ->
+        if (!isReady) null else Session(auth is AuthState.Authenticated, onboarded)
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, null)
+
+    /** True while the upload queue has jobs. MainActivity uses it to ask for the notification permission. */
+    val uploadRunning: StateFlow<Boolean> = uploads.state
+        .map { it.running }
+        .distinctUntilChanged()
+        .stateIn(viewModelScope, SharingStarted.Eagerly, false)
+
+    init {
+        viewModelScope.launch {
+            _darkTheme.value = pref.observeDarkTheme().first() ?: true
+        }
+
+        viewModelScope.launch {
+            onboardingDone.value = pref.isOnboardingCompleted()
+            authStateManager.checkAuthStatus()
+            // Bring back an upload queue that was interrupted (app killed, phone restarted)
+            uploads.resumeIfNeeded()
+            ready.value = true
+        }
+
+        // Session ended while an upload is running: stop it, otherwise every remaining photo 401s
+        viewModelScope.launch {
+            authStateManager.authState.collect { state ->
+                if (state is AuthState.Unauthenticated && uploads.state.value.running) uploads.cancelAll()
+            }
+        }
+    }
+
+    fun completeOnboarding() {
+        if (onboardingDone.value) return
+        onboardingDone.value = true
+        viewModelScope.launch { pref.setOnboardingCompleted() }
+    }
+
+    fun signOut() {
+        viewModelScope.launch {
+            val refresh = pref.getRefreshToken()
+            if (refresh != null) {
+                authRepository.logout(refresh).collect { /* tokens are cleared inside the repository */ }
+            }
+            pref.clearAll()                    // keeps the onboarding flag
+            authStateManager.checkAuthStatus() // no token -> Unauthenticated -> MainActivity navigates to Login
+        }
+    }
+}

@@ -51,17 +51,17 @@ private fun selectionGlassAlpha(isDark: Boolean): Float = if (isDark) 0.60f else
 fun SelectionBadge(selected: Boolean, modifier: Modifier = Modifier) {
     Box(
         modifier
-            .size(24.dp)
+            .size(18.dp)
             .clip(CircleShape)
             // Unselected: a clearly visible dark disc (was too faint on bright photos)
             .background(if (selected) MaterialTheme.colorScheme.primary else Color.Black.copy(alpha = 0.45f))
-            .border(2.dp, Color.White, CircleShape),
+            .border(1.5.dp, MaterialTheme.colorScheme.background, CircleShape),
         contentAlignment = Alignment.Center,
     ) {
         if (selected) {
             Icon(
                 painterResource(R.drawable.rounded_check_24), null,
-                Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onPrimary,
+                Modifier.size(12.dp), tint = MaterialTheme.colorScheme.onPrimary,
             )
         }
     }

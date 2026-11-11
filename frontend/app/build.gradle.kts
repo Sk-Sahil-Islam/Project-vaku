@@ -98,7 +98,8 @@ dependencies {
     implementation(libs.converter.gson)
 
     //haze
-    implementation("dev.chrisbanes.haze:haze:1.6.10")
+    implementation("dev.chrisbanes.haze:haze:2.1.0")
+    implementation("dev.chrisbanes.haze:haze-blur:2.1.0")
 
     //exif
     implementation("androidx.exifinterface:exifinterface:1.3.7")

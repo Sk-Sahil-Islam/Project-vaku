@@ -3,18 +3,24 @@ package com.example.vaku.ui.presentation.collections_screen
 import com.example.vaku.ui.presentation.common.blockTouchesBehind
 import androidx.activity.compose.BackHandler
 import androidx.annotation.DrawableRes
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -83,19 +89,28 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.onClick as semanticsOnClick
+import androidx.compose.ui.semantics.onLongClick as semanticsOnLongClick
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import kotlin.random.Random
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -110,9 +125,13 @@ import com.example.vaku.ui.presentation.common.GlassPill
 import com.example.vaku.ui.presentation.common.LoadingBox
 import com.example.vaku.ui.presentation.common.MediaPermissionGate
 import com.example.vaku.ui.presentation.common.MediaThumbnail
+import com.example.vaku.ui.presentation.common.ThumbTier
 import com.example.vaku.ui.presentation.common.PhotoViewer
 import com.example.vaku.ui.presentation.common.NameDialog
 import com.example.vaku.ui.presentation.common.UploadingOverlay
+import com.example.vaku.ui.presentation.common.dragSelectCell
+import com.example.vaku.ui.presentation.common.listDragSelect
+import com.example.vaku.ui.presentation.common.rememberDragSelectBounds
 import com.example.vaku.ui.presentation.common.rememberMediaDeleter
 import com.example.vaku.ui.theme.Mint
 import com.example.vaku.ui.theme.Sky
@@ -133,12 +152,14 @@ import com.example.vaku.ui.presentation.common.SelectionBadge
 import com.example.vaku.ui.presentation.common.SelectionCountPill
 import com.example.vaku.data.CustomCollection
 import com.example.vaku.ui.presentation.common.AddToCollectionDialog
+import com.example.vaku.ui.presentation.common.hazeHeaderBlur
+import com.example.vaku.ui.presentation.common.rememberHeaderBlurStyle
 import dev.chrisbanes.haze.HazeState
-import dev.chrisbanes.haze.HazeStyle
-import dev.chrisbanes.haze.HazeTint
-import dev.chrisbanes.haze.hazeEffect
 import dev.chrisbanes.haze.hazeSource
 import kotlinx.coroutines.launch
+
+/** How long the real screen takes to fade in over the loading skeleton. */
+private const val LOAD_FADE_MS = 600
 
 internal fun plural(n: Int, word: String) = "%,d $word${if (n == 1) "" else "s"}".format(n)
 
@@ -175,6 +196,8 @@ fun CollectionsScreen(
     val bottomInset = contentPadding.calculateBottomPadding()
     val customCollections = remember(state.albums) { state.albums.filter { it.isCustom } }
     var pendingPurge by remember { mutableStateOf<Set<Long>>(emptySet()) }
+    var renameTarget by remember { mutableStateOf<AlbumUi?>(null) }
+    var deleteTarget by remember { mutableStateOf<AlbumUi?>(null) }
 
     fun notify(message: String, undo: (() -> Unit)? = null) {
         scope.launch {
@@ -186,6 +209,39 @@ fun CollectionsScreen(
             )
             if (result == SnackbarResult.ActionPerformed) undo?.invoke()
         }
+    }
+
+    // Long-press menu actions, shared by the overview, the "See all" screens and the album screen
+    val actions = AlbumActions(
+        onTogglePin = { album ->
+            viewModel.setPinned(album.id, !album.pinned)
+            notify(if (album.pinned) "Unpinned “${album.name}”" else "Pinned “${album.name}”")
+        },
+        onChangeCover = { viewModel.openCoverPicker(it.id) },
+        onAddPhotos = { viewModel.openAddPhotosPicker(it.id) },
+        onRename = { renameTarget = it },
+        onDelete = { deleteTarget = it },
+    )
+
+    renameTarget?.let { target ->
+        NameDialog(
+            title = "Rename collection",
+            confirmLabel = "Save",
+            initial = target.name,
+            onDismiss = { renameTarget = null },
+            onConfirm = { viewModel.renameCollection(target.id, it); renameTarget = null },
+        )
+    }
+    deleteTarget?.let { target ->
+        ConfirmDialog(
+            iconRes = R.drawable.rounded_delete_24,
+            title = "Delete “${target.name}”?",
+            message = "Only the album is removed. Your photos stay where they are.",
+            confirmLabel = "Delete",
+            destructive = true,
+            onConfirm = { viewModel.deleteCollection(target.id); deleteTarget = null },
+            onDismiss = { deleteTarget = null },
+        )
     }
 
     // ── Hidden is locked: fingerprint, face or screen lock before it opens ──
@@ -270,128 +326,199 @@ fun CollectionsScreen(
     MediaPermissionGate(onAccessChanged = viewModel::refresh) {
         // No background / glow here: they live inside HazeBackdrop so the glass pieces can blur them
         Box(Modifier.fillMaxSize()) {
-            when {
-                state.isLoading -> LoadingBox()
+            // Skeleton -> real screen: the real screen fades in ON TOP of the skeleton, and the skeleton stays fully
+            // opaque (and shimmering) underneath until the fade is done, so there is no see-through dip or flash in
+            // the middle. Opening an album or section does not change `isLoading`, so those switches are untouched.
+            AnimatedContent(
+                targetState = state.isLoading,
+                modifier = Modifier.fillMaxSize(),
+                transitionSpec = {
+                    if (!targetState) {
+                        (fadeIn(tween(LOAD_FADE_MS, easing = FastOutSlowInEasing)) togetherWith
+                                fadeOut(tween(1, delayMillis = LOAD_FADE_MS + 20)))
+                            .apply { targetContentZIndex = 1f }
+                    } else {
+                        fadeIn(tween(200)) togetherWith fadeOut(tween(200))
+                    }
+                },
+                label = "overviewLoad",
+            ) { loading ->
+                if (loading) {
+                    OverviewSkeleton(hazeState, dark, bottomInset)
+                } else {
+                    when {
+                        detail != null -> AlbumDetail(
+                            hazeState = hazeState,
+                            dark = dark,
+                            listState = scrollMemory.list(detail.album.id),
+                            bottomInset = bottomInset,
+                            isSignedIn = isSignedIn,
+                            detail = detail,
+                            collections = customCollections,
+                            onBack = viewModel::closeAlbum,
+                            onViewed = viewModel::recordViewed,
+                            onToggleFavorite = { id, favorite -> viewModel.setFavorite(setOf(id), favorite) },
+                            onTrash = { ids ->
+                                viewModel.trash(ids)
+                                viewModel.clearPhotoSelection()
+                                notify("Moved ${plural(ids.size, "photo")} to Recently Deleted") { viewModel.restore(ids) }
+                            },
+                            onTogglePhoto = viewModel::togglePhotoSelected,
+                            onSelectAll = viewModel::selectPhotos,
+                            onSetSelection = viewModel::selectPhotos,
+                            onClear = viewModel::clearPhotoSelection,
+                            onHide = { ids ->
+                                viewModel.setPhotosHidden(ids, true)
+                                viewModel.clearPhotoSelection()
+                                notify("Moved ${plural(ids.size, "photo")} to Hidden") { viewModel.setPhotosHidden(ids, false) }
+                            },
+                            onUnhide = { ids ->
+                                viewModel.setPhotosHidden(ids, false)
+                                viewModel.clearPhotoSelection()
+                                notify("Moved ${plural(ids.size, "photo")} back") { viewModel.setPhotosHidden(ids, true) }
+                            },
+                            onAddToCollection = { target, ids ->
+                                viewModel.addToCollection(target.id, ids)
+                                viewModel.clearPhotoSelection()
+                                notify("Added ${plural(ids.size, "photo")} to “${target.name}”") {
+                                    viewModel.removeFromCollection(target.id, ids)
+                                }
+                            },
+                            onCreateCollectionWith = { name, ids ->
+                                viewModel.createCollection(name, ids)
+                                viewModel.clearPhotoSelection()
+                                notify("Created “${name.trim()}”")
+                            },
+                            onRemoveFromCollection = { ids ->
+                                val id = detail.album.id
+                                viewModel.removeFromCollection(id, ids)
+                                viewModel.clearPhotoSelection()
+                                notify("Removed ${plural(ids.size, "photo")} from “${detail.album.name}”") {
+                                    viewModel.addToCollection(id, ids)
+                                }
+                            },
+                            onRename = { viewModel.renameCollection(detail.album.id, it) },
+                            onDelete = { viewModel.deleteCollection(detail.album.id) },
+                            onChangeCover = { viewModel.openCoverPicker(detail.album.id) },
+                            onAddPhotos = { viewModel.openAddPhotosPicker(detail.album.id) },
+                            onTogglePin = { actions.onTogglePin(detail.album) },
+                            onShare = { ids ->
+                                val uris = detail.photos.filter { it.id in ids }.map { it.uri }
+                                if (uris.isNotEmpty()) {
+                                    context.sharePhotos(uris)
+                                    viewModel.recordShared(ids)
+                                    viewModel.clearPhotoSelection()
+                                }
+                            },
+                            onRecover = { ids ->
+                                viewModel.restore(ids)
+                                viewModel.clearPhotoSelection()
+                                notify("Recovered ${plural(ids.size, "photo")}") { viewModel.trash(ids) }
+                            },
+                            onDeleteForever = { ids ->
+                                pendingPurge = ids
+                                deleteForever(detail.photos.filter { it.id in ids }.map { it.uri })
+                            },
+                            onUnfavorite = { ids ->
+                                viewModel.setFavorite(ids, false)
+                                viewModel.clearPhotoSelection()
+                                notify("Removed ${plural(ids.size, "photo")} from Favorites") { viewModel.setFavorite(ids, true) }
+                            },
+                        )
 
-                detail != null -> AlbumDetail(
-                    hazeState = hazeState,
-                    dark = dark,
-                    listState = scrollMemory.list(detail.album.id),
-                    bottomInset = bottomInset,
-                    isSignedIn = isSignedIn,
-                    detail = detail,
-                    collections = customCollections,
-                    onBack = viewModel::closeAlbum,
-                    onViewed = viewModel::recordViewed,
-                    onToggleFavorite = { id, favorite -> viewModel.setFavorite(setOf(id), favorite) },
-                    onTrash = { ids ->
-                        viewModel.trash(ids)
-                        viewModel.clearPhotoSelection()
-                        notify("Moved ${plural(ids.size, "photo")} to Recently Deleted") { viewModel.restore(ids) }
-                    },
-                    onTogglePhoto = viewModel::togglePhotoSelected,
-                    onSelectAll = viewModel::selectPhotos,
-                    onClear = viewModel::clearPhotoSelection,
-                    onHide = { ids ->
-                        viewModel.setPhotosHidden(ids, true)
-                        viewModel.clearPhotoSelection()
-                        notify("Moved ${plural(ids.size, "photo")} to Hidden") { viewModel.setPhotosHidden(ids, false) }
-                    },
-                    onUnhide = { ids ->
-                        viewModel.setPhotosHidden(ids, false)
-                        viewModel.clearPhotoSelection()
-                        notify("Moved ${plural(ids.size, "photo")} back") { viewModel.setPhotosHidden(ids, true) }
-                    },
-                    onAddToCollection = { target, ids ->
-                        viewModel.addToCollection(target.id, ids)
-                        viewModel.clearPhotoSelection()
-                        notify("Added ${plural(ids.size, "photo")} to “${target.name}”") {
-                            viewModel.removeFromCollection(target.id, ids)
+                        state.openSection != null -> {
+                            val section = state.openSection!!
+                            SectionScreen(
+                                hazeState = hazeState,
+                                dark = dark,
+                                gridState = scrollMemory.grid("section_${section.name}"),
+                                bottomInset = bottomInset,
+                                section = section,
+                                albums = state.albums.filter {
+                                    when (section) {
+                                        CollectionSection.Collections -> it.isCustom
+                                        CollectionSection.Places -> it.isPlace
+                                        CollectionSection.Albums -> it.selectable
+                                    }
+                                },
+                                scanning = state.placeScan.running,
+                                locationAccess = locationAccess,
+                                onAllowLocation = allowLocation,
+                                actions = actions,
+                                onBack = viewModel::closeSection,
+                                onOpenAlbum = openAlbum,
+                                onCreateCollection = { name ->
+                                    viewModel.createCollection(name)
+                                    notify("Created “${name.trim()}”")
+                                },
+                            )
                         }
-                    },
-                    onCreateCollectionWith = { name, ids ->
-                        viewModel.createCollection(name, ids)
-                        viewModel.clearPhotoSelection()
-                        notify("Created “${name.trim()}”")
-                    },
-                    onRemoveFromCollection = { ids ->
-                        val id = detail.album.id
-                        viewModel.removeFromCollection(id, ids)
-                        viewModel.clearPhotoSelection()
-                        notify("Removed ${plural(ids.size, "photo")} from “${detail.album.name}”") {
-                            viewModel.addToCollection(id, ids)
-                        }
-                    },
-                    onRename = { viewModel.renameCollection(detail.album.id, it) },
-                    onDelete = { viewModel.deleteCollection(detail.album.id) },
-                    onShare = { ids ->
-                        val uris = detail.photos.filter { it.id in ids }.map { it.uri }
-                        if (uris.isNotEmpty()) {
-                            context.sharePhotos(uris)
-                            viewModel.recordShared(ids)
-                            viewModel.clearPhotoSelection()
-                        }
-                    },
-                    onRecover = { ids ->
-                        viewModel.restore(ids)
-                        viewModel.clearPhotoSelection()
-                        notify("Recovered ${plural(ids.size, "photo")}") { viewModel.trash(ids) }
-                    },
-                    onDeleteForever = { ids ->
-                        pendingPurge = ids
-                        deleteForever(detail.photos.filter { it.id in ids }.map { it.uri })
-                    },
-                    onUnfavorite = { ids ->
-                        viewModel.setFavorite(ids, false)
-                        viewModel.clearPhotoSelection()
-                        notify("Removed ${plural(ids.size, "photo")} from Favorites") { viewModel.setFavorite(ids, true) }
-                    },
-                )
 
-                state.openSection != null -> {
-                    val section = state.openSection!!
-                    SectionScreen(
-                        hazeState = hazeState,
-                        dark = dark,
-                        gridState = scrollMemory.grid("section_${section.name}"),
-                        bottomInset = bottomInset,
-                        section = section,
-                        albums = state.albums.filter {
-                            when (section) {
-                                CollectionSection.Collections -> it.isCustom
-                                CollectionSection.Places -> it.isPlace
-                                CollectionSection.Albums -> it.selectable
-                            }
-                        },
-                        scanning = state.placeScan.running,
-                        locationAccess = locationAccess,
-                        onAllowLocation = allowLocation,
-                        onBack = viewModel::closeSection,
-                        onOpenAlbum = openAlbum,
-                        onCreateCollection = { name ->
-                            viewModel.createCollection(name)
-                            notify("Created “${name.trim()}”")
-                        },
-                    )
+                        else -> AlbumsOverview(
+                            hazeState = hazeState,
+                            dark = dark,
+                            gridState = scrollMemory.grid("overview"),
+                            introPlayed = scrollMemory.introPlayed,
+                            onIntroPlayed = { scrollMemory.introPlayed = true },
+                            bottomInset = bottomInset,
+                            state = state,
+                            locationAccess = locationAccess,
+                            onAllowLocation = allowLocation,
+                            onOpenAlbum = openAlbum,
+                            actions = actions,
+                            onOpenSection = viewModel::openSection,
+                            onCreateCollection = { name ->
+                                viewModel.createCollection(name)
+                                notify("Created “${name.trim()}”")
+                            },
+                        )
+
+                    }
                 }
+            }
 
-                else -> AlbumsOverview(
-                    hazeState = hazeState,
-                    dark = dark,
-                    gridState = scrollMemory.grid("overview"),
-                    introPlayed = scrollMemory.introPlayed,
-                    onIntroPlayed = { scrollMemory.introPlayed = true },
-                    bottomInset = bottomInset,
-                    state = state,
-                    locationAccess = locationAccess,
-                    onAllowLocation = allowLocation,
-                    onOpenAlbum = openAlbum,
-                    onOpenSection = viewModel::openSection,
-                    onCreateCollection = { name ->
-                        viewModel.createCollection(name)
-                        notify("Created “${name.trim()}”")
-                    },
-                )
+            // "Change cover" / "Add photos": a bottom sheet on top of whatever is open
+            state.picker?.let { picker ->
+                key(picker.album.id, picker::class) {
+                    val album = picker.album
+                    when (picker) {
+                        is PickerUi.Cover -> PhotoPickerOverlay(
+                            title = "Choose cover",
+                            subtitle = album.name,
+                            photos = picker.photos,
+                            multiple = false,
+                            confirmLabel = { "Set as cover" },
+                            emptyTitle = "No photos yet",
+                            emptyMessage = "Add photos to “${album.name}” first, then pick one as its cover.",
+                            initialSelected = setOfNotNull(picker.currentCoverId),
+                            secondaryLabel = if (picker.currentCoverId != null) "Use automatic" else null,
+                            onSecondary = { viewModel.setAlbumCover(album.id, null); notify("Cover reset") },
+                            onConfirm = { ids ->
+                                ids.firstOrNull()?.let { viewModel.setAlbumCover(album.id, it); notify("Cover updated") }
+                            },
+                            onDismiss = viewModel::closePicker,
+                        )
+
+                        is PickerUi.AddPhotos -> PhotoPickerOverlay(
+                            title = "Add photos",
+                            subtitle = "To “${album.name}”",
+                            photos = picker.photos,
+                            multiple = true,
+                            confirmLabel = { n -> if (n == 0) "Add" else "Add $n" },
+                            emptyTitle = "No photos",
+                            emptyMessage = "There are no photos to add yet.",
+                            disabledIds = picker.alreadyIn,
+                            onConfirm = { ids ->
+                                viewModel.addToCollection(album.id, ids)
+                                viewModel.closePicker()
+                                notify("Added ${plural(ids.size, "photo")} to “${album.name}”") {
+                                    viewModel.removeFromCollection(album.id, ids)
+                                }
+                            },
+                            onDismiss = viewModel::closePicker,
+                        )
+                    }
+                }
             }
 
             SnackbarHost(
@@ -454,8 +581,8 @@ internal fun HazeBackdrop(
 internal fun Reveal(visible: Boolean, delayMillis: Int, content: @Composable () -> Unit) {
     AnimatedVisibility(
         visible = visible,
-        enter = fadeIn(tween(600, delayMillis)) +
-                slideInVertically(tween(600, delayMillis, FastOutSlowInEasing)) { it / 6 },
+        enter = fadeIn(tween(320, delayMillis)) +
+                slideInVertically(tween(320, delayMillis, FastOutSlowInEasing)) { it / 10 },
         exit = ExitTransition.None,
     ) { content() }
 }
@@ -474,20 +601,13 @@ internal fun HeaderContainer(
     modifier: Modifier = Modifier,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    val colors = MaterialTheme.colorScheme
+    val headerBlurStyle = rememberHeaderBlurStyle()
 
     Box(
         modifier = modifier
             .fillMaxWidth()
             .blockTouchesBehind()
-            .hazeEffect(
-                state = hazeState,
-                style = HazeStyle(
-                    blurRadius = 8.dp,
-                    tint = HazeTint(colors.background.copy(alpha = 0.55f)),
-                    noiseFactor = -1f,
-                ),
-            ),
+            .hazeHeaderBlur(hazeState, headerBlurStyle),
     ) {
         Column(
             modifier = Modifier
@@ -535,13 +655,17 @@ private fun AlbumsOverview(
     locationAccess: Boolean,
     onAllowLocation: () -> Unit,
     onOpenAlbum: (Long) -> Unit,
+    actions: AlbumActions,
     onOpenSection: (CollectionSection) -> Unit,
     onCreateCollection: (String) -> Unit,
 ) {
-    val custom = state.albums.filter { it.isCustom }
-    val places = state.albums.filter { it.isPlace }
-    val deviceAlbums = state.albums.filter { it.selectable }
-    val utilities = state.albums.filter { it.utility != null }
+    // Pinned items move up into the Pinned section; the "See all" screens still list everything
+    val pinned = state.pinned
+    val custom = state.albums.filter { it.isCustom && !it.pinned }
+    val places = state.albums.filter { it.isPlace && !it.pinned }
+    val allDeviceAlbums = state.albums.filter { it.selectable }
+    val deviceAlbums = allDeviceAlbums.filter { !it.pinned }
+    val utilities = state.albums.filter { it.utility != null && !it.pinned }
     // "Not Uploaded" is an upload thing: it lives on the Upload tab now
     val regularUtilities = utilities.filter { it.utility?.isPrivate != true && it.utility != Utility.NotUploaded }
     val quietUtilities = utilities.filter { it.utility?.isPrivate == true }
@@ -561,8 +685,9 @@ private fun AlbumsOverview(
     val headerHeight = with(LocalDensity.current) { headerPx.toDp() }
 
     // The fade-and-rise intro plays once. Coming back from an album or another tab starts already shown.
-    var shown by remember { mutableStateOf(introPlayed) }
-    LaunchedEffect(Unit) { shown = true; onIntroPlayed() }
+    // (Never starts hidden: a hidden first frame is what showed up as a blank screen.)
+    val shown = true
+    LaunchedEffect(Unit) { onIntroPlayed() }
 
     Box(Modifier.fillMaxSize()) {
         HazeBackdrop(hazeState, dark) {
@@ -579,6 +704,29 @@ private fun AlbumsOverview(
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
+                // ── Pinned: always the first thing on the screen ──
+                if (pinned.isNotEmpty()) {
+                    item(key = "pinned", span = { GridItemSpan(maxLineSpan) }) {
+                        Reveal(shown, 0) {
+                            Column(Modifier.padding(top = 6.dp)) {
+                                Box(Modifier.padding(bottom = 2.dp)) { SectionHeader("Pinned") }
+                                Spacer(Modifier.height(6.dp))
+                                LazyRow(
+                                    modifier = Modifier.bleed(16.dp),
+                                    contentPadding = PaddingValues(horizontal = 16.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                ) {
+                                    items(pinned, key = { it.id }) { album ->
+                                        WithAlbumMenu(album, actions) { onLongClick ->
+                                            PinnedCard(album, onClick = { onOpenAlbum(album.id) }, onLongClick = onLongClick)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
                 // ── My collections ──
                 item(key = "collections", span = { GridItemSpan(maxLineSpan) }) {
                     Reveal(shown, 0) {
@@ -593,9 +741,34 @@ private fun AlbumsOverview(
                                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                             ) {
                                 items(custom, key = { it.id }) { album ->
-                                    CollectionStackCard(album) { onOpenAlbum(album.id) }
+                                    WithAlbumMenu(album, actions) { onLongClick ->
+                                        CollectionStackCard(album, onLongClick = onLongClick) { onOpenAlbum(album.id) }
+                                    }
                                 }
                                 item(key = "new_collection") { NewCollectionTile { showCreate = true } }
+                            }
+                        }
+                    }
+                }
+
+                // ── Albums ──
+                if (deviceAlbums.isNotEmpty() || allDeviceAlbums.isEmpty()) item(key = "albums", span = { GridItemSpan(maxLineSpan) }) {
+                    Reveal(shown, 40) {
+                        Column(Modifier.padding(top = 6.dp)) {
+                            SeeAllHeader(CollectionSection.Albums.title, CollectionSection.Albums.blurb) {
+                                onOpenSection(CollectionSection.Albums)
+                            }
+                            Spacer(Modifier.height(6.dp))
+                            LazyRow(
+                                modifier = Modifier.bleed(16.dp),
+                                contentPadding = PaddingValues(horizontal = 16.dp),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                items(deviceAlbums, key = { it.id }) { album ->
+                                    WithAlbumMenu(album, actions) { onLongClick ->
+                                        PlaceCard(album, showPin = false, onLongClick = onLongClick) { onOpenAlbum(album.id) }
+                                    }
+                                }
                             }
                         }
                     }
@@ -604,7 +777,7 @@ private fun AlbumsOverview(
                 // ── Places: photos grouped by where they were taken ──
                 if (places.isNotEmpty() || !locationAccess || state.placeScan.running) {
                     item(key = "places", span = { GridItemSpan(maxLineSpan) }) {
-                        Reveal(shown, 120) {
+                        Reveal(shown, 80) {
                             Column(Modifier.padding(top = 6.dp)) {
                                 SeeAllHeader(
                                     CollectionSection.Places.title,
@@ -620,29 +793,12 @@ private fun AlbumsOverview(
                                         contentPadding = PaddingValues(horizontal = 16.dp),
                                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                                     ) {
-                                        items(places, key = { it.id }) { album -> PlaceCard(album) { onOpenAlbum(album.id) } }
+                                        items(places, key = { it.id }) { album ->
+                                            WithAlbumMenu(album, actions) { onLongClick ->
+                                                PlaceCard(album, onLongClick = onLongClick) { onOpenAlbum(album.id) }
+                                            }
+                                        }
                                     }
-                                }
-                            }
-                        }
-                    }
-                }
-
-                // ── Albums ──
-                item(key = "albums", span = { GridItemSpan(maxLineSpan) }) {
-                    Reveal(shown, 240) {
-                        Column(Modifier.padding(top = 6.dp)) {
-                            SeeAllHeader(CollectionSection.Albums.title, CollectionSection.Albums.blurb) {
-                                onOpenSection(CollectionSection.Albums)
-                            }
-                            Spacer(Modifier.height(6.dp))
-                            LazyRow(
-                                modifier = Modifier.bleed(16.dp),
-                                contentPadding = PaddingValues(horizontal = 16.dp),
-                                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                            ) {
-                                items(deviceAlbums, key = { it.id }) { album ->
-                                    PlaceCard(album, showPin = false) { onOpenAlbum(album.id) }
                                 }
                             }
                         }
@@ -652,15 +808,25 @@ private fun AlbumsOverview(
                 // ── Smart lists ──
                 if (regularUtilities.isNotEmpty()) {
                     item(key = "smart_title", span = { GridItemSpan(maxLineSpan) }) {
-                        Box(Modifier.padding(top = 10.dp)) { SectionHeader("Smart lists", "Built for you by Vaku.") }
+                        Reveal(shown, 120) {
+                            Box(Modifier.padding(top = 10.dp)) { SectionHeader("Smart lists", "Built for you by Vaku.") }
+                        }
                     }
-                    items(regularUtilities, key = { it.id }) { album -> SmartTile(album) { onOpenAlbum(album.id) } }
+                    items(regularUtilities, key = { it.id }) { album ->
+                        Reveal(shown, 120) {
+                            WithAlbumMenu(album, actions) { onLongClick ->
+                                SmartTile(album, onLongClick = onLongClick) { onOpenAlbum(album.id) }
+                            }
+                        }
+                    }
                 }
 
                 // Hidden + Recently Deleted: quiet, at the very bottom
                 if (quietUtilities.isNotEmpty()) {
                     item(key = "quiet", span = { GridItemSpan(maxLineSpan) }) {
-                        Box(Modifier.padding(top = 10.dp)) { QuietCard(quietUtilities, onOpenAlbum) }
+                        Reveal(shown, 160) {
+                            Box(Modifier.padding(top = 10.dp)) { QuietCard(quietUtilities, onOpenAlbum) }
+                        }
                     }
                 }
             }
@@ -670,7 +836,6 @@ private fun AlbumsOverview(
         OverviewHeader(
             hazeState = hazeState,
             dark = dark,
-            subtitle = "${plural(state.totalPhotos, "photo")} · ${plural(deviceAlbums.size, "album")}",
             onNew = { showCreate = true },
             modifier = Modifier
                 .align(Alignment.TopCenter)
@@ -712,7 +877,6 @@ private fun SeeAllHeader(title: String, subtitle: String, onClick: () -> Unit) {
 private fun OverviewHeader(
     hazeState: HazeState,
     dark: Boolean,
-    subtitle: String,
     onNew: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -720,14 +884,145 @@ private fun OverviewHeader(
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text("Collections", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.SemiBold)
-                Text(
-                    subtitle,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f),
-                )
             }
             GlassIconButton(R.drawable.rounded_add_24, "New collection", dark, onNew)
         }
+    }
+}
+
+// ───────────────────────────── Loading placeholder ─────────────────────────────
+
+/**
+ * Shown from the very first frame while the photos are being read, so the screen is never blank.
+ * It follows the real overview layout (same paddings, spacing and card sizes) so nothing jumps when the data
+ * arrives: the real header, then Collections / Albums / Places as a title + subtitle over a row of 112dp cards,
+ * then Smart lists as a title over two-column tiles.
+ *
+ * One soft highlight sweeps across all the blocks together (drawn only where a block is, see SrcAtop below).
+ */
+@Composable
+private fun OverviewSkeleton(hazeState: HazeState, dark: Boolean, bottomInset: Dp) {
+    var headerPx by remember { mutableIntStateOf(0) }
+    val headerHeight = with(LocalDensity.current) { headerPx.toDp() }
+    val sweep by rememberInfiniteTransition(label = "skeleton").animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(tween(1600, easing = LinearEasing), RepeatMode.Restart),
+        label = "skeletonSweep",
+    )
+    // Mint-tinted blocks. Opaque (mint mixed into the screen background) so the highlight below can sit on top of them.
+    val background = MaterialTheme.colorScheme.background
+    val block = lerp(background, Mint, if (dark) 0.20f else 0.22f)
+    val tile = lerp(background, Mint, if (dark) 0.11f else 0.12f)    // tiles sit a little lighter than what's inside them
+    val glint = if (dark) Mint.copy(alpha = 0.30f) else Color.White.copy(alpha = 0.65f)
+
+    @Composable
+    fun Bar(width: Dp, height: Dp, vPad: Dp = 0.dp) =
+        Box(Modifier.padding(vertical = vPad).width(width).height(height).clip(RoundedCornerShape(6.dp)).background(block))
+
+    // Title + subtitle, with the same line heights as SeeAllHeader / SectionHeader
+    @Composable
+    fun Heading(title: Dp, subtitle: Dp) = Column(Modifier.padding(top = 8.dp, bottom = 2.dp)) {
+        Bar(title, 18.dp, vPad = 5.dp)
+        Bar(subtitle, 10.dp, vPad = 3.dp)
+    }
+
+    // A row of cards that runs off the right edge, like the real LazyRow
+    @Composable
+    fun CardRow(count: Int, card: @Composable () -> Unit) = LazyRow(
+        modifier = Modifier.bleed(16.dp),
+        contentPadding = PaddingValues(horizontal = 16.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        userScrollEnabled = false,
+    ) { items(count) { card() } }
+
+    // Collections: square cover with a name and a count underneath
+    @Composable
+    fun LabelledCard() = Column(Modifier.width(112.dp)) {
+        Box(Modifier.padding(top = 10.dp).fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(18.dp)).background(block))
+        Spacer(Modifier.height(6.dp))
+        Bar(72.dp, 12.dp, vPad = 4.dp)
+        Bar(48.dp, 9.dp, vPad = 3.dp)
+    }
+
+    // Albums / Places: a plain square (the name sits inside the card)
+    @Composable
+    fun SquareCard() =
+        Box(Modifier.width(112.dp).aspectRatio(1f).clip(RoundedCornerShape(18.dp)).background(block))
+
+    @Composable
+    fun SmartTilePlaceholder(modifier: Modifier) = Box(modifier.height(76.dp).clip(RoundedCornerShape(22.dp)).background(tile)) {
+        Row(Modifier.padding(12.dp).align(Alignment.CenterStart), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(40.dp).clip(CircleShape).background(block))
+            Spacer(Modifier.width(10.dp))
+            Column {
+                Bar(70.dp, 12.dp, vPad = 4.dp)
+                Bar(28.dp, 10.dp, vPad = 3.dp)
+            }
+        }
+    }
+
+    Box(Modifier.fillMaxSize()) {
+        HazeBackdrop(hazeState, dark) {
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .clipToBounds()
+                    // Draw everything into its own layer first, so the highlight (SrcAtop) only lands on the blocks
+                    // and not on the screen background behind them.
+                    .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+                    .drawWithContent {
+                        drawContent()
+                        val band = size.width * 0.7f
+                        val startX = -band + (size.width + band) * sweep
+                        drawRect(
+                            brush = Brush.linearGradient(
+                                colors = listOf(Color.Transparent, glint, Color.Transparent),
+                                start = Offset(startX, 0f),
+                                end = Offset(startX + band, band * 0.35f),
+                            ),
+                            blendMode = BlendMode.SrcAtop,
+                        )
+                    },
+            ) {
+                // Same padding and spacing as the real grid's contentPadding / arrangement
+                Column(
+                    Modifier
+                        .fillMaxSize()
+                        .padding(start = 16.dp, end = 16.dp, top = headerHeight + 4.dp, bottom = bottomInset + 24.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Column(Modifier.padding(top = 6.dp)) {           // My collections
+                        Heading(120.dp, 190.dp)
+                        Spacer(Modifier.height(6.dp))
+                        CardRow(3) { LabelledCard() }
+                    }
+                    Column(Modifier.padding(top = 6.dp)) {           // Albums
+                        Heading(64.dp, 170.dp)
+                        Spacer(Modifier.height(6.dp))
+                        CardRow(4) { SquareCard() }
+                    }
+                    Column(Modifier.padding(top = 6.dp)) {           // Places
+                        Heading(60.dp, 210.dp)
+                        Spacer(Modifier.height(6.dp))
+                        CardRow(4) { SquareCard() }
+                    }
+                    Box(Modifier.padding(top = 10.dp)) { Heading(96.dp, 150.dp) }   // Smart lists
+                    repeat(3) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            SmartTilePlaceholder(Modifier.weight(1f))
+                            SmartTilePlaceholder(Modifier.weight(1f))
+                        }
+                    }
+                }
+            }
+        }
+        OverviewHeader(
+            hazeState = hazeState,
+            dark = dark,
+            onNew = {},
+            modifier = Modifier.align(Alignment.TopCenter).onSizeChanged { headerPx = it.height },
+        )
     }
 }
 
@@ -745,6 +1040,7 @@ private fun SectionScreen(
     scanning: Boolean,
     locationAccess: Boolean,
     onAllowLocation: () -> Unit,
+    actions: AlbumActions,
     onBack: () -> Unit,
     onOpenAlbum: (Long) -> Unit,
     onCreateCollection: (String) -> Unit,
@@ -795,15 +1091,17 @@ private fun SectionScreen(
                     }
                 }
                 items(albums, key = { it.id }) { album ->
-                    AlbumTile(
-                        album = album,
-                        selecting = false,
-                        selected = false,
-                        showSyncUi = false,
-                        onClick = { onOpenAlbum(album.id) },
-                        onLongClick = { onOpenAlbum(album.id) },
-                        onToggleVisible = {},
-                    )
+                    WithAlbumMenu(album, actions) { onLongClick ->
+                        AlbumTile(
+                            album = album,
+                            selecting = false,
+                            selected = false,
+                            showSyncUi = false,
+                            onClick = { onOpenAlbum(album.id) },
+                            onLongClick = onLongClick,
+                            onToggleVisible = {},
+                        )
+                    }
                 }
                 if (albums.isEmpty() && isPlaces && locationAccess) {
                     item(key = "empty", span = { GridItemSpan(maxLineSpan) }) {
@@ -1087,13 +1385,13 @@ internal fun UploadQueueCard(
 
 /** A collection shown as a little stack of photos: two faint cards peek out above the cover. */
 @Composable
-private fun CollectionStackCard(album: AlbumUi, onClick: () -> Unit) {
+private fun CollectionStackCard(album: AlbumUi, onLongClick: () -> Unit = {}, onClick: () -> Unit) {
     val shape = RoundedCornerShape(18.dp)
     Column(
         Modifier
             .width(112.dp)
             .clip(shape)
-            .clickable(onClick = onClick),
+            .combinedClickable(onClick = onClick, onLongClick = onLongClick),
     ) {
         Box(Modifier.padding(top = 10.dp).fillMaxWidth().aspectRatio(1f)) {
             StackLayer(scale = 0.86f, lift = 14.dp, alpha = 0.10f, shape = shape)
@@ -1160,11 +1458,94 @@ private fun NewCollectionTile(onClick: () -> Unit) {
     }
 }
 
+// ───────────────────────────── Pinned + long-press menu ─────────────────────────────
+
+/** Everything the long-press menu (and the album screen's ⋮ menu) can do. */
+internal class AlbumActions(
+    val onTogglePin: (AlbumUi) -> Unit,
+    val onChangeCover: (AlbumUi) -> Unit,
+    val onAddPhotos: (AlbumUi) -> Unit,
+    val onRename: (AlbumUi) -> Unit,
+    val onDelete: (AlbumUi) -> Unit,
+)
+
+/**
+ * Wraps a card so a long press opens its menu. Hidden / Recently Deleted have no menu.
+ * A PINNED item only offers "Unpin"; anything else offers the full list.
+ */
+@Composable
+private fun WithAlbumMenu(
+    album: AlbumUi,
+    actions: AlbumActions,
+    content: @Composable (onLongClick: () -> Unit) -> Unit,
+) {
+    var open by remember { mutableStateOf(false) }
+    Box {
+        content { if (album.pinnable) open = true }
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            if (album.pinned) {
+                DropdownMenuItem(text = { Text("Unpin") }, onClick = { open = false; actions.onTogglePin(album) })
+            } else {
+                if (album.count > 0) {
+                    DropdownMenuItem(text = { Text("Change cover") }, onClick = { open = false; actions.onChangeCover(album) })
+                }
+                if (album.isCustom) {
+                    DropdownMenuItem(text = { Text("Rename") }, onClick = { open = false; actions.onRename(album) })
+                    DropdownMenuItem(text = { Text("Add photos") }, onClick = { open = false; actions.onAddPhotos(album) })
+                    DropdownMenuItem(
+                        text = { Text("Delete album", color = MaterialTheme.colorScheme.error) },
+                        onClick = { open = false; actions.onDelete(album) },
+                    )
+                }
+                DropdownMenuItem(text = { Text("Pin ${album.kindLabel}") }, onClick = { open = false; actions.onTogglePin(album) })
+            }
+        }
+    }
+}
+
+/** A pinned album, collection or smart list: cover photo (or its icon when it has none yet) with name and count. */
+@Composable
+private fun PinnedCard(album: AlbumUi, onLongClick: () -> Unit, onClick: () -> Unit) {
+    val shape = RoundedCornerShape(18.dp)
+    val u = album.utility
+    Box(
+        Modifier
+            .width(112.dp)
+            .aspectRatio(1f)
+            .clip(shape)
+            .background(MaterialTheme.colorScheme.surfaceVariant)
+            .combinedClickable(onClick = onClick, onLongClick = onLongClick),
+    ) {
+        if (album.cover != null) {
+            MediaThumbnail(album.cover, Modifier.fillMaxSize())
+        } else if (u != null) {
+            // No photo yet (e.g. an empty Favorites): show the list's own colour and icon
+            Box(Modifier.matchParentSize().background(u.accent().copy(alpha = 0.18f)), contentAlignment = Alignment.Center) {
+                Icon(painterResource(u.icon()), null, Modifier.size(34.dp), tint = u.accent())
+            }
+        }
+        Box(
+            Modifier
+                .matchParentSize()
+                .background(Brush.verticalGradient(0.45f to Color.Transparent, 1f to Color.Black.copy(alpha = 0.7f))),
+        )
+        Icon(
+            painterResource(R.drawable.rounded_push_pin_24), null,
+            Modifier.align(Alignment.TopStart).padding(8.dp).size(15.dp),
+            tint = Color.White.copy(alpha = 0.9f),
+        )
+        Column(Modifier.align(Alignment.BottomStart).padding(10.dp)) {
+            Text(album.name, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text("%,d".format(album.count), style = MaterialTheme.typography.labelSmall, color = Color.White.copy(alpha = 0.75f))
+        }
+    }
+}
+
 // ───────────────────────────── Places ─────────────────────────────
 
 /** A place: cover photo with the place name and count on top. Smaller than an album tile so several fit on screen. */
 @Composable
-private fun PlaceCard(album: AlbumUi, showPin: Boolean = true, onClick: () -> Unit) {
+private fun PlaceCard(album: AlbumUi, showPin: Boolean = true, onLongClick: () -> Unit = {}, onClick: () -> Unit) {
     val shape = RoundedCornerShape(18.dp)
     Box(
         Modifier
@@ -1172,7 +1553,7 @@ private fun PlaceCard(album: AlbumUi, showPin: Boolean = true, onClick: () -> Un
             .aspectRatio(1f)
             .clip(shape)
             .background(MaterialTheme.colorScheme.surfaceVariant)
-            .clickable(onClick = onClick),
+            .combinedClickable(onClick = onClick, onLongClick = onLongClick),
     ) {
         album.cover?.let { MediaThumbnail(it, Modifier.fillMaxSize()) }
         Box(
@@ -1318,16 +1699,19 @@ private fun Utility.accent(): Color = when (this) {
 }
 
 @Composable
-private fun SmartTile(album: AlbumUi, onClick: () -> Unit) {
+private fun SmartTile(album: AlbumUi, onLongClick: () -> Unit = {}, onClick: () -> Unit) {
     val u = album.utility ?: return
     val shape = RoundedCornerShape(22.dp)
     Surface(
-        onClick = onClick,
         shape = shape,
         color = MaterialTheme.colorScheme.surface,
         tonalElevation = 1.dp,
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)),
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 76.dp)
+            .clip(shape)
+            .combinedClickable(onClick = onClick, onLongClick = onLongClick),
     ) {
         Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
             Box(
@@ -1338,7 +1722,14 @@ private fun SmartTile(album: AlbumUi, onClick: () -> Unit) {
             }
             Spacer(Modifier.width(10.dp))
             Column(Modifier.weight(1f)) {
-                Text(u.title, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                // Long names ("Recently Viewed", "Recently Shared") wrap to a second line instead of being cut off
+                Text(
+                    u.title,
+                    style = MaterialTheme.typography.labelLarge.copy(lineHeight = 17.sp),
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
                 Text(
                     "%,d".format(album.count),
                     style = MaterialTheme.typography.bodySmall,
@@ -1443,6 +1834,7 @@ private fun AlbumDetail(
     onTrash: (Set<Long>) -> Unit,
     onTogglePhoto: (Long) -> Unit,
     onSelectAll: (List<Long>) -> Unit,
+    onSetSelection: (Set<Long>) -> Unit,
     onClear: () -> Unit,
     onHide: (Set<Long>) -> Unit,
     onUnhide: (Set<Long>) -> Unit,
@@ -1451,6 +1843,9 @@ private fun AlbumDetail(
     onRemoveFromCollection: (Set<Long>) -> Unit,
     onRename: (String) -> Unit,
     onDelete: () -> Unit,
+    onChangeCover: () -> Unit,
+    onAddPhotos: () -> Unit,
+    onTogglePin: () -> Unit,
     onShare: (Set<Long>) -> Unit,
     onRecover: (Set<Long>) -> Unit,
     onDeleteForever: (Set<Long>) -> Unit,
@@ -1550,10 +1945,13 @@ private fun AlbumDetail(
                 val blocks = remember(detail.photos, maxWidth, album.id) {
                     buildPhotoBlocks(detail.photos, maxWidth.value, gap.value, seed = album.id)
                 }
+                val orderedIds = remember(detail.photos) { detail.photos.map { it.id } }
+                val dragBounds = rememberDragSelectBounds()
                 val cell: @Composable (MediaImage, Modifier) -> Unit = { photo, cellModifier ->
                     key(photo.id) {
                         PhotoCell(
-                            modifier = cellModifier,
+                            // registers where this photo is on screen, so a finger sweeping over the mosaic can find it
+                            modifier = cellModifier.dragSelectCell(dragBounds, photo.id),
                             photo = photo,
                             aspectRatio = photo.aspectRatio,
                             selected = photo.id in detail.selectedIds,
@@ -1562,7 +1960,9 @@ private fun AlbumDetail(
                             uploading = false,
                             enabled = true,
                             daysLeft = detail.trashedAt[photo.id]?.let(::daysLeft),
-                            // like any gallery: tap opens the photo, long-press starts selecting
+                            // Tap / long-press / sweep are handled by the list's listDragSelect (like any gallery:
+                            // tap opens the photo, press-and-hold starts selecting, then glide over others).
+                            // These two callbacks are only here for accessibility.
                             onClick = {
                                 if (selecting || inTrash) onTogglePhoto(photo.id)
                                 else viewerIndex = detail.photos.indexOfFirst { it.id == photo.id }.takeIf { it >= 0 }
@@ -1573,7 +1973,20 @@ private fun AlbumDetail(
                 }
                 LazyColumn(
                     state = listState,
-                    modifier = Modifier.fillMaxSize(),
+                    modifier = Modifier.fillMaxSize().listDragSelect(
+                        listState = listState,
+                        bounds = dragBounds,
+                        orderedIds = orderedIds,
+                        isSelectable = { true },
+                        selection = { detail.selectedIds },
+                        onSelectionChange = onSetSelection,
+                        onTap = { id ->
+                            if (selecting || inTrash) onTogglePhoto(id)
+                            else viewerIndex = detail.photos.indexOfFirst { it.id == id }.takeIf { it >= 0 }
+                        },
+                        selecting = { detail.selectedIds.isNotEmpty() },
+                        topInset = headerHeight,
+                    ),
                     contentPadding = PaddingValues(top = headerHeight, bottom = bottomInset + if (selecting) 130.dp else 24.dp),
                     verticalArrangement = Arrangement.spacedBy(gap),
                 ) {
@@ -1600,7 +2013,7 @@ private fun AlbumDetail(
                                     inHiddenAlbum -> CenteredMessage("Nothing hidden yet", "Photos you hide move here, and stay private.")
                                     inTrash -> CenteredMessage("Nothing here", "Photos you delete stay here for $TRASH_RETENTION_DAYS days.")
                                     utility != null -> CenteredMessage("Nothing here yet", "No photos in ${utility.title} yet.")
-                                    isCustom -> CenteredMessage("Empty collection", "Open an album, select photos and choose Add to… to fill it.")
+                                    isCustom -> CenteredMessage("Empty collection", "Tap ⋮ and choose Add photos, or select photos in an album and choose Add.")
                                     else -> CenteredMessage("No photos here", "Everything in this album is in Hidden.")
                                 }
                             }
@@ -1665,13 +2078,28 @@ private fun AlbumDetail(
                         Text(if (allSelected) "Clear" else "Select all", style = MaterialTheme.typography.labelLarge)
                     }
                 }
-                if (isCustom && !selecting) {
+                if (album.pinnable && !selecting) {
                     Spacer(Modifier.width(8.dp))
                     Box {
                         GlassIconButton(R.drawable.rounded_more_vert_24, "More", dark, { menuOpen = true })
                         DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
-                            DropdownMenuItem(text = { Text("Rename") }, onClick = { menuOpen = false; showRename = true })
-                            DropdownMenuItem(text = { Text("Delete collection") }, onClick = { menuOpen = false; showDelete = true })
+                            if (album.pinned) {
+                                // same rule as the long-press menu: a pinned item only offers Unpin
+                                DropdownMenuItem(text = { Text("Unpin") }, onClick = { menuOpen = false; onTogglePin() })
+                            } else {
+                                if (album.count > 0) {
+                                    DropdownMenuItem(text = { Text("Change cover") }, onClick = { menuOpen = false; onChangeCover() })
+                                }
+                                if (isCustom) {
+                                    DropdownMenuItem(text = { Text("Rename") }, onClick = { menuOpen = false; showRename = true })
+                                    DropdownMenuItem(text = { Text("Add photos") }, onClick = { menuOpen = false; onAddPhotos() })
+                                    DropdownMenuItem(
+                                        text = { Text("Delete album", color = MaterialTheme.colorScheme.error) },
+                                        onClick = { menuOpen = false; showDelete = true },
+                                    )
+                                }
+                                DropdownMenuItem(text = { Text("Pin ${album.kindLabel}") }, onClick = { menuOpen = false; onTogglePin() })
+                            }
                         }
                     }
                 }
@@ -1933,7 +2361,6 @@ private fun InfoCard(
     }
 }
 
-@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun PhotoCell(
     photo: MediaImage,
@@ -1948,21 +2375,35 @@ private fun PhotoCell(
     onLongClick: () -> Unit = {},
     onClick: () -> Unit,
 ) {
-    val scale by animateFloatAsState(if (selected) 0.84f else 1f, label = "photoScale")
+    val dim by animateFloatAsState(if (selected) 0.4f else 0f, label = "selectDim")
     Box(
         modifier
             .aspectRatio(aspectRatio)
             .alpha(if (enabled) 1f else 0.4f)
-            .combinedClickable(enabled = enabled, onClick = onClick, onLongClick = onLongClick),
+            // Clicks, long-presses and sweeps belong to the list's listDragSelect (a clickable here would swallow the
+            // sweep); the semantics are only so TalkBack still offers "click" and "long click".
+            .semantics {
+                if (enabled) {
+                    semanticsOnClick { onClick(); true }
+                    semanticsOnLongClick { onLongClick(); true }
+                }
+            },
     ) {
-        Box(
-            Modifier
-                .fillMaxSize()
-                .graphicsLayer { scaleX = scale; scaleY = scale }
-                .clip(RoundedCornerShape(if (selected) 10.dp else 0.dp)),
-        ) {
-            MediaThumbnail(photo.uri, Modifier.fillMaxSize(), photo.name)
+        BoxWithConstraints(Modifier.fillMaxSize()) {
+            // Tiles in the album mosaic range from small to full screen width. The system thumbnail cache only holds
+            // small bitmaps, so on the big tiles it was stretched and looked blurry. Pick a decode tier from the real
+            // tile size instead (big tiles skip the system thumbnail and are decoded from the photo itself).
+            val density = LocalDensity.current
+            val longestPx = with(density) { maxOf(maxWidth, maxHeight).roundToPx() }
+            val tier = when {
+                longestPx <= ThumbTier.Small -> ThumbTier.Small
+                longestPx <= ThumbTier.Medium -> ThumbTier.Medium
+                else -> ThumbTier.Large
+            }
+            MediaThumbnail(photo.uri, Modifier.fillMaxSize(), photo.name, sizePx = tier)
         }
+        // Selected: the photo just dims (no shrinking); the circle in the corner shows the selection
+        if (dim > 0f) Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = dim)))
         // Queued or uploading: dimmed tile + small spinner
         if (uploading) UploadingOverlay()
         if (daysLeft != null) {

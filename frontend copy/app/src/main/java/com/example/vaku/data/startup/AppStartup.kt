@@ -10,7 +10,8 @@ import com.example.vaku.data.MediaImage
 import com.example.vaku.data.MediaRepository
 import com.example.vaku.data.PhotoHashIndexer
 import com.example.vaku.data.PlaceRepository
-import com.example.vaku.ui.presentation.common.THUMB_PARAM
+import com.example.vaku.ui.presentation.common.ThumbTier
+import com.example.vaku.ui.presentation.common.thumbnailRequest
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -193,12 +194,8 @@ class AppStartup @Inject constructor(
             wanted.map { img ->
                 async(Dispatchers.IO) {
                     gate.withPermit {
-                        val request = ImageRequest.Builder(context)
-                            .data(img.uri)
-                            .size(cell, cell)
-                            .setParameter(THUMB_PARAM, true)
-                            .crossfade(false)
-                            .build()
+                        // Same request (same tier, same cache key) as the 3-column grid on Home
+                        val request = thumbnailRequest(context, img.uri, ThumbTier.forColumns(3))
                         runCatching { loader.execute(request) }
                     }
                     val done = synchronized(this@AppStartup) { ++finished }

@@ -4,7 +4,6 @@ import androidx.compose.runtime.Immutable
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.vaku.data.ActivityRepository
-import com.example.vaku.data.Album
 import com.example.vaku.data.CustomCollection
 import com.example.vaku.data.GalleryRepository
 import com.example.vaku.data.IndexProgress
@@ -16,6 +15,7 @@ import com.example.vaku.data.PrivacyRepository
 import com.example.vaku.data.UploadManager
 import com.example.vaku.data.UploadState
 import com.example.vaku.data.pref.VakuPref
+import com.example.vaku.ui.presentation.collections_screen.isCaptured
 import com.example.vaku.ui.presentation.common.groupByDay
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Dispatchers
@@ -30,29 +30,69 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
-enum class HomeTab { Photos, Albums }
+/** What the Home grid shows. Picked from the three-dot menu in the header. */
+enum class HomeFilter(val title: String) {
+    All("All photos"),
+    Favorites("Favorites"),
+    CapturedByMe("Captured by Me"),
+}
+
+/** How Home lays the photos out. Picked from the three-dot menu in the header and remembered between launches. */
+enum class HomeLayout(val title: String) {
+    Grid("Grid"),
+    List("List"),
+    Calendar("Calendar"),
+}
 
 @Immutable
 data class HomeUiState(
     val isLoading: Boolean = true,
-    val tab: HomeTab = HomeTab.Photos,
+    val filter: HomeFilter = HomeFilter.All,
     val photos: List<MediaImage> = emptyList(),
     val sections: List<PhotoSection> = emptyList(),
-    val albums: List<Album> = emptyList(),
-    val selectedAlbum: Album? = null,
     val viewerIndex: Int? = null,
     val selectedIds: Set<Long> = emptySet(),
     val collections: List<CustomCollection> = emptyList(),
     val favorites: Set<Long> = emptySet(),
+    /** Star ratings are on (Profile > Star ratings). Everything below is empty / false while they are off. */
+    val ratingsEnabled: Boolean = false,
+    /** photo id -> 1..5 */
+    val ratings: Map<Long, Int> = emptyMap(),
+    /** Ratings Home is filtered to: 0 = Unrated, 1..5 = that many stars. Several can be on at once. */
+    val ratingFilter: Set<Int> = emptySet(),
     val synced: Set<Long> = emptySet(),
     val upload: UploadState = UploadState(),
     val indexing: IndexProgress = IndexProgress(),
 ) {
     val selecting: Boolean get() = selectedIds.isNotEmpty()
 
+    /** Anything narrowing the grid: a "Show" filter and / or ratings. */
+    val filtersActive: Boolean get() = filter != HomeFilter.All || ratingFilter.isNotEmpty()
+
+    /** Name of what the grid is narrowed to ("Favorites · 4★, 5★"), null when nothing is. */
+    val filterTitle: String?
+        get() = listOfNotNull(
+            filter.takeIf { it != HomeFilter.All }?.title,
+            ratingFilter.sorted().takeIf { it.isNotEmpty() }
+                ?.joinToString(", ") { if (it == 0) "Unrated" else "$it★" },
+        ).joinToString(" · ").ifEmpty { null }
+
     /** Hashing / server check in progress: uploading is locked. */
     val uploadLocked: Boolean get() = indexing.running
 }
+
+private data class RatingInfo(
+    val enabled: Boolean,
+    val ratings: Map<Long, Int>,
+    val filter: Set<Int>,
+)
+
+private data class Criteria(
+    val filter: HomeFilter,
+    val favorites: Set<Long>,
+    val ratings: Map<Long, Int>,
+    val ratingFilter: Set<Int>,
+)
 
 private data class SyncInfo(
     val synced: Set<Long>,
@@ -72,16 +112,15 @@ class HomeViewModel @Inject constructor(
     indexer: PhotoHashIndexer,
 ) : ViewModel() {
 
-    private val tab = MutableStateFlow(HomeTab.Photos)
-    private val selectedAlbumId = MutableStateFlow<Long?>(null)
+    private val filter = MutableStateFlow(HomeFilter.All)
     private val viewerIndex = MutableStateFlow<Int?>(null)
     private val selectedIds = MutableStateFlow<Set<Long>>(emptySet())
+    private val ratingFilter = MutableStateFlow<Set<Int>>(emptySet())
+    private val ratingsEnabled = pref.observeRatingsEnabled()
 
     private data class Content(
         val photos: List<MediaImage>,
         val sections: List<PhotoSection>,
-        val albums: List<Album>,
-        val selectedAlbum: Album?,
     )
 
     /** Saved email of the signed-in user (null when nothing is saved). */
@@ -93,28 +132,36 @@ class HomeViewModel @Inject constructor(
         if (trashed.isEmpty()) images else images.filter { it.id !in trashed }
     }
 
-    private val content = combine(liveImages, selectedAlbumId) { images, albumId ->
-        // Sections and albums of the whole gallery are usually already built (the splash screen does it).
-        val layout = gallery.layoutFor(images)
-        val selected = layout.albums.firstOrNull { it.id == albumId }
-        if (selected == null) {
-            Content(images, layout.sections, layout.albums, null)
+    // The rating filter only counts while star ratings are switched on in Profile.
+    private val criteria = combine(
+        filter, activity.favorites, activity.ratings, ratingFilter, ratingsEnabled,
+    ) { f, favs, ratings, rf, enabled -> Criteria(f, favs, ratings, if (enabled) rf else emptySet()) }
+
+    private val content = combine(liveImages, criteria) { images, c ->
+        if (c.filter == HomeFilter.All && c.ratingFilter.isEmpty()) {
+            // Sections of the whole gallery are usually already built (the splash screen does it).
+            Content(images, gallery.layoutFor(images).sections)
         } else {
-            val photos = images.filter { it.albumId == selected.id }
-            Content(photos, photos.groupByDay(), layout.albums, selected)
+            val shown = when (c.filter) {
+                HomeFilter.All -> images
+                HomeFilter.Favorites -> images.filter { it.id in c.favorites }
+                HomeFilter.CapturedByMe -> images.filter { it.isCaptured() }
+            }.let { list ->
+                if (c.ratingFilter.isEmpty()) list
+                else list.filter { (c.ratings[it.id] ?: 0) in c.ratingFilter }
+            }
+            Content(shown, shown.groupByDay())
         }
     }.flowOn(Dispatchers.Default)
 
     private val base = combine(
-        content, gallery.isLoaded, tab, viewerIndex, selectedIds,
-    ) { c, loaded, t, viewer, selected ->
+        content, gallery.isLoaded, filter, viewerIndex, selectedIds,
+    ) { c, loaded, f, viewer, selected ->
         HomeUiState(
             isLoading = !loaded,
-            tab = t,
+            filter = f,
             photos = c.photos,
             sections = c.sections,
-            albums = c.albums,
-            selectedAlbum = c.selectedAlbum,
             viewerIndex = viewer,
             selectedIds = selected,
         )
@@ -125,12 +172,19 @@ class HomeViewModel @Inject constructor(
         hashes.syncedMediaIds, uploads.state, indexer.progress,
     ) { synced, up, idx -> SyncInfo(synced, up, idx) }
 
+    private val ratingInfo = combine(
+        ratingsEnabled, activity.ratings, ratingFilter,
+    ) { enabled, ratings, rf -> RatingInfo(enabled, ratings, rf) }
+
     val uiState: StateFlow<HomeUiState> = combine(
-        base, privacy.customCollections, activity.favorites, syncInfo,
-    ) { s, collections, favs, sync ->
+        base, privacy.customCollections, activity.favorites, syncInfo, ratingInfo,
+    ) { s, collections, favs, sync, rating ->
         s.copy(
             collections = collections,
             favorites = favs,
+            ratingsEnabled = rating.enabled,
+            ratings = if (rating.enabled) rating.ratings else emptyMap(),
+            ratingFilter = if (rating.enabled) rating.filter else emptySet(),
             // Photos the upload manager just finished count as synced right away (see UploadState.uploadedIds)
             synced = if (sync.upload.uploadedIds.isEmpty()) sync.synced else sync.synced + sync.upload.uploadedIds,
             upload = sync.upload,
@@ -141,27 +195,50 @@ class HomeViewModel @Inject constructor(
     /** Upload results and errors ("Uploaded 12 photos", ...). */
     val uploadEvents = uploads.events
 
-    fun selectTab(newTab: HomeTab) {
-        clearSelection()
-        tab.update { newTab }
+    // ---- Layout (Grid / List / Calendar) ----
+    // Kept here, not in the screen, so leaving the Home tab and coming back shows it straight away.
+    private val _layout = MutableStateFlow(HomeLayout.Grid)
+    val layout: StateFlow<HomeLayout> = _layout
+    private var layoutChosen = false
+
+    init {
+        // The layout from last time. A choice made before it is read wins.
+        viewModelScope.launch {
+            val saved = pref.getHomeLayout()?.let { name -> HomeLayout.entries.firstOrNull { it.name == name } }
+            if (saved != null && !layoutChosen) _layout.value = saved
+        }
     }
 
-    fun openAlbum(albumId: Long) {
-        selectedAlbumId.value = albumId
-        tab.value = HomeTab.Photos
+    fun setLayout(newLayout: HomeLayout) {
+        layoutChosen = true
+        _layout.value = newLayout
+        viewModelScope.launch { pref.setHomeLayout(newLayout.name) }
+    }
+
+    fun setFilter(newFilter: HomeFilter) {
         clearSelection()
+        filter.value = newFilter
+    }
+
+    /** Turns one rating (0 = Unrated, 1..5) on or off in the rating filter. */
+    fun toggleRatingFilter(rating: Int) {
+        clearSelection()
+        ratingFilter.update { if (rating in it) it - rating else it + rating }
+    }
+
+    /** Back to everything: no "Show" filter and no rating filter. */
+    fun clearFilters() {
+        clearSelection()
+        filter.value = HomeFilter.All
+        ratingFilter.value = emptySet()
     }
 
     /** Called when the person leaves the Home tab: next time it opens fresh. */
     fun resetScreen() {
         viewerIndex.value = null
-        selectedAlbumId.value = null
+        filter.value = HomeFilter.All
+        ratingFilter.value = emptySet()
         selectedIds.value = emptySet()
-    }
-
-    fun clearAlbum() {
-        selectedAlbumId.value = null
-        clearSelection()
     }
 
     fun openViewer(index: Int) {
@@ -174,6 +251,11 @@ class HomeViewModel @Inject constructor(
 
     // ---- Selection ----
     fun toggleSelected(id: Long) = selectedIds.update { if (id in it) it - id else it + id }
+
+    /** Replaces the whole selection (used by drag-to-select). */
+    fun setSelection(ids: Set<Long>) {
+        selectedIds.value = ids
+    }
 
     fun clearSelection() {
         selectedIds.value = emptySet()

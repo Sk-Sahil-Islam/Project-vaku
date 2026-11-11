@@ -39,6 +39,11 @@ class ActivityRepository @Inject constructor(
         .map { p -> (p[FAVORITES] ?: emptySet()).mapNotNull { it.toLongOrNull() }.toSet() }
         .distinctUntilChanged()
 
+    /** photo id -> 1..5 stars. Photos without a rating are simply absent. */
+    val ratings: Flow<Map<Long, Int>> = data
+        .map { p -> (p[RATINGS] ?: emptySet()).mapNotNull { parseRating(it) }.toMap() }
+        .distinctUntilChanged()
+
     suspend fun recordViewed(id: Long) = push(VIEWED, listOf(id), 60)
 
     suspend fun recordShared(ids: Collection<Long>) = push(SHARED, ids, 100)
@@ -71,6 +76,14 @@ class ActivityRepository @Inject constructor(
         }
     }
 
+    /** [stars] 1..5 sets the rating, 0 clears it. */
+    suspend fun setRating(id: Long, stars: Int) {
+        store.edit { p ->
+            val others = (p[RATINGS] ?: emptySet()).filter { parseRating(it)?.first != id }.toSet()
+            p[RATINGS] = if (stars in 1..5) others + "$id:$stars" else others
+        }
+    }
+
     /** Call after photos were permanently deleted from the device. */
     suspend fun forget(ids: Set<Long>) {
         if (ids.isEmpty()) return
@@ -80,6 +93,7 @@ class ActivityRepository @Inject constructor(
                 .filter { (parseEntry(it)?.id ?: Long.MIN_VALUE) !in ids }
                 .toSet()
             p[FAVORITES] = (p[FAVORITES] ?: emptySet()) - s
+            p[RATINGS] = (p[RATINGS] ?: emptySet()).filter { parseRating(it)?.first !in ids }.toSet()
             p[VIEWED] = serialize(parseList(p[VIEWED]).filter { it.id !in ids })
             p[SHARED] = serialize(parseList(p[SHARED]).filter { it.id !in ids })
         }
@@ -103,6 +117,14 @@ class ActivityRepository @Inject constructor(
         return Stamped(id, at)
     }
 
+    private fun parseRating(entry: String): Pair<Long, Int>? {
+        val i = entry.indexOf(':')
+        if (i < 0) return null
+        val id = entry.substring(0, i).toLongOrNull() ?: return null
+        val stars = entry.substring(i + 1).toIntOrNull()?.takeIf { it in 1..5 } ?: return null
+        return id to stars
+    }
+
     private fun parseList(raw: String?): List<Stamped> =
         raw?.lineSequence()?.mapNotNull { parseEntry(it) }?.toList().orEmpty()
 
@@ -113,5 +135,6 @@ class ActivityRepository @Inject constructor(
         val SHARED = stringPreferencesKey("recently_shared")
         val TRASHED = stringSetPreferencesKey("trashed")
         val FAVORITES = stringSetPreferencesKey("favorites")
+        val RATINGS = stringSetPreferencesKey("ratings")
     }
 }

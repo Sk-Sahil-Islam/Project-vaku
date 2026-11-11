@@ -75,6 +75,49 @@ class PrivacyRepository @Inject constructor(
         }
         .distinctUntilChanged()
 
+    // ---- Pinned albums / custom covers ----
+
+    /**
+     * Ids of the pinned albums / collections / smart lists, in the order they were pinned.
+     * null = the user never touched pins, so the screen falls back to its defaults (Favorites, Screenshots).
+     * An empty list = the user unpinned everything on purpose.
+     */
+    val pinnedIds: Flow<List<Long>?> = data
+        .map { p -> p[PINNED]?.split(',')?.mapNotNull { it.toLongOrNull() } }
+        .distinctUntilChanged()
+
+    /** albumId -> id of the photo the user picked as its cover. */
+    val albumCovers: Flow<Map<Long, Long>> = data
+        .map { p ->
+            (p[COVERS] ?: emptySet()).mapNotNull { entry ->
+                val i = entry.indexOf(':')
+                if (i < 0) null
+                else {
+                    val album = entry.substring(0, i).toLongOrNull()
+                    val photo = entry.substring(i + 1).toLongOrNull()
+                    if (album != null && photo != null) album to photo else null
+                }
+            }.toMap()
+        }
+        .distinctUntilChanged()
+
+    /** [defaults] is what "never touched" means, so the first pin / unpin starts from it. */
+    suspend fun setPinned(id: Long, pinned: Boolean, defaults: List<Long>) {
+        store.edit { p ->
+            val current = p[PINNED]?.split(',')?.mapNotNull { it.toLongOrNull() } ?: defaults
+            val updated = if (pinned) (current.filterNot { it == id } + id) else current.filterNot { it == id }
+            p[PINNED] = updated.joinToString(",")
+        }
+    }
+
+    /** [photoId] = null goes back to the automatic cover. */
+    suspend fun setAlbumCover(albumId: Long, photoId: Long?) {
+        store.edit { p ->
+            val kept = (p[COVERS] ?: emptySet()).filterNot { it.startsWith("$albumId:") }.toSet()
+            p[COVERS] = if (photoId == null) kept else kept + "$albumId:$photoId"
+        }
+    }
+
     /** Returns the new collection's id. Ids are timestamps, so they never clash with MediaStore bucket ids (32-bit). */
     suspend fun createCollection(name: String): Long {
         val id = System.currentTimeMillis()
@@ -96,6 +139,8 @@ class PrivacyRepository @Inject constructor(
         store.edit { p ->
             p[COLLECTIONS] = serializeCollections(parseCollections(p[COLLECTIONS]).filterNot { it.id == id })
             p[COLLECTION_ITEMS] = (p[COLLECTION_ITEMS] ?: emptySet()).filterNot { it.startsWith("$id:") }.toSet()
+            p[COVERS] = (p[COVERS] ?: emptySet()).filterNot { it.startsWith("$id:") }.toSet()
+            p[PINNED]?.let { raw -> p[PINNED] = raw.split(',').filterNot { it == id.toString() }.joinToString(",") }
         }
     }
 
@@ -204,6 +249,8 @@ class PrivacyRepository @Inject constructor(
         val SYNCED_PHOTOS = stringSetPreferencesKey("synced_photos")
         val RECENT = stringPreferencesKey("recent_searches")
         val COLLECTIONS = stringPreferencesKey("custom_collections")
+        val PINNED = stringPreferencesKey("pinned_albums")                // "id,id,id" in pin order
+        val COVERS = stringSetPreferencesKey("album_covers")              // "albumId:photoId"
         val COLLECTION_ITEMS = stringSetPreferencesKey("custom_collection_items") // "collectionId:photoId"
     }
 }

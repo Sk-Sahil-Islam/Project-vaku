@@ -41,6 +41,7 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -121,15 +122,15 @@ import com.example.vaku.ui.presentation.common.findFragmentActivity
 import com.example.vaku.ui.presentation.common.BarAction
 import com.example.vaku.ui.presentation.common.ConfirmDialog
 import com.example.vaku.ui.presentation.common.SelectionActionBar
+import com.example.vaku.ui.presentation.common.gridDragSelect
+import androidx.compose.ui.semantics.onClick as semanticsOnClick
+import androidx.compose.ui.semantics.semantics
 import com.example.vaku.ui.presentation.common.sharePhotos
 import com.example.vaku.ui.presentation.common.SelectionBadge
 import com.example.vaku.ui.presentation.common.SelectionCountPill
 import com.example.vaku.data.CustomCollection
 import com.example.vaku.ui.presentation.common.AddToCollectionDialog
 import dev.chrisbanes.haze.HazeState
-import dev.chrisbanes.haze.HazeStyle
-import dev.chrisbanes.haze.HazeTint
-import dev.chrisbanes.haze.hazeEffect
 import dev.chrisbanes.haze.hazeSource
 import kotlinx.coroutines.launch
 
@@ -165,8 +166,26 @@ fun UploadScreen(
 
     LaunchedEffect(Unit) { viewModel.uploadEvents.collect { notify(it) } }
 
-    BackHandler(enabled = state.albumSelectionMode) { viewModel.clearAlbumSelection() }
-    DisposableEffect(Unit) { onDispose { viewModel.clearAlbumSelection() } }
+    val detail = state.detail
+    val context = LocalContext.current
+
+    // Back: clear the chosen photos first, then leave the album, then leave album-selection mode
+    BackHandler(enabled = detail != null || state.albumSelectionMode) {
+        when {
+            detail != null && detail.selectedIds.isNotEmpty() -> viewModel.clearPhotoSelection()
+            detail != null -> viewModel.closeAlbum()
+            else -> viewModel.clearAlbumSelection()
+        }
+    }
+    DisposableEffect(Unit) {
+        onDispose {
+            // Keep the selection across a rotation; drop it when the tab is really left
+            if (context.findFragmentActivity()?.isChangingConfigurations != true) {
+                viewModel.clearAlbumSelection()
+                viewModel.clearPhotoSelection()
+            }
+        }
+    }
 
     val bottomInset = contentPadding.calculateBottomPadding()
     val selecting = isSignedIn && state.albumSelectionMode
@@ -185,7 +204,33 @@ fun UploadScreen(
     var shown by remember { mutableStateOf(scrollMemory.introPlayed) }
     LaunchedEffect(Unit) { shown = true; scrollMemory.introPlayed = true }
 
-    Box(Modifier.fillMaxSize()) {
+    if (detail != null) {
+        Box(Modifier.fillMaxSize()) {
+            AlbumPicker(
+                hazeState = hazeState,
+                dark = dark,
+                detail = detail,
+                bottomInset = bottomInset,
+                locked = locked,
+                onBack = viewModel::closeAlbum,
+                onTogglePhoto = viewModel::togglePhotoSelected,
+                onSelectAll = viewModel::selectPhotos,
+                onClear = viewModel::clearPhotoSelection,
+                onInclude = {
+                    viewModel.setAlbumsIncluded(setOf(detail.album.id), true)
+                    notify("“${detail.album.name}” is included again")
+                },
+                onUpload = { ids ->
+                    viewModel.uploadPhotos(ids)
+                    viewModel.clearPhotoSelection()
+                },
+            )
+            SnackbarHost(
+                snackbar,
+                Modifier.align(Alignment.BottomCenter).padding(bottom = bottomInset).padding(16.dp),
+            )
+        }
+    } else Box(Modifier.fillMaxSize()) {
         HazeBackdrop(hazeState, dark) {
             LazyVerticalGrid(
                 state = scrollMemory.grid("upload"),
@@ -233,7 +278,7 @@ fun UploadScreen(
                             SectionHeader(
                                 "Albums to include",
                                 if (selecting) "Tap albums to select them"
-                                else "Tap Included to leave an album out · tap an album to select it",
+                                else "Tap an album to pick photos · press and hold to select the whole album",
                             )
                         }
                     }
@@ -243,10 +288,12 @@ fun UploadScreen(
                             selecting = selecting,
                             selected = album.id in state.selectedAlbumIds,
                             showSyncUi = true,
+                            // tap: pick single photos inside the album (or toggle it while selecting albums)
                             onClick = {
                                 if (selecting) viewModel.toggleAlbumSelected(album.id)
-                                else viewModel.startAlbumSelection(album.id)
+                                else viewModel.openAlbum(album.id)
                             },
+                            // press and hold: select the whole album
                             onLongClick = {
                                 if (selecting) viewModel.toggleAlbumSelected(album.id)
                                 else viewModel.startAlbumSelection(album.id)
@@ -371,5 +418,194 @@ private fun UploadInfoCard() {
                 color = colors.onSurfaceVariant,
             )
         }
+    }
+}
+
+// ───────────────────────────── Pick photos from one album ─────────────────────────────
+
+/**
+ * Opens when an album is tapped on the Upload screen. Every photo of the album is shown; photos that can
+ * still be uploaded carry a selection circle and can be tapped. Photos that are already uploaded, queued /
+ * uploading, or in an album that is left out are shown but can't be chosen.
+ */
+@Composable
+private fun AlbumPicker(
+    hazeState: HazeState,
+    dark: Boolean,
+    detail: AlbumDetailUi,
+    bottomInset: Dp,
+    locked: Boolean,
+    onBack: () -> Unit,
+    onTogglePhoto: (Long) -> Unit,
+    onSelectAll: (Collection<Long>) -> Unit,
+    onClear: () -> Unit,
+    onInclude: () -> Unit,
+    onUpload: (Set<Long>) -> Unit,
+) {
+    val album = detail.album
+    val pending = detail.pendingIds
+    // Only photos that can still be uploaded count (one may have started uploading from elsewhere meanwhile)
+    val chosen = remember(detail.selectedIds, pending) { detail.selectedIds.filterTo(HashSet()) { it in pending } }
+    val selecting = chosen.isNotEmpty()
+    val allSelected = remember(chosen, pending) { pending.isNotEmpty() && chosen.size == pending.size }
+
+    val gridState = rememberLazyGridState()
+    val orderedIds = remember(detail.photos) { detail.photos.map { it.id } }
+    var headerPx by remember { mutableIntStateOf(0) }
+    val headerHeight = with(LocalDensity.current) { headerPx.toDp() }
+    val gap = 2.dp
+
+    Box(Modifier.fillMaxSize()) {
+        HazeBackdrop(hazeState, dark) {
+            LazyVerticalGrid(
+                state = gridState,
+                columns = GridCells.Fixed(3),
+                // Press and hold a photo, then glide over others to select them. Photos that can't be uploaded
+                // (already uploaded / uploading / album left out) are skipped.
+                modifier = Modifier.fillMaxSize().gridDragSelect(
+                    gridState = gridState,
+                    orderedIds = orderedIds,
+                    isSelectable = { it in pending },
+                    selection = { chosen },
+                    onSelectionChange = onSelectAll,
+                    onTap = { id -> if (id in pending) onTogglePhoto(id) },
+                    selecting = { selecting },
+                    topInset = headerHeight,
+                ),
+                contentPadding = PaddingValues(
+                    top = headerHeight + 4.dp,
+                    bottom = bottomInset + 24.dp + if (selecting) 130.dp else 0.dp,
+                ),
+                horizontalArrangement = Arrangement.spacedBy(gap),
+                verticalArrangement = Arrangement.spacedBy(gap),
+            ) {
+                if (!album.included) {
+                    item(key = "left_out", span = { GridItemSpan(maxLineSpan) }) {
+                        Row(
+                            Modifier
+                                .padding(horizontal = 16.dp, vertical = 6.dp)
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(16.dp))
+                                .background(MaterialTheme.colorScheme.surfaceVariant)
+                                .padding(start = 16.dp, end = 8.dp, top = 6.dp, bottom = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                "This album is left out, so its photos can't be uploaded.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.weight(1f),
+                            )
+                            TextButton(onClick = onInclude) { Text("Include") }
+                        }
+                    }
+                }
+
+                items(detail.photos, key = { it.id }) { photo ->
+                    UploadPickCell(
+                        photo = photo,
+                        selected = photo.id in chosen,
+                        selectable = photo.id in pending,
+                        uploaded = photo.id in detail.uploadedIds,
+                        uploading = photo.id in detail.uploadingIds,
+                        onToggle = { onTogglePhoto(photo.id) },
+                    )
+                }
+            }
+        }
+
+        HeaderContainer(
+            hazeState = hazeState,
+            modifier = Modifier.align(Alignment.TopCenter).onSizeChanged { headerPx = it.height },
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                GlassIconButton(R.drawable.rounded_arrow_back_ios_24, "Back", dark, onBack)
+                Spacer(Modifier.width(12.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        album.name,
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        when {
+                            !album.included -> "Left out of upload"
+                            pending.isEmpty() -> "Everything here is uploaded"
+                            else -> "${plural(pending.size, "photo")} waiting to upload"
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f),
+                    )
+                }
+                if (pending.isNotEmpty()) {
+                    GlassPill(dark, onClick = { if (allSelected) onClear() else onSelectAll(pending) }) {
+                        Text(if (allSelected) "Clear" else "Select all", style = MaterialTheme.typography.labelLarge)
+                    }
+                }
+            }
+        }
+
+        AnimatedVisibility(
+            visible = selecting,
+            modifier = Modifier.align(Alignment.TopCenter).padding(top = headerHeight + 8.dp),
+            enter = fadeIn() + slideInVertically { -it },
+            exit = fadeOut() + slideOutVertically { -it },
+        ) {
+            SelectionCountPill(hazeState = hazeState, count = chosen.size, isDark = dark, onClose = onClear)
+        }
+
+        SelectionActionBar(
+            hazeState = hazeState,
+            visible = selecting,
+            isDark = dark,
+            bottomInset = bottomInset,
+            fillWidth = false,
+            modifier = Modifier.align(Alignment.BottomCenter),
+        ) {
+            BarAction(
+                R.drawable.rounded_cloud_upload_24,
+                if (locked) "Checking…" else "Upload",
+                enabled = !locked,
+                onClick = { onUpload(chosen) },
+            )
+        }
+    }
+}
+
+@Composable
+private fun UploadPickCell(
+    photo: MediaImage,
+    selected: Boolean,
+    /** Can still be uploaded: shows the selection circle and reacts to taps. */
+    selectable: Boolean,
+    uploaded: Boolean,
+    uploading: Boolean,
+    onToggle: () -> Unit,
+) {
+    val dim by animateFloatAsState(if (selected) 0.4f else 0f, label = "selectDim")
+    // Taps and press-and-hold are handled by the grid's gridDragSelect; onToggle is only for accessibility.
+    Box(
+        Modifier
+            .aspectRatio(1f)
+            .then(if (selectable) Modifier.semantics { semanticsOnClick { onToggle(); true } } else Modifier),
+    ) {
+        Box(Modifier.fillMaxSize()) {
+            val unavailable = !selectable && !uploaded && !uploading   // e.g. the album is left out
+            MediaThumbnail(photo.uri, Modifier.fillMaxSize().alpha(if (unavailable) 0.4f else 1f), photo.name)
+        }
+        // Selected: the photo just dims (no shrinking); the circle in the corner shows the selection
+        if (dim > 0f) Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = dim)))
+        if (uploading) UploadingOverlay()
+        if (uploaded) {
+            Box(
+                Modifier.align(Alignment.BottomEnd).padding(6.dp).size(18.dp).clip(CircleShape).background(Mint),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(painterResource(R.drawable.rounded_check_24), "Uploaded", Modifier.size(12.dp), tint = OnNavyButtonText)
+            }
+        }
+        if (selectable) SelectionBadge(selected, Modifier.align(Alignment.TopStart).padding(6.dp))
     }
 }

@@ -15,6 +15,9 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.ui.draw.rotate
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.BorderStroke
@@ -73,6 +76,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
@@ -97,6 +101,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.lerp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.window.DialogWindowProvider
+import androidx.compose.runtime.SideEffect
+import androidx.compose.ui.platform.LocalView
+import androidx.core.view.WindowCompat
 import androidx.exifinterface.media.ExifInterface
 import coil.compose.AsyncImage
 import com.example.vaku.R
@@ -104,6 +112,7 @@ import com.example.vaku.data.MediaImage
 import com.example.vaku.ui.presentation.collections_screen.TRASH_RETENTION_DAYS
 import com.example.vaku.ui.theme.Mint
 import dev.chrisbanes.haze.HazeState
+import dev.chrisbanes.haze.rememberHazeState
 import dev.chrisbanes.haze.hazeSource
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -124,6 +133,60 @@ private val BottomControlSize = 52.dp
 private val HideRed = Color(0xFFE5484D)
 
 private enum class ViewerAction { Upload, Delete, Hide }
+
+private val StarGold = Color(0xFFFFC83D)
+
+/** "Rating >" row of the three-dot menu. The arrow turns down and five stars open below it. */
+@Composable
+private fun SetRatingMenuItem(
+    expanded: Boolean,
+    rating: Int,
+    onToggle: () -> Unit,
+    onRate: (Int) -> Unit,
+) {
+    val arrow by animateFloatAsState(if (expanded) 90f else 0f, tween(200), label = "ratingArrow")
+    DropdownMenuItem(
+        modifier = Modifier.padding(horizontal = 12.dp),
+        text = {
+            // "Set Rating" until the photo has one, then just "Rating"
+            Text(
+                if (rating > 0) "Rating" else "Set Rating",
+                color = Color.White,
+                style = MaterialTheme.typography.bodyLarge,
+            )
+        },
+        leadingIcon = {
+            Icon(painterResource(R.drawable.rounded_star_24), null, Modifier.size(20.dp), tint = Color.White.copy(alpha = 0.85f))
+        },
+        trailingIcon = {
+            Icon(
+                painterResource(R.drawable.outline_chevron_right_24),
+                if (expanded) "Hide stars" else "Show stars",
+                Modifier.size(20.dp).rotate(arrow),
+                tint = Color.White.copy(alpha = 0.85f),
+            )
+        },
+        onClick = onToggle,
+    )
+    AnimatedVisibility(visible = expanded, enter = expandVertically() + fadeIn(), exit = shrinkVertically() + fadeOut()) {
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 12.dp),
+            horizontalArrangement = Arrangement.Center,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            for (star in 1..5) {
+                IconButton(onClick = { onRate(star) }, modifier = Modifier.size(36.dp)) {
+                    Icon(
+                        painterResource(R.drawable.rounded_star_24),
+                        contentDescription = if (star == 1) "Rate 1 star" else "Rate $star stars",
+                        modifier = Modifier.size(24.dp),
+                        tint = if (star <= rating) StarGold else Color.White.copy(alpha = 0.3f),
+                    )
+                }
+            }
+        }
+    }
+}
 
 /**
  * Full-screen viewer: pinch / double-tap zoom, tap to hide the controls, swipe up (or tap the info icon) for details.
@@ -148,6 +211,7 @@ fun PhotoViewer(
     onUpload: ((MediaImage) -> Unit)? = null,
     onDelete: ((MediaImage) -> Unit)? = null,
     onHide: ((MediaImage) -> Unit)? = null,
+    ratingViewModel: ViewerRatingViewModel = androidx.hilt.navigation.compose.hiltViewModel(),
 ) {
     if (photos.isEmpty()) {
         LaunchedEffect(Unit) { onDismiss() }
@@ -155,12 +219,15 @@ fun PhotoViewer(
     }
     val context = LocalContext.current
     val pagerState = rememberPagerState(initialPage = startIndex.coerceIn(0, photos.lastIndex)) { photos.size }
-    val hazeState = remember { HazeState() }
+    val hazeState = rememberHazeState()
 
     var controlsVisible by remember { mutableStateOf(true) }
     var zoomed by remember { mutableStateOf(false) }
     var showInfo by remember { mutableStateOf(false) }
     var menuOpen by remember { mutableStateOf(false) }
+    var ratingOpen by remember { mutableStateOf(false) }
+    LaunchedEffect(menuOpen) { if (!menuOpen) ratingOpen = false }
+    var showWallpaper by remember { mutableStateOf(false) }
     var pendingAction by remember { mutableStateOf<ViewerAction?>(null) }
 
     var toast by remember { mutableStateOf<String?>(null) }
@@ -186,6 +253,9 @@ fun PhotoViewer(
 
     val current = photos[pagerState.currentPage.coerceIn(0, photos.lastIndex)]
 
+    val ratingsEnabled by ratingViewModel.enabled.collectAsStateWithLifecycle()
+    val ratings by ratingViewModel.ratings.collectAsStateWithLifecycle()
+
     // Info is loaded only while the panel is open
     val details by produceState<PhotoDetails?>(initialValue = null, current.id, showInfo) {
         value = null
@@ -200,6 +270,32 @@ fun PhotoViewer(
         onDismissRequest = { if (showInfo) showInfo = false else onDismiss() },
         properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
     ) {
+        // A Dialog is its own window, so it does not inherit the activity's edge-to-edge setup: make this window
+        // full screen and draw behind the (transparent) status and navigation bars too.
+        val dialogWindow = (LocalView.current.parent as? DialogWindowProvider)?.window
+        SideEffect {
+            dialogWindow?.let { w ->
+                w.setLayout(
+                    android.view.ViewGroup.LayoutParams.MATCH_PARENT,
+                    android.view.ViewGroup.LayoutParams.MATCH_PARENT,
+                )
+                WindowCompat.setDecorFitsSystemWindows(w, false)
+                w.statusBarColor = android.graphics.Color.TRANSPARENT
+                w.navigationBarColor = android.graphics.Color.TRANSPARENT
+                if (Build.VERSION.SDK_INT >= 28) {
+                    w.attributes = w.attributes.also {
+                        it.layoutInDisplayCutoutMode =
+                            android.view.WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+                    }
+                }
+                // The viewer is black: light status / navigation icons
+                WindowCompat.getInsetsController(w, w.decorView).apply {
+                    isAppearanceLightStatusBars = false
+                    isAppearanceLightNavigationBars = false
+                }
+            }
+        }
+
         Box(Modifier.fillMaxSize().background(Color.Black)) {
             // The photo is the blur source for the glass bars (background drawn inside the source)
             Box(Modifier.fillMaxSize().hazeSource(state = hazeState).background(Color.Black)) {
@@ -228,6 +324,9 @@ fun PhotoViewer(
                                 showInfo = true
                             }
                         },
+                        onSwipeDown = {
+                            if (page == pagerState.currentPage && !showInfo) onDismiss()
+                        },
                         onZoomChanged = { z ->
                             if (page == pagerState.currentPage) {
                                 zoomed = z
@@ -238,17 +337,23 @@ fun PhotoViewer(
                 }
             }
 
-            // ── Back: ALWAYS visible, even when the controls are hidden or the photo is zoomed in ──
-            ViewerRoundButton(
-                iconRes = R.drawable.rounded_arrow_back_ios_24,
-                description = "Back",
-                onClick = onDismiss,
-                iconNudge = 3.dp,
+            // ── Back (hides with the controls; swipe down or the system back gesture still close the viewer) ──
+            AnimatedVisibility(
+                visible = controlsVisible,
                 modifier = Modifier
                     .align(Alignment.TopStart)
                     .statusBarsPadding()
                     .padding(start = 16.dp, top = 8.dp),
-            )
+                enter = fadeIn(),
+                exit = fadeOut(),
+            ) {
+                ViewerRoundButton(
+                    iconRes = R.drawable.rounded_arrow_back_ios_24,
+                    description = "Back",
+                    onClick = onDismiss,
+                    iconNudge = 3.dp,
+                )
+            }
 
             // ── Counter (hides with the controls) ──
             AnimatedVisibility(
@@ -310,6 +415,19 @@ fun PhotoViewer(
                             menuOpen = false
                             val ok = copyPhoto(context, current)
                             showToast(if (ok) "Photo copied" else "Couldn't copy this photo")
+                        }
+                        ViewerMenuItem("Set as wallpaper", R.drawable.rounded_wallpaper_24) {
+                            menuOpen = false
+                            showWallpaper = true
+                        }
+                        // Only while switched on in Profile > Star ratings
+                        if (ratingsEnabled) {
+                            SetRatingMenuItem(
+                                expanded = ratingOpen,
+                                rating = ratings[current.id] ?: 0,
+                                onToggle = { ratingOpen = !ratingOpen },
+                                onRate = { ratingViewModel.rate(current.id, it) },
+                            )
                         }
                         if (onHide != null) {
                             ViewerMenuItem("Hide", R.drawable.rounded_lock_24) {
@@ -469,6 +587,14 @@ fun PhotoViewer(
                 InfoPanel(photo = current, details = details, onClose = { showInfo = false })
             }
         }
+    }
+
+    if (showWallpaper) {
+        WallpaperEditor(
+            photo = current,
+            onDismiss = { showWallpaper = false },
+            onResult = { showToast(it) },
+        )
     }
 
     pendingAction?.let { action ->
@@ -966,7 +1092,7 @@ private fun DetailRows(rows: List<Pair<String, String>>) {
 
 /**
  * Pinch to zoom (1x to 5x) around the fingers, drag to pan, double-tap to zoom in and out,
- * swipe up with one finger at 1x to open the details.
+ * swipe up with one finger at 1x to open the details, swipe down to close.
  *
  *  - one finger at 1x is NOT consumed horizontally, so you can still swipe to the next photo
  *  - the zoom is kept around the fingers, and the photo can't be dragged out of view
@@ -978,6 +1104,7 @@ private fun ZoomableImage(
     contentDescription: String?,
     onTap: () -> Unit,
     onSwipeUp: () -> Unit,
+    onSwipeDown: () -> Unit,
     onZoomChanged: (Boolean) -> Unit,
 ) {
     var scale by remember { mutableFloatStateOf(1f) }
@@ -996,7 +1123,7 @@ private fun ZoomableImage(
     Box(
         Modifier
             .fillMaxSize()
-            // Swipe up (single finger, not zoomed) -> details. Only vertical movement is consumed,
+            // Swipe up (single finger, not zoomed) -> details, swipe down -> close. Only vertical movement is consumed,
             // so the pager's horizontal swipe is untouched.
             .pointerInput(Unit) {
                 val threshold = 56.dp.toPx()
@@ -1009,9 +1136,9 @@ private fun ZoomableImage(
                         if (event.changes.size > 1 || scale > 1.01f || event.changes.any { it.isConsumed }) break
                         val change = event.changes.first()
                         total += change.positionChange()
-                        if (!fired && -total.y > threshold && abs(total.y) > abs(total.x) * 1.5f) {
+                        if (!fired && abs(total.y) > threshold && abs(total.y) > abs(total.x) * 1.5f) {
                             fired = true
-                            onSwipeUp()
+                            if (total.y < 0f) onSwipeUp() else onSwipeDown()
                         }
                         if (fired) change.consume()
                     } while (event.changes.any { it.pressed })

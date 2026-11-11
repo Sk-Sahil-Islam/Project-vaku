@@ -66,10 +66,9 @@ import com.example.vaku.ui.presentation.common.GlassIconButton
 import com.example.vaku.ui.presentation.common.MediaThumbnail
 import com.example.vaku.ui.presentation.common.PhotoViewer
 import com.example.vaku.ui.presentation.common.glass
+import com.example.vaku.ui.presentation.common.hazeHeaderBlur
+import com.example.vaku.ui.presentation.common.rememberHeaderBlurStyle
 import dev.chrisbanes.haze.HazeState
-import dev.chrisbanes.haze.HazeStyle
-import dev.chrisbanes.haze.HazeTint
-import dev.chrisbanes.haze.hazeEffect
 import dev.chrisbanes.haze.hazeSource
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue as setStateValue
@@ -256,21 +255,14 @@ private fun SearchHeader(
     focusRequester: FocusRequester,
     modifier: Modifier = Modifier,
 ) {
-    val colors = MaterialTheme.colorScheme
+    val headerBlurStyle = rememberHeaderBlurStyle()
 
     Box(
         modifier
             .fillMaxWidth()
             // Real blur of whatever scrolls behind the header (status bar area included)
             .blockTouchesBehind()
-            .hazeEffect(
-                state = hazeState,
-                style = HazeStyle(
-                    blurRadius = 8.dp,
-                    tint = HazeTint(colors.background.copy(alpha = 0.55f)),
-                    noiseFactor = -1f,
-                ),
-            ),
+            .hazeHeaderBlur(hazeState, headerBlurStyle),
     ) {
         Row(
             Modifier

@@ -20,6 +20,8 @@ data class ProfileUiState(
     val email: String? = null,
     /** "Upload on Wi-Fi only". */
     val wifiOnly: Boolean = false,
+    /** 5-star ratings in the photo viewer. Off by default. */
+    val ratingsEnabled: Boolean = false,
 ) {
     val hasEmail: Boolean get() = !email.isNullOrBlank()
 
@@ -35,8 +37,15 @@ class ProfileViewModel @Inject constructor(
     val uiState: StateFlow<ProfileUiState> = combine(
         pref.observeUserEmail(),
         pref.observeWifiOnlyUploads(),
-    ) { email, wifiOnly -> ProfileUiState(loaded = true, email = email, wifiOnly = wifiOnly) }
+        pref.observeRatingsEnabled(),
+    ) { email, wifiOnly, ratings ->
+        ProfileUiState(loaded = true, email = email, wifiOnly = wifiOnly, ratingsEnabled = ratings)
+    }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), ProfileUiState())
+
+    fun setRatingsEnabled(enabled: Boolean) {
+        viewModelScope.launch { pref.setRatingsEnabled(enabled) }
+    }
 
     fun setWifiOnly(enabled: Boolean) {
         viewModelScope.launch { pref.setWifiOnlyUploads(enabled) }
