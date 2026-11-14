@@ -28,6 +28,7 @@ def client():
     # Importing the models registers their tables on Base.metadata.
     from app.models.user import User  # noqa: F401
     from app.models.refresh_token import RefreshToken  # noqa: F401
+    from app.models.image_tag import ImageTag  # noqa: F401
 
     # Fresh, empty tables for every test.
     Base.metadata.drop_all(bind=engine)

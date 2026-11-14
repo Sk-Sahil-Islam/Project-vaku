@@ -200,3 +200,96 @@ def get_all_user_image_ids(user_id: str) -> list[str]:
 
 # Initialize the collection when the service module is loaded.
 ensure_collection()
+
+def rekey_images(
+    user_id: str,
+    items: list[tuple[str, str, str | None]],
+) -> list[str]:
+    """Give photos a new hash, keeping their embedding.
+
+    `items` = (old_sha, new_sha, filename or None). Returns one status per item:
+    "rekeyed", "renamed", "already_done" or "not_found".
+
+    Why this exists: the app can edit a photo in place (remove metadata, add a location). The bytes, and so the SHA-256,
+    change, but the pixels do not, so the CLIP embedding is still right. The point id is derived from the hash, so
+    "changing the hash" means: write the same vector under the new id, then delete the old point. Writing first and
+    deleting last means a crash in between can never lose the photo, and a retry finishes the job.
+    """
+    ids: set[str] = set()
+    for old, new, _ in items:
+        ids.add(make_point_id(user_id, old))
+        ids.add(make_point_id(user_id, new))
+
+    found = {
+        str(p.id): p
+        for p in client.retrieve(
+            collection_name=COLLECTION_NAME,
+            ids=list(ids),
+            with_payload=True,
+            with_vectors=True,
+        )
+    }
+
+    upserts: list[models.PointStruct] = []
+    renames: dict[str, str] = {}
+    deletes: list[str] = []
+    planned_new: set[str] = set()
+    statuses: list[str] = []
+
+    for old, new, filename in items:
+        old_id = make_point_id(user_id, old)
+        new_id = make_point_id(user_id, new)
+        old_point = found.get(old_id)
+        new_exists = new_id in found or new_id in planned_new
+
+        if old == new:
+            if old_point is None:
+                statuses.append("not_found")
+            elif filename:
+                renames[old_id] = filename
+                statuses.append("renamed")
+            else:
+                statuses.append("already_done")
+            continue
+
+        if old_point is None:
+            statuses.append("already_done" if new_exists else "not_found")
+            continue
+
+        if not new_exists:
+            payload = dict(old_point.payload or {})
+            upserts.append(
+                models.PointStruct(
+                    id=new_id,
+                    vector=old_point.vector,
+                    payload={
+                        "sha_id": new,
+                        "user_id": str(user_id),
+                        "filename": filename or payload.get("filename"),
+                    },
+                )
+            )
+            planned_new.add(new_id)
+        elif filename and new_id in found:
+            renames[new_id] = filename
+
+        deletes.append(old_id)
+        statuses.append("rekeyed")
+
+    if upserts:
+        client.upsert(collection_name=COLLECTION_NAME, points=upserts, wait=True)
+    for point_id, filename in renames.items():
+        client.set_payload(
+            collection_name=COLLECTION_NAME,
+            payload={"filename": filename},
+            points=[point_id],
+            wait=True,
+        )
+    if deletes:
+        client.delete(
+            collection_name=COLLECTION_NAME,
+            points_selector=models.PointIdsList(points=deletes),
+            wait=True,
+        )
+
+    return statuses
