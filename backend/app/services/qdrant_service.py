@@ -134,7 +134,10 @@ def search_user_images(
     user_id: str,
     embedding: list[float],
     limit: int = 5,
+    min_score: float | None = None,
 ) -> list[dict]:
+    """Best matches of this user's photos. `min_score` (cosine similarity) drops photos that don't really match,
+    so a nonsense query returns nothing instead of `limit` random photos."""
     response = client.query_points(
         collection_name=COLLECTION_NAME,
         query=embedding,
@@ -147,6 +150,7 @@ def search_user_images(
             ]
         ),
         limit=limit,
+        score_threshold=min_score if min_score and min_score > 0 else None,
         with_payload=True,
     )
 

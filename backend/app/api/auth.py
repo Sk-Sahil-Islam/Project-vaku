@@ -4,7 +4,7 @@ from uuid import uuid4
 
 import jwt
 
-from fastapi import APIRouter, Depends, HTTPException, status, BackgroundTasks
+from fastapi import APIRouter, Depends, HTTPException, Request, status, BackgroundTasks
 from jwt.exceptions import InvalidTokenError
 from sqlalchemy import update
 from sqlalchemy.exc import IntegrityError
@@ -12,6 +12,16 @@ from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_user
 from app.core.config import settings
+from app.core.rate_limit import (
+    client_ip,
+    count_attempt,
+    forgot_attempts,
+    login_failures,
+    login_failures_by_ip,
+    register_attempts,
+    reject_if_blocked,
+    verify_attempts,
+)
 from app.core.security import (
     hash_password,
     verify_password,
@@ -95,6 +105,30 @@ def revoke_family(db: Session, family_id: str) -> None:
     )
 
 
+def _was_just_rotated(db: Session, token: RefreshToken) -> bool:
+    """True when `token` was rotated only moments ago and its replacement is still alive.
+
+    That is almost certainly the phone retrying because the answer to the first refresh got lost, not a thief, so the
+    caller hands out a fresh token instead of revoking the login. Outside the grace window (or after a logout, which
+    revokes the replacement too) a replay is treated as theft.
+    """
+    grace = settings.REFRESH_REUSE_GRACE_SECONDS
+    if grace <= 0:
+        return False
+
+    successor = (
+        db.query(RefreshToken)
+        .filter(RefreshToken.family_id == token.family_id, RefreshToken.id > token.id)
+        .order_by(RefreshToken.id.asc())
+        .first()
+    )
+    if successor is None or successor.revoked:
+        return False
+
+    age = (datetime.now(timezone.utc) - _as_utc(successor.created_at)).total_seconds()
+    return age <= grace
+
+
 @router.post(
     "/register",
     response_model=TokenUserResponse,
@@ -102,8 +136,13 @@ def revoke_family(db: Session, family_id: str) -> None:
 )
 def register(
     data: RegisterRequest,
+    request: Request,
     db: Session = Depends(get_db),
 ):
+    ip = client_ip(request)
+    reject_if_blocked(register_attempts, ip)
+    count_attempt(register_attempts, ip)
+
     email = str(data.email).strip().lower()
 
 
@@ -143,11 +182,17 @@ def register(
 @router.post("/login", response_model=TokenUserResponse)
 def login(
     data: LoginRequest,
+    request: Request,
     db: Session = Depends(get_db),
 ):
-    user = db.query(User).filter(
-        User.email == str(data.email).strip().lower()
-    ).first()
+    email = str(data.email).strip().lower()
+    ip = client_ip(request)
+    person_key = email
+    # Checked before the (slow) password hashing, so guessing can't tie the server up either
+    reject_if_blocked(login_failures, person_key)
+    reject_if_blocked(login_failures_by_ip, ip)
+
+    user = db.query(User).filter(User.email == email).first()
 
     # Always run exactly one Argon2 verification, even when the user
     # doesn't exist, so response time doesn't reveal which emails are
@@ -156,11 +201,14 @@ def login(
     password_ok = verify_password(data.password, hash_to_check)
 
     if user is None or not password_ok:
+        count_attempt(login_failures, person_key)
+        count_attempt(login_failures_by_ip, ip)
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Incorrect email or password",
         )
 
+    login_failures.reset(person_key)
     tokens = issue_token_pair(user, db)
     db.commit()
 
@@ -210,6 +258,15 @@ def refresh_tokens(
     family_id = stored_token.family_id
 
     if stored_token.revoked:
+        # Rotated a moment ago and its replacement is alive: the phone is retrying a refresh whose answer got lost.
+        if _was_just_rotated(db, stored_token):
+            user = db.query(User).filter(User.id == user_id).first()
+            if user is None:
+                raise invalid_token
+            tokens = issue_token_pair(user, db, family_id=family_id)
+            db.commit()
+            return tokens
+
         # Reuse detected: this token was already rotated (or logged out).
         # Someone may have stolen it, so kill the whole family.
         revoke_family(db, family_id)
@@ -235,8 +292,12 @@ def refresh_tokens(
     )
 
     if result.rowcount != 1:
-        # Lost the race: another request already rotated this token.
-        # That is indistinguishable from a replay, so treat it as one.
+        # Lost the race: another request already rotated this token. Within the grace window that is the phone
+        # sending the same refresh twice; otherwise it is indistinguishable from a replay, so treat it as one.
+        if _was_just_rotated(db, stored_token):
+            tokens = issue_token_pair(user, db, family_id=family_id)
+            db.commit()
+            return tokens
         revoke_family(db, family_id)
         db.commit()
         raise invalid_token
@@ -300,8 +361,13 @@ def _invalid_code() -> HTTPException:
 def forgot_password(
     data: ForgotPasswordRequest,
     background_tasks: BackgroundTasks,
+    request: Request,
     db: Session = Depends(get_db),
 ):
+    ip = client_ip(request)
+    reject_if_blocked(forgot_attempts, ip)
+    count_attempt(forgot_attempts, ip)
+
     response = DetailResponse(detail=FORGOT_PASSWORD_MESSAGE)
 
     email = str(data.email).strip().lower()
@@ -352,9 +418,14 @@ def forgot_password(
 @router.post("/verify-reset-code", response_model=VerifyResetCodeResponse)
 def verify_reset_code(
     data: VerifyResetCodeRequest,
+    request: Request,
     db: Session = Depends(get_db),
 ):
     email = str(data.email).strip().lower()
+    verify_key = email
+    reject_if_blocked(verify_attempts, verify_key)
+    count_attempt(verify_attempts, verify_key)
+
     user = db.query(User).filter(User.email == email).first()
 
     if user is None:
@@ -379,8 +450,16 @@ def verify_reset_code(
         db.commit()
         raise _invalid_code()
 
-    # Count the attempt before checking, so a wrong guess is always recorded.
-    record.attempts += 1
+    # Count the attempt before checking, so a wrong guess is always recorded. Counted IN THE DATABASE
+    # (attempts = attempts + 1): reading the number, adding one in Python and writing it back loses attempts when
+    # many requests arrive together (SQLite ignores FOR UPDATE), which would let a guesser exceed the limit.
+    db.execute(
+        update(PasswordResetCode)
+        .where(PasswordResetCode.id == record.id)
+        .values(attempts=PasswordResetCode.attempts + 1)
+        .execution_options(synchronize_session=False)
+    )
+    db.refresh(record)
 
     if record.attempts > settings.PASSWORD_RESET_MAX_ATTEMPTS:
         record.used = True

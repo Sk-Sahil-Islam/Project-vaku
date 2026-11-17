@@ -1,4 +1,3 @@
-
 from pydantic import BaseModel, Field, ConfigDict, EmailStr
 
 
@@ -37,14 +36,11 @@ class ForgotPasswordRequest(BaseModel):
     email: EmailStr
 
 
-class ResetPasswordRequest(BaseModel):
-    token: str = Field(min_length=1, max_length=512)
-    new_password: str = Field(min_length=8, max_length=128)
-
 
 class ChangePasswordRequest(BaseModel):
     current_password: str = Field(min_length=1, max_length=128)
-    new_password: str = Field(min_length=8, max_length=128)\
+    new_password: str = Field(min_length=8, max_length=128)
+
 
 class DetailResponse(BaseModel):
     detail: str
@@ -60,5 +56,5 @@ class VerifyResetCodeResponse(BaseModel):
 
 
 class ResetPasswordRequest(BaseModel):
-    reset_token: str
+    reset_token: str = Field(min_length=1, max_length=512)
     new_password: str = Field(min_length=8, max_length=128)

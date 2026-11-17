@@ -5,7 +5,8 @@ from fastapi import FastAPI
 
 from app.api.auth import router as auth_router
 from app.api.image_meta import router as image_meta_router
-from app.api.images import router as images_router
+from app.api.images import MAX_FILE_SIZE, MAX_FILES_PER_REQUEST, router as images_router
+from app.core.upload_limit import UploadSizeLimitMiddleware
 from app.db.database import Base, engine
 from app.services.token_cleanup import refresh_token_cleanup_loop
 
@@ -39,6 +40,8 @@ app = FastAPI(
 )
 
 app.include_router(auth_router)
+# A full request (16 images of 10 MB) plus a little for the form fields; anything bigger is refused unread
+app.add_middleware(UploadSizeLimitMiddleware, max_bytes=MAX_FILES_PER_REQUEST * MAX_FILE_SIZE + 1024 * 1024)
 app.include_router(images_router)
 app.include_router(image_meta_router)
 

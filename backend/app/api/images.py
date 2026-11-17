@@ -19,6 +19,7 @@ from fastapi.concurrency import run_in_threadpool
 from PIL import Image
 
 from app.api.deps import get_current_user
+from app.core.config import settings
 from app.models.user import User
 from app.schemas.image import (
     ImageCheckRequest,
@@ -466,6 +467,7 @@ async def search_images(
         user_id=str(current_user.id),
         embedding=text_embedding,
         limit=request.limit,
+        min_score=settings.SEARCH_MIN_SCORE,
     )
 
     return ImageSearchResponse(
