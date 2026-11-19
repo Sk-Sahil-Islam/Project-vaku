@@ -1,5 +1,6 @@
 package com.example.vaku.ui.presentation.common
 
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
@@ -10,10 +11,12 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
@@ -24,22 +27,26 @@ import androidx.compose.ui.unit.dp
 import com.example.vaku.ui.theme.AccentGradient
 import com.example.vaku.R
 
-/** Vaku mark: a rounded gradient tile with a spark. Swap for your real logo asset later. */
+/** Vaku mark: the real app logo (launcher background + foreground) clipped to a rounded tile. */
 @Composable
 fun VakuLogo(size: Dp = 56.dp, modifier: Modifier = Modifier) {
     Box(
         modifier
             .size(size)
-            .clip(RoundedCornerShape(size * 0.3f))
-            .background(AccentGradient),
-        contentAlignment = Alignment.Center,
+            .clip(RoundedCornerShape(size * 0.3f)),
     ) {
-        Icon(
-            //Icons.Rounded.AutoAwesome,
-            painterResource(R.drawable.outline_auto_awesome_motion_24),
+        Image(
+            painterResource(R.drawable.ic_launcher_background),
+            contentDescription = null,
+            modifier = Modifier.fillMaxSize(),
+            contentScale = ContentScale.Crop,
+        )
+        // The adaptive-icon foreground keeps the mark inside a safe zone, so scale it up to fill the tile.
+        Image(
+            painterResource(R.drawable.ic_launcher_foreground),
             contentDescription = "Vaku",
-            tint = Color.White,
-            modifier = Modifier.size(size * 0.54f),
+            modifier = Modifier.fillMaxSize().scale(1.35f),
+            contentScale = ContentScale.Crop,
         )
     }
 }
@@ -113,57 +120,6 @@ fun PrimaryButton(
             )
         } else {
             Text(text, style = MaterialTheme.typography.labelLarge)
-        }
-    }
-}
-
-// ---- Placeholder photo tile (replace the Box background with Coil's AsyncImage) ----
-private val tilePalette = listOf(
-    Color(0xFF1C3FA0) to Color(0xFF6BB3FF),
-    Color(0xFF0A1F5C) to Color(0xFF3DDBB0),
-    Color(0xFF3B2A8F) to Color(0xFF8FB8FF),
-    Color(0xFF0F4C81) to Color(0xFFB5E3FF),
-    Color(0xFF102A7A) to Color(0xFFFFB38A),
-    Color(0xFF14224F) to Color(0xFF6BB3FF),
-)
-
-@Composable
-fun PhotoTile(
-    seed: Int,
-    modifier: Modifier = Modifier,
-    badge: String? = null,
-    corner: Dp = 18.dp,
-) {
-    val (a, b) = tilePalette[seed % tilePalette.size]
-    Box(
-        modifier
-            .clip(RoundedCornerShape(corner))
-            .background(Brush.linearGradient(listOf(a, b))),
-    ) {
-        Icon(
-            //Icons.Rounded.Image,
-            painterResource(R.drawable.rounded_person_24),
-            contentDescription = null,
-            tint = Color.White.copy(alpha = 0.35f),
-            modifier = Modifier
-                .align(Alignment.Center)
-                .size(32.dp),
-        )
-        if (badge != null) {
-            Surface(
-                color = Color.Black.copy(alpha = 0.45f),
-                contentColor = Color.White,
-                shape = CircleShape,
-                modifier = Modifier
-                    .align(Alignment.BottomStart)
-                    .padding(8.dp),
-            ) {
-                Text(
-                    badge,
-                    style = MaterialTheme.typography.labelMedium,
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-                )
-            }
         }
     }
 }

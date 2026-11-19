@@ -25,6 +25,9 @@ class VakuPrefImpl @Inject constructor(
         private val DARK_THEME_KEY = booleanPreferencesKey("dark_theme")
         private val HOME_LAYOUT_KEY = stringPreferencesKey("home_layout")
         private val RATINGS_ENABLED_KEY = booleanPreferencesKey("ratings_enabled")
+        private val TAGS_ENABLED_KEY = booleanPreferencesKey("tags_enabled")
+        private val TAG_SYNC_ENABLED_KEY = booleanPreferencesKey("tag_sync_enabled")
+        private val METADATA_REMOVAL_KEY = booleanPreferencesKey("metadata_removal_enabled")
     }
 
     override suspend fun saveAccessToken(token: String) {
@@ -140,5 +143,26 @@ class VakuPrefImpl @Inject constructor(
 
     override suspend fun setRatingsEnabled(enabled: Boolean) {
         dataStore.edit { it[RATINGS_ENABLED_KEY] = enabled }
+    }
+
+    override fun observeTagsEnabled(): Flow<Boolean> =
+        dataStore.data.map { it[TAGS_ENABLED_KEY] ?: false }
+
+    override suspend fun setTagsEnabled(enabled: Boolean) {
+        dataStore.edit { it[TAGS_ENABLED_KEY] = enabled }
+    }
+
+    override fun observeTagSyncEnabled(): Flow<Boolean> =
+        dataStore.data.map { it[TAG_SYNC_ENABLED_KEY] ?: true }
+
+    override suspend fun setTagSyncEnabled(enabled: Boolean) {
+        dataStore.edit { it[TAG_SYNC_ENABLED_KEY] = enabled }
+    }
+
+    override fun observeMetadataRemovalEnabled(): Flow<Boolean> =
+        dataStore.data.map { it[METADATA_REMOVAL_KEY] ?: false }
+
+    override suspend fun setMetadataRemovalEnabled(enabled: Boolean) {
+        dataStore.edit { it[METADATA_REMOVAL_KEY] = enabled }
     }
 }

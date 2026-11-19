@@ -82,6 +82,9 @@ abstract class PhotoHashDao {
     @Query("SELECT mediaId, sha256 FROM photo_hash WHERE sha256 IN (:hashes)")
     abstract suspend fun mediaIdsForHashes(hashes: List<String>): List<HashMedia>
 
+    @Query("SELECT mediaId, sha256 FROM photo_hash WHERE mediaId IN (:ids)")
+    abstract suspend fun hashesForMediaIds(ids: List<Long>): List<HashMedia>
+
     /** Server hashes that no photo on this phone has any more. */
     @Query("DELETE FROM server_hash WHERE sha256 NOT IN (SELECT sha256 FROM photo_hash)")
     abstract suspend fun pruneServer()
@@ -94,6 +97,14 @@ abstract class PhotoHashDao {
         (sent - existing.toSet()).chunked(500).forEach { deleteServer(it) }
         insertServer(existing.map { ServerHashEntity(it) })
         sent.chunked(500).forEach { markChecked(it) }
+    }
+
+    /** A photo was edited in place: new hash for the same MediaStore id. The old server hash goes if no photo has it. */
+    @Transaction
+    open suspend fun replaceHash(entity: PhotoHashEntity, onServer: Boolean) {
+        upsert(listOf(entity))
+        if (onServer) insertServer(listOf(ServerHashEntity(entity.sha256)))
+        pruneServer()
     }
 
     @Transaction

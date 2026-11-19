@@ -12,6 +12,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import com.example.vaku.ui.splash.AnimatedVakuLogo
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -103,8 +105,18 @@ fun LoadingBox(modifier: Modifier = Modifier) {
     Box(modifier.fillMaxSize(), contentAlignment = Alignment.Center) { AnimatedVakuLogo(Modifier.size(88.dp)) }
 }
 
+/**
+ * An empty / "nothing found" state. Give it [actionLabel] + [onAction] when there is something the person can do
+ * right here (clear a filter, add photos ...): a dead end with a way out is much better than a dead end with a hint.
+ */
 @Composable
-fun CenteredMessage(title: String, body: String, modifier: Modifier = Modifier) {
+fun CenteredMessage(
+    title: String,
+    body: String,
+    modifier: Modifier = Modifier,
+    actionLabel: String? = null,
+    onAction: (() -> Unit)? = null,
+) {
     Column(
         modifier.fillMaxSize().padding(32.dp),
         verticalArrangement = Arrangement.Center,
@@ -118,5 +130,9 @@ fun CenteredMessage(title: String, body: String, modifier: Modifier = Modifier) 
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.Center,
         )
+        if (actionLabel != null && onAction != null) {
+            Spacer(Modifier.height(16.dp))
+            FilledTonalButton(onClick = onAction, shape = CircleShape) { Text(actionLabel) }
+        }
     }
 }

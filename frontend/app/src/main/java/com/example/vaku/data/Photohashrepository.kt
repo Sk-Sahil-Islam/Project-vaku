@@ -153,6 +153,27 @@ class PhotoHashRepository @Inject constructor(
         wanted.flatMap { byHash[it].orEmpty() }.distinct()
     }
 
+    /**
+     * The photo with this MediaStore id was edited in place (metadata removed, location added): store its new hash.
+     * [onServer] = the server has (now) the photo under the new hash, so it keeps counting as synced.
+     */
+    suspend fun replaceHash(mediaId: Long, sha256: String, fileSize: Long, dateModified: Long, onServer: Boolean) =
+        withContext(Dispatchers.IO) {
+            dao.replaceHash(PhotoHashEntity(mediaId, sha256, fileSize, dateModified, checked = onServer), onServer)
+        }
+
+    /** SHA-256 of local photos by MediaStore id. Photos that are not hashed yet are missing from the result. */
+    suspend fun hashesForMediaIds(ids: Collection<Long>): Map<Long, String> = withContext(Dispatchers.IO) {
+        ids.distinct().chunked(500).flatMap { dao.hashesForMediaIds(it) }.associate { it.mediaId to it.sha256 }
+    }
+
+    /** Local photos by server sha id (photos with identical bytes all match). */
+    suspend fun mediaIdsBySha(shaIds: Collection<String>): Map<String, List<Long>> = withContext(Dispatchers.IO) {
+        shaIds.map { it.trim().lowercase() }.distinct().chunked(500)
+            .flatMap { dao.mediaIdsForHashes(it) }
+            .groupBy({ it.sha256 }, { it.mediaId })
+    }
+
     private companion object {
         const val TAG = "PhotoHashRepository"
         const val FLUSH_EVERY = 25

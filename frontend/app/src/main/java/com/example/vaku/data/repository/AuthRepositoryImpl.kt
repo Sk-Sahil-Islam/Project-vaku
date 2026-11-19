@@ -101,8 +101,9 @@ class AuthRepositoryImpl(
         try {
             val response = authApi.logout(RefreshTokenRequest(refreshToken))
 
-            if (response.isSuccessful && response.body() != null) {
-                val logoutResponse = response.body()!!
+            // The server answers 204 (no body), which is a success: only the status counts
+            if (response.isSuccessful) {
+                val logoutResponse = response.body() ?: LogoutResponse(detail = "Logged out")
 
                 // Clear all authentication-related data on successful logout
                 pref.clearAccessToken()

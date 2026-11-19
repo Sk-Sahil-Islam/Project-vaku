@@ -1879,7 +1879,7 @@ private fun AlbumDetail(
         val close = { confirm = null }
         when (action) {
             DetailAction.Hide -> ConfirmDialog(
-                iconRes = R.drawable.rounded_lock_24,
+                iconRes = R.drawable.rounded_visibility_off_24,
                 title = "Hide $what?",
                 message = if (isSignedIn) "They will disappear from your gallery and search, and won't be uploaded."
                 else "They will disappear from your gallery.",
@@ -2013,7 +2013,12 @@ private fun AlbumDetail(
                                     inHiddenAlbum -> CenteredMessage("Nothing hidden yet", "Photos you hide move here, and stay private.")
                                     inTrash -> CenteredMessage("Nothing here", "Photos you delete stay here for $TRASH_RETENTION_DAYS days.")
                                     utility != null -> CenteredMessage("Nothing here yet", "No photos in ${utility.title} yet.")
-                                    isCustom -> CenteredMessage("Empty collection", "Tap ⋮ and choose Add photos, or select photos in an album and choose Add.")
+                                    isCustom -> CenteredMessage(
+                                        "Empty collection",
+                                        "Add photos from your albums, or select photos in an album and choose Add.",
+                                        actionLabel = "Add photos",
+                                        onAction = onAddPhotos,
+                                    )
                                     else -> CenteredMessage("No photos here", "Everything in this album is in Hidden.")
                                 }
                             }
@@ -2158,7 +2163,7 @@ private fun AlbumDetail(
                     BarAction(R.drawable.rounded_add_24, "Add", onClick = { showPicker = true })
                     BarAction(R.drawable.rounded_favorite_24, "Unfavorite", onClick = { onUnfavorite(ids) })
                     BarAction(
-                        R.drawable.rounded_lock_24, "Hide",
+                        R.drawable.rounded_visibility_off_24, "Hide",
                         onClick = { confirm = DetailAction.Hide to ids },
                     )
                 }
@@ -2167,7 +2172,7 @@ private fun AlbumDetail(
                     BarAction(R.drawable.rounded_share_24, "Share", onClick = { onShare(ids) })
                     BarAction(R.drawable.rounded_add_24, "Add", onClick = { showPicker = true })
                     BarAction(
-                        R.drawable.rounded_lock_24, "Hide",
+                        R.drawable.rounded_visibility_off_24, "Hide",
                         onClick = { confirm = DetailAction.Hide to ids },
                     )
                 }
@@ -2431,5 +2436,3 @@ private fun PhotoCell(
         if (selecting) SelectionBadge(selected, Modifier.align(Alignment.TopStart).padding(6.dp))
     }
 }
-
-// ───────────────────────────── Shared bits ─────────────────────────────

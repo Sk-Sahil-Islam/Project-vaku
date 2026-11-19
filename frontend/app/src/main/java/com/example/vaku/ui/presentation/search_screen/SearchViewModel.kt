@@ -4,7 +4,10 @@ import androidx.compose.runtime.Immutable
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.vaku.common.Resource
+import com.example.vaku.data.ActivityRepository
+import com.example.vaku.data.pref.VakuPref
 import com.example.vaku.data.GalleryRepository
+import com.example.vaku.data.allTagsByUse
 import com.example.vaku.data.MediaImage
 import com.example.vaku.data.PhotoHashRepository
 import com.example.vaku.data.PrivacyRepository
@@ -29,6 +32,7 @@ import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.util.Calendar
 import javax.inject.Inject
@@ -42,14 +46,19 @@ data class SearchUiState(
     val recent: List<String> = emptyList(),
     val suggestions: List<String> = emptyList(),
     val viewerIndex: Int? = null,
+    /** The results belong to the text in the box (it was sent with the search key). While typing something new: false. */
+    val showResults: Boolean = false,
 )
 
 private data class ResultState(val results: List<MediaImage>, val searching: Boolean)
 
+/** The query the person sent with the search key (or by tapping a suggestion). [nonce] lets the same text run again. */
+private data class Submitted(val query: String, val nonce: Int)
+
 /** Outcome of the server search for one (trimmed) query. */
 private sealed interface Remote {
     data object Idle : Remote
-    data object Loading : Remote
+    data class Loading(val query: String) : Remote
     /** [mediaIds] are the LOCAL photos that match, best first. */
     data class Done(val query: String, val mediaIds: List<Long>) : Remote
     /** Not logged in, offline, or the server said no: only the local match is shown. */
@@ -63,25 +72,28 @@ class SearchViewModel @Inject constructor(
     private val privacy: PrivacyRepository,
     private val photos: PhotoRepository,
     private val hashes: PhotoHashRepository,
+    private val activity: ActivityRepository,
     private val authStateManager: AuthStateManager,
+    pref: VakuPref,
 ) : ViewModel() {
+
+    /** Tags are searchable only while they are switched on in Profile. */
+    private val tagsForSearch = combine(activity.tags, pref.observeTagsEnabled()) { tags, on -> if (on) tags else emptyMap() }
 
     private val rawQuery = MutableStateFlow("")
     private val viewerIndex = MutableStateFlow<Int?>(null)
 
-    /** Local text match: instant. */
-    private val localQuery = rawQuery.debounce(LOCAL_DEBOUNCE_MS).distinctUntilChanged()
+    /** Nothing is searched while typing. The search key (or a tapped suggestion / recent search) sets this. */
+    private val submitted = MutableStateFlow(Submitted("", 0))
 
     /**
-     * Server search: POST /images/search, then every returned sha_id is mapped to the photos on THIS phone
-     * that have that hash (Room photo_hash). Results that are not on this phone are dropped.
-     * A newer query cancels the running request.
+     * Server search: POST /images/search, together with the local match, ONLY after the search key was pressed
+     * (or a suggestion / recent search was tapped), never while typing. Every returned sha_id is mapped to the photos on THIS phone that have that
+     * hash (Room photo_hash). Results that are not on this phone are dropped. A newer search cancels the running one.
      */
-    private val remote: Flow<Remote> = rawQuery
-        .debounce(REMOTE_DEBOUNCE_MS)
-        .map { it.trim() }
-        .distinctUntilChanged()
-        .flatMapLatest { q ->
+    private val remote: Flow<Remote> = submitted
+        .flatMapLatest { sub ->
+            val q = sub.query
             flow {
                 if (q.isEmpty()) {
                     emit(Remote.Idle)
@@ -91,7 +103,7 @@ class SearchViewModel @Inject constructor(
                     emit(Remote.Failed(q))
                     return@flow
                 }
-                emit(Remote.Loading)
+                emit(Remote.Loading(q))
                 var response: SearchImagesResponse? = null
                 photos.searchImages(q, SEARCH_LIMIT).collect { r ->
                     if (r is Resource.Success) response = r.data
@@ -112,9 +124,9 @@ class SearchViewModel @Inject constructor(
      * Server matches first (best first), then local text matches that the server did not return.
      * The server only knows photos that were uploaded, so local matches keep the rest searchable.
      */
-    private val resultState = combine(remote, localQuery, gallery.visibleImages) { r, q, images ->
-        val trimmed = q.trim()
-        val local = localMatches(trimmed, images)
+    private val resultState = combine(remote, submitted, gallery.visibleImages, tagsForSearch) { r, sub, images, tags ->
+        val trimmed = sub.query.trim()
+        val local = localMatches(trimmed, images, tags)
         when {
             trimmed.isEmpty() -> ResultState(emptyList(), searching = false)
 
@@ -127,31 +139,51 @@ class SearchViewModel @Inject constructor(
 
             r is Remote.Failed && r.query == trimmed -> ResultState(local, searching = false)
 
-            // Request pending (or typing): show the local matches right away
+            // The server search for this exact text is running: local matches now, server matches when they arrive
+            r is Remote.Loading && r.query == trimmed -> ResultState(local, searching = true)
+
+            // The search was just sent and the server has not answered yet: show the local matches, no "No matches" flash
             else -> ResultState(local, searching = true)
         }
     }.flowOn(Dispatchers.Default)
 
-    private val suggestions = gallery.visibleImages.map { buildSuggestions(it) }.flowOn(Dispatchers.Default)
+    private val suggestions = combine(gallery.visibleImages, tagsForSearch) { images, tags ->
+        buildSuggestions(images, allTagsByUse(tags))
+    }.flowOn(Dispatchers.Default)
 
     val uiState: StateFlow<SearchUiState> = combine(
-        rawQuery, resultState, suggestions, privacy.recentSearches, viewerIndex,
-    ) { query, res, sugg, recent, viewer ->
-        SearchUiState(query, res.results, res.searching, recent, sugg, viewer)
+        combine(rawQuery, submitted) { q, s -> q to s },
+        resultState, suggestions, privacy.recentSearches, viewerIndex,
+    ) { (query, sub), res, sugg, recent, viewer ->
+        // Results only while the box still holds the text that was searched; typing something else brings the suggestions back
+        val showResults = sub.query.isNotEmpty() && sub.query == query.trim()
+        SearchUiState(
+            query = query,
+            results = if (showResults) res.results else emptyList(),
+            searching = showResults && res.searching,
+            recent = recent,
+            suggestions = sugg,
+            viewerIndex = viewer,
+            showResults = showResults,
+        )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), SearchUiState())
 
     fun onQueryChange(text: String) {
         rawQuery.value = text
     }
 
-    fun onSubmit() {
-        val q = rawQuery.value
-        viewModelScope.launch { privacy.addRecentSearch(q) }
-    }
+    /** The search key: remember the search and ask the server (when signed in). */
+    fun onSubmit() = submit(rawQuery.value)
 
     fun onSuggestionClick(text: String) {
         rawQuery.value = text
+        submit(text)
+    }
+
+    private fun submit(text: String) {
         viewModelScope.launch { privacy.addRecentSearch(text) }
+        val q = text.trim()
+        if (q.isNotEmpty()) submitted.update { Submitted(q, it.nonce + 1) }
     }
 
     fun clearRecent() {
@@ -166,27 +198,32 @@ class SearchViewModel @Inject constructor(
         viewerIndex.value = null
     }
 
-    private fun localMatches(query: String, images: List<MediaImage>): List<MediaImage> {
+    /** Photos whose name / album / date or tags contain every word of the query (tags work like iPhone keywords). */
+    private fun localMatches(query: String, images: List<MediaImage>, tags: Map<Long, List<String>>): List<MediaImage> {
         val tokens = query.lowercase().split(Regex("\\s+")).filter { it.isNotEmpty() }
-        return if (tokens.isEmpty()) emptyList()
-        else images.filter { img -> tokens.all { img.searchText.contains(it) } }
+        if (tokens.isEmpty()) return emptyList()
+        val matches = images.filter { img ->
+            val text = tags[img.id]?.joinToString(" ", prefix = img.searchText + " ") { it.lowercase() } ?: img.searchText
+            tokens.all { text.contains(it) }
+        }
+        // A photo that carries the searched tag comes before photos that only match by name / date
+        val tagged = matches.filter { img -> tags[img.id]?.any { t -> tokens.all { t.lowercase().contains(it) } } == true }
+        val taggedIds = tagged.mapTo(HashSet()) { it.id }
+        return tagged + matches.filter { it.id !in taggedIds }
     }
 
-    private fun buildSuggestions(images: List<MediaImage>): List<String> {
-        if (images.isEmpty()) return emptyList()
+    private fun buildSuggestions(images: List<MediaImage>, tags: List<String>): List<String> {
+        if (images.isEmpty()) return tags.take(8)
         val albums = images.groupingBy { it.albumName }.eachCount()
             .entries.sortedByDescending { it.value }.take(5).map { it.key }
         val cal = Calendar.getInstance()
         val years = images
             .map { cal.timeInMillis = it.takenAt; cal.get(Calendar.YEAR) }
             .distinct().take(3).map { it.toString() }
-        return albums + years
+        return tags.take(8) + albums + years
     }
 
     private companion object {
-        const val LOCAL_DEBOUNCE_MS = 200L
-        /** Longer than the local one, so the server isn't called on every keystroke. */
-        const val REMOTE_DEBOUNCE_MS = 450L
         /** `limit` sent to POST /images/search. */
         const val SEARCH_LIMIT = 50
     }

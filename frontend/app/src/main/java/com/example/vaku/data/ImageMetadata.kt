@@ -39,74 +39,93 @@ object ImageMetadata {
         return when {
             read >= 3 && head[0] == 0xFF.toByte() && head[1] == 0xD8.toByte() && head[2] == 0xFF.toByte() -> ImageFormat.JPEG
             read >= 8 && head[0] == 0x89.toByte() && head[1] == 'P'.code.toByte() &&
-                head[2] == 'N'.code.toByte() && head[3] == 'G'.code.toByte() -> ImageFormat.PNG
+                    head[2] == 'N'.code.toByte() && head[3] == 'G'.code.toByte() -> ImageFormat.PNG
             else -> ImageFormat.OTHER
         }
     }
 
     // ---------------------------------------------------------------- JPEG: remove everything hidden
 
+    /** What survives the cleaning: the way the photo is turned and, optionally, when it was taken. */
+    data class KeepInfo(
+        val orientation: Int = ExifInterface.ORIENTATION_NORMAL,
+        val dateTime: String? = null,
+        val dateOriginal: String? = null,
+    )
+
+    /** Reads what [stripJpeg] has to keep. Dates are only read when [keepDate] is true. */
+    fun readKeepInfo(file: File, keepDate: Boolean): KeepInfo {
+        val exif = ExifInterface(file.absolutePath)
+        return KeepInfo(
+            orientation = exif.getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL),
+            dateTime = if (keepDate) exif.getAttribute(ExifInterface.TAG_DATETIME) else null,
+            dateOriginal = if (keepDate) exif.getAttribute(ExifInterface.TAG_DATETIME_ORIGINAL) else null,
+        )
+    }
+
     /**
      * Copies [src] to [dst] keeping only what is needed to show the picture. Anything stored after the end of the
      * image (the video of a Motion Photo, an HDR gain map) is dropped too, because without its index it could not be
      * reached any more and would just be hidden baggage.
      */
-    fun stripJpeg(src: File, dst: File, keepDate: Boolean) {
-        val exif = ExifInterface(src.absolutePath)
-        val orientation = exif.getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL)
-        val dateTime = if (keepDate) exif.getAttribute(ExifInterface.TAG_DATETIME) else null
-        val dateOriginal = if (keepDate) exif.getAttribute(ExifInterface.TAG_DATETIME_ORIGINAL) else null
-        val keptExif = buildMinimalExif(orientation, dateOriginal, dateTime)
+    fun stripJpeg(src: File, dst: File, keepDate: Boolean) = stripJpeg(src, dst, readKeepInfo(src, keepDate))
 
-        DataInputStream(BufferedInputStream(FileInputStream(src), BUFFER)).use { input ->
-            BufferedOutputStream(FileOutputStream(dst), BUFFER).use { out ->
-                if (input.read() != 0xFF || input.read() != 0xD8) throw IOException("Not a JPEG")
-                out.write(0xFF)
-                out.write(0xD8)
+    fun stripJpeg(src: File, dst: File, keep: KeepInfo) {
+        FileInputStream(src).use { input -> FileOutputStream(dst).use { output -> stripJpegStream(input, output, keep) } }
+    }
 
-                var exifPending = keptExif != null
-                fun writeKeptExif() {
-                    if (exifPending && keptExif != null) {
-                        val length = keptExif.size + 2
-                        out.write(0xFF); out.write(0xE1)
-                        out.write(length shr 8); out.write(length and 0xFF)
-                        out.write(keptExif)
-                        exifPending = false
-                    }
-                }
+    /** The cleaning itself, on plain streams (no Android classes), so it can be unit-tested on the computer. */
+    internal fun stripJpegStream(source: InputStream, sink: OutputStream, keep: KeepInfo) {
+        val keptExif = buildMinimalExif(keep.orientation, keep.dateOriginal, keep.dateTime)
+        val input = DataInputStream(BufferedInputStream(source, BUFFER))
+        val out = BufferedOutputStream(sink, BUFFER)
 
-                var marker = nextMarker(input)
-                var finished = false
-                while (marker != -1 && !finished) {
-                    when {
-                        marker == 0xD9 -> {                        // end of image: whatever follows is dropped
-                            writeKeptExif()
-                            out.write(0xFF); out.write(0xD9)
-                            finished = true
-                        }
-                        marker == 0xD8 || marker == 0x01 || marker in 0xD0..0xD7 -> {   // markers without a length
-                            out.write(0xFF); out.write(marker)
-                            marker = nextMarker(input)
-                        }
-                        else -> {
-                            val length = input.readUnsignedShort()
-                            if (length < 2) throw IOException("Broken JPEG")
-                            val payload = ByteArray(length - 2)
-                            input.readFully(payload)
-                            if (keepSegment(marker, payload)) {
-                                // The EXIF block goes right after the JFIF header (APP0), before everything else
-                                if (marker != 0xE0) writeKeptExif()
-                                out.write(0xFF); out.write(marker)
-                                out.write(length shr 8); out.write(length and 0xFF)
-                                out.write(payload)
-                            }
-                            marker = if (marker == 0xDA) copyScanData(input, out) else nextMarker(input)
-                        }
-                    }
-                }
-                if (!finished) throw IOException("Broken JPEG")
+        if (input.read() != 0xFF || input.read() != 0xD8) throw IOException("Not a JPEG")
+        out.write(0xFF)
+        out.write(0xD8)
+
+        var exifPending = keptExif != null
+        fun writeKeptExif() {
+            if (exifPending && keptExif != null) {
+                val length = keptExif.size + 2
+                out.write(0xFF); out.write(0xE1)
+                out.write(length shr 8); out.write(length and 0xFF)
+                out.write(keptExif)
+                exifPending = false
             }
         }
+
+        var marker = nextMarker(input)
+        var finished = false
+        while (marker != -1 && !finished) {
+            when {
+                marker == 0xD9 -> {                        // end of image: whatever follows is dropped
+                    writeKeptExif()
+                    out.write(0xFF); out.write(0xD9)
+                    finished = true
+                }
+                marker == 0xD8 || marker == 0x01 || marker in 0xD0..0xD7 -> {   // markers without a length
+                    out.write(0xFF); out.write(marker)
+                    marker = nextMarker(input)
+                }
+                else -> {
+                    val length = input.readUnsignedShort()
+                    if (length < 2) throw IOException("Broken JPEG")
+                    val payload = ByteArray(length - 2)
+                    input.readFully(payload)
+                    if (keepSegment(marker, payload)) {
+                        // The EXIF block goes right after the JFIF header (APP0), before everything else
+                        if (marker != 0xE0) writeKeptExif()
+                        out.write(0xFF); out.write(marker)
+                        out.write(length shr 8); out.write(length and 0xFF)
+                        out.write(payload)
+                    }
+                    marker = if (marker == 0xDA) copyScanData(input, out) else nextMarker(input)
+                }
+            }
+        }
+        if (!finished) throw IOException("Broken JPEG")
+        out.flush()
     }
 
     /** Which segments stay: the picture itself and the colour profile. Everything that can carry info goes. */
@@ -156,7 +175,7 @@ object ImageMetadata {
      * A tiny EXIF block holding only what keeps the photo looking right: orientation and, optionally, the date.
      * Returns null when there is nothing to keep.
      */
-    private fun buildMinimalExif(orientation: Int, dateOriginal: String?, dateTime: String?): ByteArray? {
+    internal fun buildMinimalExif(orientation: Int, dateOriginal: String?, dateTime: String?): ByteArray? {
         val orient = if (orientation in 2..8) orientation else 0
         val modified = (dateTime ?: dateOriginal)?.takeIf { it.length == 19 }
         val original = (dateOriginal ?: dateTime)?.takeIf { it.length == 19 }
@@ -240,23 +259,25 @@ object ImageMetadata {
 
     // ---------------------------------------------------------------- location (JPEG)
 
-    private val GPS_TAGS = listOf(
-        ExifInterface.TAG_GPS_VERSION_ID,
-        ExifInterface.TAG_GPS_LATITUDE_REF, ExifInterface.TAG_GPS_LATITUDE,
-        ExifInterface.TAG_GPS_LONGITUDE_REF, ExifInterface.TAG_GPS_LONGITUDE,
-        ExifInterface.TAG_GPS_ALTITUDE_REF, ExifInterface.TAG_GPS_ALTITUDE,
-        ExifInterface.TAG_GPS_TIMESTAMP, ExifInterface.TAG_GPS_DATESTAMP,
-        ExifInterface.TAG_GPS_SATELLITES, ExifInterface.TAG_GPS_STATUS, ExifInterface.TAG_GPS_MEASURE_MODE,
-        ExifInterface.TAG_GPS_DOP, ExifInterface.TAG_GPS_SPEED_REF, ExifInterface.TAG_GPS_SPEED,
-        ExifInterface.TAG_GPS_TRACK_REF, ExifInterface.TAG_GPS_TRACK,
-        ExifInterface.TAG_GPS_IMG_DIRECTION_REF, ExifInterface.TAG_GPS_IMG_DIRECTION,
-        ExifInterface.TAG_GPS_MAP_DATUM,
-        ExifInterface.TAG_GPS_DEST_LATITUDE_REF, ExifInterface.TAG_GPS_DEST_LATITUDE,
-        ExifInterface.TAG_GPS_DEST_LONGITUDE_REF, ExifInterface.TAG_GPS_DEST_LONGITUDE,
-        ExifInterface.TAG_GPS_DEST_BEARING_REF, ExifInterface.TAG_GPS_DEST_BEARING,
-        ExifInterface.TAG_GPS_DEST_DISTANCE_REF, ExifInterface.TAG_GPS_DEST_DISTANCE,
-        ExifInterface.TAG_GPS_PROCESSING_METHOD, ExifInterface.TAG_GPS_AREA_INFORMATION,
-    )
+    private val GPS_TAGS by lazy {
+        listOf(
+            ExifInterface.TAG_GPS_VERSION_ID,
+            ExifInterface.TAG_GPS_LATITUDE_REF, ExifInterface.TAG_GPS_LATITUDE,
+            ExifInterface.TAG_GPS_LONGITUDE_REF, ExifInterface.TAG_GPS_LONGITUDE,
+            ExifInterface.TAG_GPS_ALTITUDE_REF, ExifInterface.TAG_GPS_ALTITUDE,
+            ExifInterface.TAG_GPS_TIMESTAMP, ExifInterface.TAG_GPS_DATESTAMP,
+            ExifInterface.TAG_GPS_SATELLITES, ExifInterface.TAG_GPS_STATUS, ExifInterface.TAG_GPS_MEASURE_MODE,
+            ExifInterface.TAG_GPS_DOP, ExifInterface.TAG_GPS_SPEED_REF, ExifInterface.TAG_GPS_SPEED,
+            ExifInterface.TAG_GPS_TRACK_REF, ExifInterface.TAG_GPS_TRACK,
+            ExifInterface.TAG_GPS_IMG_DIRECTION_REF, ExifInterface.TAG_GPS_IMG_DIRECTION,
+            ExifInterface.TAG_GPS_MAP_DATUM,
+            ExifInterface.TAG_GPS_DEST_LATITUDE_REF, ExifInterface.TAG_GPS_DEST_LATITUDE,
+            ExifInterface.TAG_GPS_DEST_LONGITUDE_REF, ExifInterface.TAG_GPS_DEST_LONGITUDE,
+            ExifInterface.TAG_GPS_DEST_BEARING_REF, ExifInterface.TAG_GPS_DEST_BEARING,
+            ExifInterface.TAG_GPS_DEST_DISTANCE_REF, ExifInterface.TAG_GPS_DEST_DISTANCE,
+            ExifInterface.TAG_GPS_PROCESSING_METHOD, ExifInterface.TAG_GPS_AREA_INFORMATION,
+        )
+    }
 
     /** Writes a position into the file. Everything else in the EXIF block stays. JPEG only. */
     fun setLocation(file: File, latitude: Double, longitude: Double) {

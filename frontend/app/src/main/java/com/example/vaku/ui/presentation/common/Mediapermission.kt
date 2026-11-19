@@ -108,7 +108,7 @@ fun MediaPermissionGate(
             Text("Allow access to your photos", style = MaterialTheme.typography.titleLarge, textAlign = TextAlign.Center)
             Spacer(Modifier.height(8.dp))
             Text(
-                "Vaku needs permission to show your gallery. You decide which albums it can use in the Privacy tab.",
+                "Vaku needs permission to show your gallery. You decide which albums it can use in the Collections tab.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center,

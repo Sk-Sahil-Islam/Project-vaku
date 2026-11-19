@@ -41,4 +41,16 @@ interface VakuPref {
     /** 5-star photo ratings in the viewer. Off by default; turned on from the Profile screen. */
     fun observeRatingsEnabled(): Flow<Boolean>
     suspend fun setRatingsEnabled(enabled: Boolean)
+
+    /** Tags on photos (add, search, filter). Off by default; turned on from the Profile screen. */
+    fun observeTagsEnabled(): Flow<Boolean>
+    suspend fun setTagsEnabled(enabled: Boolean)
+
+    /** Save the tags of uploaded photos to the account (restored on a new phone). On by default, once tags are on. */
+    fun observeTagSyncEnabled(): Flow<Boolean>
+    suspend fun setTagSyncEnabled(enabled: Boolean)
+
+    /** "Remove metadata" in the photo menu and the selection bar. Off by default; turned on from the Profile screen. */
+    fun observeMetadataRemovalEnabled(): Flow<Boolean>
+    suspend fun setMetadataRemovalEnabled(enabled: Boolean)
 }

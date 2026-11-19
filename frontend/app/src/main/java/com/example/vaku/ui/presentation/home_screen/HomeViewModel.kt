@@ -1,6 +1,7 @@
 package com.example.vaku.ui.presentation.home_screen
 
 import androidx.compose.runtime.Immutable
+import com.example.vaku.data.allTagsByUse
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.vaku.data.ActivityRepository
@@ -60,6 +61,20 @@ data class HomeUiState(
     val ratings: Map<Long, Int> = emptyMap(),
     /** Ratings Home is filtered to: 0 = Unrated, 1..5 = that many stars. Several can be on at once. */
     val ratingFilter: Set<Int> = emptySet(),
+    /**
+     * How many photos each rating level has inside the current "Show" filter, ignoring the rating filter itself
+     * (0 = Unrated, 1..5). The rating sheet shows these under each star so you know what a tap gives.
+     */
+    val ratingCounts: Map<Int, Int> = emptyMap(),
+    /** Every tag in use, most used first (for the Tags filter). */
+    val allTags: List<String> = emptyList(),
+    /**
+     * How many photos each tag has inside the current "Show" and rating filters, ignoring the tag filter itself
+     * (key = the tag in lower case). The tag sheet shows these next to each tag.
+     */
+    val tagCounts: Map<String, Int> = emptyMap(),
+    /** Tags Home is filtered to: photos with any of them are shown. */
+    val tagFilter: Set<String> = emptySet(),
     val synced: Set<Long> = emptySet(),
     val upload: UploadState = UploadState(),
     val indexing: IndexProgress = IndexProgress(),
@@ -67,24 +82,47 @@ data class HomeUiState(
     val selecting: Boolean get() = selectedIds.isNotEmpty()
 
     /** Anything narrowing the grid: a "Show" filter and / or ratings. */
-    val filtersActive: Boolean get() = filter != HomeFilter.All || ratingFilter.isNotEmpty()
+    val filtersActive: Boolean get() = filter != HomeFilter.All || ratingFilter.isNotEmpty() || tagFilter.isNotEmpty()
 
     /** Name of what the grid is narrowed to ("Favorites · 4★, 5★"), null when nothing is. */
     val filterTitle: String?
         get() = listOfNotNull(
             filter.takeIf { it != HomeFilter.All }?.title,
-            ratingFilter.sorted().takeIf { it.isNotEmpty() }
-                ?.joinToString(", ") { if (it == 0) "Unrated" else "$it★" },
+            ratingFilterLabel(ratingFilter),
+            tagFilter.sortedBy { it.lowercase() }.joinToString(", ").ifEmpty { null },
         ).joinToString(" · ").ifEmpty { null }
 
     /** Hashing / server check in progress: uploading is locked. */
     val uploadLocked: Boolean get() = indexing.running
 }
 
+/** "Unrated, 1–3★, 5★": runs of consecutive star levels are folded so the label stays short. */
+internal fun ratingFilterLabel(ratings: Set<Int>): String? {
+    if (ratings.isEmpty()) return null
+    val parts = mutableListOf<String>()
+    if (0 in ratings) parts += "Unrated"
+    val stars = ratings.filter { it in 1..5 }.sorted()
+    var i = 0
+    while (i < stars.size) {
+        var j = i
+        while (j + 1 < stars.size && stars[j + 1] == stars[j] + 1) j++
+        parts += if (j == i) "${stars[i]}★" else "${stars[i]}–${stars[j]}★"
+        i = j + 1
+    }
+    return parts.joinToString(", ")
+}
+
 private data class RatingInfo(
     val enabled: Boolean,
     val ratings: Map<Long, Int>,
     val filter: Set<Int>,
+    val counts: Map<Int, Int>,
+)
+
+private data class TagInfo(
+    val all: List<String>,
+    val counts: Map<String, Int>,
+    val filter: Set<String>,
 )
 
 private data class Criteria(
@@ -116,7 +154,9 @@ class HomeViewModel @Inject constructor(
     private val viewerIndex = MutableStateFlow<Int?>(null)
     private val selectedIds = MutableStateFlow<Set<Long>>(emptySet())
     private val ratingFilter = MutableStateFlow<Set<Int>>(emptySet())
+    private val tagFilter = MutableStateFlow<Set<String>>(emptySet())
     private val ratingsEnabled = pref.observeRatingsEnabled()
+    private val tagsEnabled = pref.observeTagsEnabled()
 
     private data class Content(
         val photos: List<MediaImage>,
@@ -137,8 +177,16 @@ class HomeViewModel @Inject constructor(
         filter, activity.favorites, activity.ratings, ratingFilter, ratingsEnabled,
     ) { f, favs, ratings, rf, enabled -> Criteria(f, favs, ratings, if (enabled) rf else emptySet()) }
 
-    private val content = combine(liveImages, criteria) { images, c ->
-        if (c.filter == HomeFilter.All && c.ratingFilter.isEmpty()) {
+    // A tag filter for a tag that no longer exists (renamed / deleted) is ignored
+    private val visibleTags = combine(activity.tags, tagsEnabled) { tags, on -> if (on) tags else emptyMap() }
+
+    private val activeTagFilter = combine(visibleTags, tagFilter) { tags, tf ->
+        val live = tags.values.flatten().mapTo(HashSet()) { it.lowercase() }
+        tf.filterTo(HashSet()) { it.lowercase() in live }.toSet()
+    }
+
+    private val content = combine(liveImages, criteria, visibleTags, activeTagFilter) { images, c, tags, tf ->
+        if (c.filter == HomeFilter.All && c.ratingFilter.isEmpty() && tf.isEmpty()) {
             // Sections of the whole gallery are usually already built (the splash screen does it).
             Content(images, gallery.layoutFor(images).sections)
         } else {
@@ -149,6 +197,12 @@ class HomeViewModel @Inject constructor(
             }.let { list ->
                 if (c.ratingFilter.isEmpty()) list
                 else list.filter { (c.ratings[it.id] ?: 0) in c.ratingFilter }
+            }.let { list ->
+                if (tf.isEmpty()) list
+                else {
+                    val wanted = tf.mapTo(HashSet()) { it.lowercase() }
+                    list.filter { img -> tags[img.id]?.any { it.lowercase() in wanted } == true }
+                }
             }
             Content(shown, shown.groupByDay())
         }
@@ -172,19 +226,66 @@ class HomeViewModel @Inject constructor(
         hashes.syncedMediaIds, uploads.state, indexer.progress,
     ) { synced, up, idx -> SyncInfo(synced, up, idx) }
 
+    // Photos per rating level for the rating sheet. Counted inside the "Show" filter (Favorites ...) but not the
+    // rating filter, so the numbers do not collapse to zero as you pick stars. Only while ratings are on.
+    private val ratingCounts = combine(
+        liveImages, activity.favorites, filter, activity.ratings, ratingsEnabled,
+    ) { images, favs, f, ratings, enabled ->
+        if (!enabled) {
+            emptyMap<Int, Int>()
+        } else {
+            val counts = HashMap<Int, Int>(8)
+            for (img in images) {
+                val inScope = when (f) {
+                    HomeFilter.All -> true
+                    HomeFilter.Favorites -> img.id in favs
+                    HomeFilter.CapturedByMe -> img.isCaptured()
+                }
+                if (inScope) {
+                    val r = ratings[img.id] ?: 0
+                    counts[r] = (counts[r] ?: 0) + 1
+                }
+            }
+            counts
+        }
+    }.flowOn(Dispatchers.Default)
+
+    // Photos per tag for the tag sheet. Counted inside the "Show" and rating filters but not the tag filter itself.
+    private val tagCounts = combine(liveImages, criteria, visibleTags) { images, c, tags ->
+        val counts = HashMap<String, Int>()
+        for (img in images) {
+            val inScope = when (c.filter) {
+                HomeFilter.All -> true
+                HomeFilter.Favorites -> img.id in c.favorites
+                HomeFilter.CapturedByMe -> img.isCaptured()
+            } && (c.ratingFilter.isEmpty() || (c.ratings[img.id] ?: 0) in c.ratingFilter)
+            if (inScope) tags[img.id]?.forEach { t -> val k = t.lowercase(); counts[k] = (counts[k] ?: 0) + 1 }
+        }
+        counts
+    }.flowOn(Dispatchers.Default)
+
+    private val tagInfo = combine(visibleTags, activeTagFilter, tagCounts) { tags, tf, counts ->
+        TagInfo(allTagsByUse(tags), counts, tf)
+    }
+
     private val ratingInfo = combine(
-        ratingsEnabled, activity.ratings, ratingFilter,
-    ) { enabled, ratings, rf -> RatingInfo(enabled, ratings, rf) }
+        ratingsEnabled, activity.ratings, ratingFilter, ratingCounts,
+    ) { enabled, ratings, rf, counts -> RatingInfo(enabled, ratings, rf, counts) }
 
     val uiState: StateFlow<HomeUiState> = combine(
-        base, privacy.customCollections, activity.favorites, syncInfo, ratingInfo,
-    ) { s, collections, favs, sync, rating ->
+        base, privacy.customCollections, activity.favorites, syncInfo, combine(ratingInfo, tagInfo) { r, t -> r to t },
+    ) { s, collections, favs, sync, extra ->
+        val (rating, tagState) = extra
         s.copy(
+            allTags = tagState.all,
+            tagCounts = tagState.counts,
+            tagFilter = tagState.filter,
             collections = collections,
             favorites = favs,
             ratingsEnabled = rating.enabled,
             ratings = if (rating.enabled) rating.ratings else emptyMap(),
             ratingFilter = if (rating.enabled) rating.filter else emptySet(),
+            ratingCounts = if (rating.enabled) rating.counts else emptyMap(),
             // Photos the upload manager just finished count as synced right away (see UploadState.uploadedIds)
             synced = if (sync.upload.uploadedIds.isEmpty()) sync.synced else sync.synced + sync.upload.uploadedIds,
             upload = sync.upload,
@@ -226,11 +327,33 @@ class HomeViewModel @Inject constructor(
         ratingFilter.update { if (rating in it) it - rating else it + rating }
     }
 
-    /** Back to everything: no "Show" filter and no rating filter. */
+    /** Replaces the whole rating filter (the sheet's quick picks and Clear). */
+    fun setRatingFilter(ratings: Set<Int>) {
+        clearSelection()
+        ratingFilter.value = ratings
+    }
+
+    /** Turns one tag on or off in the tag filter. */
+    fun toggleTagFilter(tag: String) {
+        clearSelection()
+        tagFilter.update { set ->
+            if (set.any { it.equals(tag, ignoreCase = true) }) set.filterNot { it.equals(tag, ignoreCase = true) }.toSet()
+            else set + tag
+        }
+    }
+
+    /** Replaces the whole tag filter (the sheet's Clear). */
+    fun setTagFilter(tags: Set<String>) {
+        clearSelection()
+        tagFilter.value = tags
+    }
+
+    /** Back to everything: no "Show" filter, no rating filter, no tag filter. */
     fun clearFilters() {
         clearSelection()
         filter.value = HomeFilter.All
         ratingFilter.value = emptySet()
+        tagFilter.value = emptySet()
     }
 
     /** Called when the person leaves the Home tab: next time it opens fresh. */
@@ -238,6 +361,7 @@ class HomeViewModel @Inject constructor(
         viewerIndex.value = null
         filter.value = HomeFilter.All
         ratingFilter.value = emptySet()
+        tagFilter.value = emptySet()
         selectedIds.value = emptySet()
     }
 

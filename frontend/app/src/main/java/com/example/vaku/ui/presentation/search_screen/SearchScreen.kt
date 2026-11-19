@@ -104,7 +104,7 @@ fun SearchScreen(
                 .background(MaterialTheme.colorScheme.background),
         ) {
             when {
-                state.query.isBlank() -> Column(
+                !state.showResults -> Column(
                     Modifier
                         .fillMaxSize()
                         .verticalScroll(rememberScrollState())
@@ -142,7 +142,7 @@ fun SearchScreen(
                     }
                     if (state.suggestions.isNotEmpty()) {
                         Text(
-                            "Try searching by album or year",
+                            "Try searching by tag, album or year",
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.SemiBold,
                             modifier = Modifier.padding(bottom = 12.dp),
@@ -167,7 +167,7 @@ fun SearchScreen(
                         Box(Modifier.fillMaxWidth().height(360.dp)) {
                             CenteredMessage(
                                 "Search your gallery",
-                                "Type an album name, a month, a year or part of a file name.",
+                                "Type a tag, an album name, a month, a year or part of a file name, then press search.",
                             )
                         }
                     }
@@ -182,6 +182,8 @@ fun SearchScreen(
                     CenteredMessage(
                         title = "No matches",
                         body = "Nothing found for “${state.query.trim()}”. Try an album, month or year.",
+                        actionLabel = "Clear search",
+                        onAction = { viewModel.onQueryChange("") },
                     )
                 }
 

@@ -10,6 +10,7 @@ import com.example.vaku.data.MediaImage
 import com.example.vaku.data.MediaRepository
 import com.example.vaku.data.PhotoHashIndexer
 import com.example.vaku.data.PlaceRepository
+import com.example.vaku.data.TagSyncManager
 import com.example.vaku.ui.presentation.common.ThumbTier
 import com.example.vaku.ui.presentation.common.thumbnailRequest
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -107,6 +108,7 @@ class AppStartup @Inject constructor(
     private val indexer: PhotoHashIndexer,
     private val places: PlaceRepository,
     private val okHttp: OkHttpClient,
+    private val tagSync: TagSyncManager,
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private var started = false
@@ -119,6 +121,8 @@ class AppStartup @Inject constructor(
     fun begin() {
         if (started) return
         started = true
+        // Saves tags to the account and fetches them back (only when signed in and tags + sync are on)
+        tagSync.start()
         scope.launch {
             try {
                 withTimeoutOrNull(MAX_TOTAL_MS) { execute() }

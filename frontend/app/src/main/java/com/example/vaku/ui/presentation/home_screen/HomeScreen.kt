@@ -65,6 +65,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyGridScope
 import androidx.compose.foundation.lazy.grid.LazyGridState
@@ -115,11 +116,17 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.foundation.text.InlineTextContent
+import androidx.compose.foundation.text.appendInlineContent
+import androidx.compose.ui.text.Placeholder
+import androidx.compose.ui.text.PlaceholderVerticalAlign
 import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.TransformOrigin
@@ -145,6 +152,10 @@ import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.vaku.R
+import com.example.vaku.ui.presentation.common.rememberMetadataEditor
+import com.example.vaku.ui.presentation.common.RemoveMetadataDialog
+import com.example.vaku.data.StripOptions
+import com.example.vaku.data.MetaEdit
 import com.example.vaku.data.IndexProgress
 import com.example.vaku.data.JobStatus
 import com.example.vaku.data.MediaImage
@@ -233,7 +244,7 @@ private const val LOCKED_MESSAGE = "Still checking your photos. Try again in a m
 private val ExpandedHeaderContentHeight = 6.dp + 98.dp + 14.dp
 
 /** Actions from the selection bar that need a confirmation first. */
-private enum class SelectionAction { Upload, Delete, Hide }
+private enum class SelectionAction { Upload, Delete, Hide, Strip }
 
 // ───────────────────────────── Haze backdrop ─────────────────────────────
 
@@ -333,7 +344,7 @@ fun HomeScreen(
     var periodCollapsed by remember { mutableStateOf(false) }       // header collapse state while in those views
 
     // A different filter is a different list: start at its top (not on first composition, so rotating keeps the place)
-    val filterKey = state.filter.name + state.ratingFilter.sorted()
+    val filterKey = state.filter.name + state.ratingFilter.sorted() + state.tagFilter.sorted()
     var shownFilter by rememberSaveable { mutableStateOf(filterKey) }
     LaunchedEffect(filterKey) {
         if (shownFilter != filterKey) {
@@ -525,6 +536,9 @@ fun HomeScreen(
         }
     }
 
+    // Remove metadata from the selected photos IN PLACE (permission prompt, progress and result message included)
+    val metadata = rememberMetadataEditor(onMessage = { notify(it) }, checkRecovery = true)
+
     fun trash(ids: Set<Long>) {
         viewModel.trash(ids)
         notify("Moved ${plural(ids.size, "photo")} to Recently Deleted") { viewModel.restore(ids) }
@@ -598,6 +612,17 @@ fun HomeScreen(
         val what = plural(ids.size, "photo")
         val close = { pendingAction = null }
         when (action) {
+            SelectionAction.Strip -> RemoveMetadataDialog(
+                count = ids.size,
+                dark = false,
+                onConfirm = { keepDate ->
+                    close()
+                    val chosen = state.photos.filter { it.id in ids }
+                    viewModel.clearSelection()
+                    metadata.run(chosen, MetaEdit(strip = StripOptions(keepDate)))
+                },
+                onDismiss = close,
+            )
             SelectionAction.Upload -> ConfirmDialog(
                 iconRes = R.drawable.rounded_cloud_upload_24,
                 title = "Upload $what?",
@@ -617,7 +642,7 @@ fun HomeScreen(
                 onDismiss = close,
             )
             SelectionAction.Hide -> ConfirmDialog(
-                iconRes = R.drawable.rounded_lock_24,
+                iconRes = R.drawable.rounded_visibility_off_24,
                 title = "Hide $what?",
                 message = if (isSignedIn) "They will disappear from your gallery and search, and won't be uploaded."
                 else "They will disappear from your gallery.",
@@ -650,17 +675,23 @@ fun HomeScreen(
                         state.isLoading -> Box(Modifier.fillMaxSize().padding(top = headerHeight)) { LoadingBox() }
 
                         state.photos.isEmpty() -> Box(Modifier.fillMaxSize().padding(top = headerHeight)) {
-                            if (state.ratingFilter.isNotEmpty()) CenteredMessage(
+                            if (state.ratingFilter.isNotEmpty() || state.tagFilter.isNotEmpty()) CenteredMessage(
                                 title = "No matching photos",
-                                body = "No photos have the ratings you picked. Change the Rating filter in the menu.",
+                                body = "No photos match the ratings and tags you picked.",
+                                actionLabel = "Clear filters",
+                                onAction = { clearAllFilters() },
                             ) else when (state.filter) {
                                 HomeFilter.Favorites -> CenteredMessage(
                                     title = "No favorites yet",
                                     body = "Tap the heart on a photo in the viewer to add it here.",
+                                    actionLabel = "Show all photos",
+                                    onAction = { changeFilter(HomeFilter.All) },
                                 )
                                 HomeFilter.CapturedByMe -> CenteredMessage(
                                     title = "Nothing captured yet",
                                     body = "Photos taken with this phone's camera will show up here.",
+                                    actionLabel = "Show all photos",
+                                    onAction = { changeFilter(HomeFilter.All) },
                                 )
                                 HomeFilter.All -> CenteredMessage(
                                     title = "No photos yet",
@@ -807,7 +838,14 @@ fun HomeScreen(
             filterTitle = state.filterTitle,
             ratingsEnabled = state.ratingsEnabled,
             ratingFilter = state.ratingFilter,
+            ratingCounts = state.ratingCounts,
             onRatingToggle = viewModel::toggleRatingFilter,
+            onRatingsSet = viewModel::setRatingFilter,
+            allTags = state.allTags,
+            tagCounts = state.tagCounts,
+            tagFilter = state.tagFilter,
+            onTagToggle = viewModel::toggleTagFilter,
+            onTagsSet = viewModel::setTagFilter,
             onClearFilters = ::clearAllFilters,
             count = state.photos.size,
             dateLabel = dateLabel,
@@ -886,6 +924,8 @@ fun HomeScreen(
             onShare = { share(state.selectedIds) },
             onDelete = { pendingAction = SelectionAction.Delete to state.selectedIds },
             onHide = { pendingAction = SelectionAction.Hide to state.selectedIds },
+            showMetadata = metadata.removalEnabled,
+            onMetadata = { pendingAction = SelectionAction.Strip to state.selectedIds },
             modifier = Modifier.align(Alignment.BottomCenter),
         )
 
@@ -934,7 +974,14 @@ private fun GalleryHeader(
     filterTitle: String?,
     ratingsEnabled: Boolean,
     ratingFilter: Set<Int>,
+    ratingCounts: Map<Int, Int>,
     onRatingToggle: (Int) -> Unit,
+    onRatingsSet: (Set<Int>) -> Unit,
+    allTags: List<String>,
+    tagCounts: Map<String, Int>,
+    tagFilter: Set<String>,
+    onTagToggle: (String) -> Unit,
+    onTagsSet: (Set<String>) -> Unit,
     onClearFilters: () -> Unit,
     count: Int,
     dateLabel: String,
@@ -965,7 +1012,14 @@ private fun GalleryHeader(
             filterTitle = filterTitle,
             ratingsEnabled = ratingsEnabled,
             ratingFilter = ratingFilter,
+            ratingCounts = ratingCounts,
             onRatingToggle = onRatingToggle,
+            onRatingsSet = onRatingsSet,
+            allTags = allTags,
+            tagCounts = tagCounts,
+            tagFilter = tagFilter,
+            onTagToggle = onTagToggle,
+            onTagsSet = onTagsSet,
             onClearFilters = onClearFilters,
             count = count,
             dateLabel = dateLabel,
@@ -1005,7 +1059,14 @@ private fun MorphingHeader(
     filterTitle: String?,
     ratingsEnabled: Boolean,
     ratingFilter: Set<Int>,
+    ratingCounts: Map<Int, Int>,
     onRatingToggle: (Int) -> Unit,
+    onRatingsSet: (Set<Int>) -> Unit,
+    allTags: List<String>,
+    tagCounts: Map<String, Int>,
+    tagFilter: Set<String>,
+    onTagToggle: (String) -> Unit,
+    onTagsSet: (Set<String>) -> Unit,
     onClearFilters: () -> Unit,
     count: Int,
     dateLabel: String,
@@ -1020,16 +1081,18 @@ private fun MorphingHeader(
 ) {
     val p = progress.coerceIn(0f, 1f)
     val filtered = filterTitle != null
-    // The pill shows the date of the photo at the top of the screen, in every filter (All, Favorites, Captured by me).
-    // Without a date (Months / Years views) a filter is named with its count, otherwise it is just the photo count.
+    // The date pill shows the date of the photo at the top of the screen, in every filter. Without a date
+    // (Months / Years views) it shows the photo count.
     val pinned = filtered || dateLabel.isNotEmpty()   // stays when the header collapses; else it fades out
+    // The date (or the photo count) is always its own pill; the active filters get a second pill beside it, so a
+    // long filter never pushes the date out.
     val infoText = when {
         dateLabel.isNotEmpty() -> dateLabel
-        filtered -> "%s · %,d".format(filterTitle, count)
         else -> "%,d photos".format(count)
     }
-    // With a date on the pill, the active filter is named in front of it ("Favorites · Mon, 9 Nov")
-    val filterLabel = if (filtered && dateLabel.isNotEmpty()) filterTitle else null
+    // Keeps the last filter text while the filter pill fades out
+    val lastFilterTitle = remember { mutableStateOf("") }
+    if (filterTitle != null) lastFilterTitle.value = filterTitle
 
     Layout(
         modifier = modifier,
@@ -1039,21 +1102,29 @@ private fun MorphingHeader(
             // 1: three-dot menu (Favorites, Captured by Me)
             FilterMenuButton(
                 filter, isDark, onFilterSelected, layout, onLayoutSelected,
-                ratingsEnabled, ratingFilter, onRatingToggle,
+                ratingsEnabled, ratingFilter, ratingCounts, count, onRatingToggle, onRatingsSet,
+                allTags, tagCounts, tagFilter, onTagToggle, onTagsSet,
                 size = lerpF(40f, 46f, p).dp,
             )
-            // 2: info pill (tap it to leave a filter)
+            // 2: date pill
             InfoPill(
                 text = infoText,
                 time = if (dateLabel.isNotEmpty()) dateTime else null,
-                label = filterLabel,
                 isDark = isDark,
-                clearable = filtered,
-                onClear = onClearFilters,
                 alpha = if (pinned) 1f else (1f - p * 1.8f).coerceIn(0f, 1f),
             )
             // 3: avatar (drawn last, so it sits on top of the search pill)
             ProfileAvatar(isSignedIn, initial, lerpF(36f, 46f, p).dp, onProfileClick)
+            // 4: filter pill (tap it to clear the filters). The Box keeps the slot when no filter is on.
+            Box {
+                AnimatedVisibility(
+                    visible = filtered,
+                    enter = fadeIn(tween(260, easing = PillEaseOut)) + scaleIn(tween(300, easing = PillEaseOut), initialScale = 0.9f),
+                    exit = fadeOut(tween(140, easing = PillEaseIn)) + scaleOut(tween(200, easing = PillEaseIn), targetScale = 0.9f),
+                ) {
+                    FilterPill(lastFilterTitle.value, isDark, onClearFilters)
+                }
+            }
         },
     ) { measurables, constraints ->
         fun li(a: Int, b: Int) = (a + (b - a) * p).roundToInt()
@@ -1069,6 +1140,10 @@ private fun MorphingHeader(
         val menu = measurables[1].measure(Constraints.fixed(menuSize, menuSize))
         // Leave room for the menu button, so a long date or filter name never runs under it
         val info = measurables[2].measure(Constraints(maxWidth = (w - menuSize - gap).coerceAtLeast(0)))
+        // The filter pill takes what is left beside the date (it shortens with "…" before it ever covers the date)
+        val filterPill = measurables[4].measure(
+            Constraints(maxWidth = (w - menuSize - gap - info.width - gap).coerceAtLeast(0)),
+        )
 
         val searchW = li(w, w - collapsedH * 2 - gap * 2)
         val searchH = li(48.dp.roundToPx(), collapsedH)
@@ -1089,7 +1164,9 @@ private fun MorphingHeader(
             )
 
             val expandedY = 58.dp.roundToPx() + (menuSize - info.height) / 2
-            info.placeRelative(0, if (pinned) li(expandedY, collapsedH + infoRowGap) else expandedY)
+            val infoY = if (pinned) li(expandedY, collapsedH + infoRowGap) else expandedY
+            info.placeRelative(0, infoY)
+            filterPill.placeRelative(info.width + gap, infoY + (info.height - filterPill.height) / 2)
 
             avatar.placeRelative(
                 x = li(w - 6.dp.roundToPx() - avatarSize, w - avatarSize),
@@ -1105,38 +1182,17 @@ private data class InfoContent(val text: String, val time: Long?)
 private val PillEaseOut = CubicBezierEasing(0.22f, 1f, 0.36f, 1f)   // quick start, long soft landing
 private val PillEaseIn = CubicBezierEasing(0.4f, 0f, 1f, 1f)
 
-/** Date, or the active filter. While a filter is on it has a small x: tap to go back to all photos. */
+/** The date of the photo at the top of the screen, or the photo count when there is no date. */
 @Composable
-private fun InfoPill(text: String, time: Long?, label: String?, isDark: Boolean, clearable: Boolean, onClear: () -> Unit, alpha: Float) {
+private fun InfoPill(text: String, time: Long?, isDark: Boolean, alpha: Float) {
     val colors = MaterialTheme.colorScheme
     Row(
         Modifier
             .graphicsLayer { this.alpha = alpha }
             .glass(CircleShape, isDark, elevation = 8.dp)
-            .then(if (clearable) Modifier.clickable(onClick = onClear) else Modifier)
-            .padding(start = 14.dp, end = if (clearable) 10.dp else 14.dp, top = 8.dp, bottom = 8.dp),
+            .padding(horizontal = 14.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        // The active filter, fading in / out (and the pill growing / shrinking smoothly) when it changes
-        AnimatedContent(
-            targetState = label.orEmpty(),
-            transitionSpec = {
-                (fadeIn(tween(320, delayMillis = 60, easing = PillEaseOut)) +
-                        slideInHorizontally(tween(340, easing = PillEaseOut)) { -it / 3 }) togetherWith
-                        (fadeOut(tween(140, easing = PillEaseIn)) +
-                                slideOutHorizontally(tween(200, easing = PillEaseIn)) { -it / 3 })
-            },
-            label = "filterLabel",
-        ) { shown ->
-            if (shown.isNotEmpty()) {
-                Text(
-                    "$shown  ·  ",
-                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
-                    color = colors.onSurface,
-                    maxLines = 1,
-                )
-            }
-        }
         // The date follows the scroll: going down to older photos the new date rises in from below and the old one
         // leaves upwards; going back up it is the other way round. A change of mode (date <-> count) or filter has no
         // direction, so there the text just cross-fades with a small zoom.
@@ -1169,13 +1225,55 @@ private fun InfoPill(text: String, time: Long?, label: String?, isDark: Boolean,
                 overflow = TextOverflow.Ellipsis,
             )
         }
-        if (clearable) {
-            Spacer(Modifier.width(6.dp))
-            Icon(
-                painterResource(R.drawable.rounded_close_24), "Show all photos",
-                Modifier.size(16.dp), tint = colors.onSurface.copy(alpha = 1f),
-            )
+    }
+}
+
+private const val PillStarId = "pillStar"
+
+/** The rounded star drawn in place of a "★" character inside the filter pill's text. */
+private val PillStarContent = mapOf(
+    PillStarId to InlineTextContent(
+        Placeholder(width = 18.sp, height = 18.sp, placeholderVerticalAlign = PlaceholderVerticalAlign.TextCenter),
+    ) {
+        Icon(painterResource(R.drawable.rounded_star_24), null, Modifier.fillMaxSize(), tint = StarGold)
+    },
+)
+
+/** The active filters ("Favorites · 4–5★") as their own pill, with a small x: tap it to go back to all photos. */
+@Composable
+private fun FilterPill(text: String, isDark: Boolean, onClear: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    Row(
+        Modifier
+            .glass(CircleShape, isDark, elevation = 8.dp)
+            .clickable(onClick = onClear)
+            .padding(start = 14.dp, end = 10.dp, top = 8.dp, bottom = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        // The "★" characters of the label are drawn as the rounded star icon, not as the font's pointy star.
+        val annotated = remember(text) {
+            buildAnnotatedString {
+                val parts = text.split("★")
+                parts.forEachIndexed { i, part ->
+                    append(part)
+                    if (i < parts.lastIndex) appendInlineContent(PillStarId, "★")
+                }
+            }
         }
+        Text(
+            annotated,
+            inlineContent = PillStarContent,
+            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+            color = colors.onSurface,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f, fill = false),
+        )
+        Spacer(Modifier.width(6.dp))
+        Icon(
+            painterResource(R.drawable.rounded_close_24), "Show all photos",
+            Modifier.size(16.dp), tint = colors.onSurface,
+        )
     }
 }
 
@@ -1192,13 +1290,23 @@ private fun FilterMenuButton(
     onLayoutSelect: (HomeLayout) -> Unit,
     ratingsEnabled: Boolean,
     ratingFilter: Set<Int>,
+    ratingCounts: Map<Int, Int>,
+    resultCount: Int,
     onRatingToggle: (Int) -> Unit,
+    onRatingsSet: (Set<Int>) -> Unit,
+    allTags: List<String>,
+    tagCounts: Map<String, Int>,
+    tagFilter: Set<String>,
+    onTagToggle: (String) -> Unit,
+    onTagsSet: (Set<String>) -> Unit,
     size: Dp = MenuButtonSize,
 ) {
     val colors = MaterialTheme.colorScheme
     var open by remember { mutableStateOf(false) }
-    var ratingOpen by remember { mutableStateOf(false) }
-    LaunchedEffect(open) { if (!open) ratingOpen = false }
+    // Rating is a drill-in row: it opens a bottom sheet instead of growing the menu.
+    var ratingSheetOpen by remember { mutableStateOf(false) }
+    // Tags work the same way: a row that opens a bottom sheet.
+    var tagSheetOpen by remember { mutableStateOf(false) }
 
     Box {
         GlassIconButton(
@@ -1218,6 +1326,7 @@ private fun FilterMenuButton(
             ).forEach { (l, icon) ->
                 val active = l == layout
                 DropdownMenuItem(
+                    modifier = MenuItemModifier,
                     text = { Text(l.title, fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal) },
                     leadingIcon = {
                         Icon(
@@ -1235,7 +1344,7 @@ private fun FilterMenuButton(
                     },
                 )
             }
-            HorizontalDivider(Modifier.padding(vertical = 4.dp), color = colors.outlineVariant.copy(alpha = 0.5f))
+            HorizontalDivider(Modifier.padding(vertical = 2.dp), color = colors.outlineVariant.copy(alpha = 0.5f))
             MenuSectionLabel("Show")
             listOf(
                 HomeFilter.Favorites to R.drawable.rounded_favorite_24,
@@ -1243,6 +1352,7 @@ private fun FilterMenuButton(
             ).forEach { (f, icon) ->
                 val active = f == filter
                 DropdownMenuItem(
+                    modifier = MenuItemModifier,
                     text = {
                         Text(f.title, fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal)
                     },
@@ -1262,11 +1372,13 @@ private fun FilterMenuButton(
                     },
                 )
             }
-            // Star ratings (only while switched on in Profile): "Rating >" opens the options. Several can be picked.
+            // Star ratings (only while switched on in Profile). One row that shows what is on and opens the
+            // rating sheet, so the menu keeps the same short height whatever is picked.
             if (ratingsEnabled) {
-                HorizontalDivider(Modifier.padding(vertical = 4.dp), color = colors.outlineVariant.copy(alpha = 0.5f))
-                val arrow by animateFloatAsState(if (ratingOpen) 90f else 0f, tween(200), label = "ratingArrow")
+                HorizontalDivider(Modifier.padding(vertical = 2.dp), color = colors.outlineVariant.copy(alpha = 0.5f))
+                val summary = ratingSummaryText(ratingFilter)
                 DropdownMenuItem(
+                    modifier = MenuItemModifier,
                     text = {
                         Text(
                             "Rating",
@@ -1281,47 +1393,118 @@ private fun FilterMenuButton(
                         )
                     },
                     trailingIcon = {
-                        Icon(
-                            painterResource(R.drawable.outline_chevron_right_24),
-                            if (ratingOpen) "Hide ratings" else "Show ratings",
-                            Modifier.size(20.dp).rotate(arrow),
-                            tint = colors.onSurface.copy(alpha = 0.8f),
-                        )
-                    },
-                    onClick = { ratingOpen = !ratingOpen },
-                )
-                AnimatedVisibility(visible = ratingOpen, enter = expandVertically() + fadeIn(), exit = shrinkVertically() + fadeOut()) {
-                    Column {
-                        (0..5).forEach { r ->
-                            val active = r in ratingFilter
-                            DropdownMenuItem(
-                                text = {
-                                    if (r == 0) {
-                                        Text("Unrated", fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal)
-                                    } else {
-                                        Text("★".repeat(r), color = StarGold, letterSpacing = 1.sp)
-                                    }
-                                },
-                                contentPadding = PaddingValues(start = 44.dp, end = 12.dp),
-                                trailingIcon = if (active) {
-                                    { Icon(painterResource(R.drawable.rounded_check_24), "Selected", Modifier.size(20.dp), tint = colors.primary) }
-                                } else null,
-                                onClick = { onRatingToggle(r) },
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            if (summary != null) {
+                                Text(
+                                    summary.first,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = StarGold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.widthIn(max = 96.dp),
+                                )
+                                if (summary.second) {
+                                    Icon(
+                                        painterResource(R.drawable.rounded_star_24), null,
+                                        Modifier.padding(start = 2.dp).size(12.dp), tint = StarGold,
+                                    )
+                                }
+                                Spacer(Modifier.width(4.dp))
+                            }
+                            Icon(
+                                painterResource(R.drawable.outline_chevron_right_24), null,
+                                Modifier.size(20.dp),
+                                tint = colors.onSurface.copy(alpha = 0.8f),
                             )
                         }
-                    }
-                }
+                    },
+                    onClick = {
+                        open = false
+                        ratingSheetOpen = true
+                    },
+                )
             }
+            // Tags (only once some photo has one). Same idea as Rating: the row shows what is on and opens a sheet.
+            if (allTags.isNotEmpty()) {
+                HorizontalDivider(Modifier.padding(vertical = 2.dp), color = colors.outlineVariant.copy(alpha = 0.5f))
+                val tagSummary = tagSummaryText(tagFilter)
+                DropdownMenuItem(
+                    modifier = MenuItemModifier,
+                    text = {
+                        Text(
+                            "Tags",
+                            fontWeight = if (tagFilter.isNotEmpty()) FontWeight.SemiBold else FontWeight.Normal,
+                        )
+                    },
+                    leadingIcon = {
+                        Icon(
+                            painterResource(R.drawable.rounded_tag_24), null,
+                            Modifier.size(20.dp),
+                            tint = if (tagFilter.isNotEmpty()) colors.primary else colors.onSurface.copy(alpha = 0.8f),
+                        )
+                    },
+                    trailingIcon = {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            if (tagSummary != null) {
+                                Text(
+                                    tagSummary,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = colors.primary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.widthIn(max = 96.dp),
+                                )
+                                Spacer(Modifier.width(4.dp))
+                            }
+                            Icon(
+                                painterResource(R.drawable.outline_chevron_right_24), null,
+                                Modifier.size(20.dp),
+                                tint = colors.onSurface.copy(alpha = 0.8f),
+                            )
+                        }
+                    },
+                    onClick = {
+                        open = false
+                        tagSheetOpen = true
+                    },
+                )
+            }
+        }
+
+        if (ratingSheetOpen) {
+            RatingFilterSheet(
+                selected = ratingFilter,
+                counts = ratingCounts,
+                resultCount = resultCount,
+                onToggle = onRatingToggle,
+                onSet = onRatingsSet,
+                onDismiss = { ratingSheetOpen = false },
+            )
+        }
+
+        if (tagSheetOpen) {
+            TagFilterSheet(
+                tags = allTags,
+                counts = tagCounts,
+                selected = tagFilter,
+                resultCount = resultCount,
+                onToggle = onTagToggle,
+                onSet = onTagsSet,
+                onDismiss = { tagSheetOpen = false },
+            )
         }
     }
 }
+
+/** Menu rows are 40dp instead of Material's 48dp, so the options sit closer together. */
+private val MenuItemModifier = Modifier.height(40.dp)
 
 /** A small heading inside the three-dot menu. */
 @Composable
 private fun MenuSectionLabel(text: String) {
     Text(
         text,
-        modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
+        modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 2.dp),
         style = MaterialTheme.typography.labelMedium,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
@@ -1372,19 +1555,28 @@ private fun SearchPill(progress: Float, isDark: Boolean, onClick: () -> Unit) {
     }
 }
 
+/** Person icon on the soft mint avatar in light mode: a deeper mint, since the bright one fades on a pale disc. */
+private val MintOnLight = Color(0xFF08785A)
+
 /** First letter of the email when signed in, a blank person icon when not (or when no email is saved). */
 @Composable
 private fun ProfileAvatar(isSignedIn: Boolean, initial: String?, size: Dp, onClick: () -> Unit) {
     val colors = MaterialTheme.colorScheme
     val showLetter = isSignedIn && initial != null
+    val dark = colors.background.luminance() < 0.5f
     Box(
         Modifier
             .size(size)
             .clip(CircleShape)
             .background(
-                if (showLetter) AccentGradient
-                else Brush.linearGradient(listOf(colors.onSurface.copy(alpha = 0.3f), colors.onSurface.copy(alpha = 0.5f)))
+                when {
+                    showLetter -> AccentGradient
+                    // Not logged in: a soft mint tint with a thin mint ring, calm but still visible on light and dark.
+                    !isSignedIn -> Mint.copy(alpha = if (dark) 0.18f else 0.24f).let { Brush.linearGradient(listOf(it, it)) }
+                    else -> Brush.linearGradient(listOf(colors.onSurface.copy(alpha = 0.12f), colors.onSurface.copy(alpha = 0.12f)))
+                }
             )
+            .then(if (!isSignedIn) Modifier.border(1.dp, Mint.copy(alpha = if (dark) 0.40f else 0.55f), CircleShape) else Modifier)
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
@@ -1394,8 +1586,9 @@ private fun ProfileAvatar(isSignedIn: Boolean, initial: String?, size: Dp, onCli
             Icon(
                 painterResource(R.drawable.rounded_person_24), "Profile",
                 Modifier.size(size * 0.58f),
-                // Not logged in: the icon is mint (an invitation to log in). Logged in, but the initial is not there yet: normal.
-                tint = if (isSignedIn) colors.onSurface.copy(alpha = 1f) else colors.background,
+                // Not logged in: mint icon (a deeper mint in light mode so it does not fade on the pale disc).
+                // Logged in, but the initial is not there yet: normal.
+                tint = if (isSignedIn) colors.onSurface.copy(alpha = 1f) else if (dark) Mint else MintOnLight,
             )
         }
     }
@@ -2375,6 +2568,8 @@ private fun HomeSelectionBar(
     onShare: () -> Unit,
     onDelete: () -> Unit,
     onHide: () -> Unit,
+    showMetadata: Boolean,
+    onMetadata: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val colors = MaterialTheme.colorScheme
@@ -2394,7 +2589,8 @@ private fun HomeSelectionBar(
             onUpload,
             enabled = !uploadLocked,
         )
-        BarAction(R.drawable.rounded_lock_24, "Hide", onHide)
+        BarAction(R.drawable.rounded_visibility_off_24, "Hide", onHide)
+        if (showMetadata) BarAction(R.drawable.rounded_shield_24, "Metadata", onMetadata)
     }
 }
 

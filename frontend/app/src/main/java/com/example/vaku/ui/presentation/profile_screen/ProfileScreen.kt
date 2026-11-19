@@ -83,6 +83,17 @@ fun ProfileScreen(
     val headerHeight = with(LocalDensity.current) { headerPx.toDp() }
 
     var showSignOutConfirm by remember { mutableStateOf(false) }
+    var showTags by remember { mutableStateOf(false) }
+    val tagCounts by viewModel.tags.collectAsStateWithLifecycle()
+
+    if (showTags) {
+        ManageTagsDialog(
+            tags = tagCounts,
+            onRename = viewModel::renameTag,
+            onDelete = viewModel::deleteTag,
+            onDismiss = { showTags = false },
+        )
+    }
 
     if (showSignOutConfirm) {
         ConfirmDialog(
@@ -147,6 +158,62 @@ fun ProfileScreen(
                     )
                     RowDivider()
                     SettingRow(
+                        R.drawable.rounded_tag_24, "Tags",
+                        subtitle = "Label photos with tags you can search",
+                        trailing = {
+                            Switch(
+                                checked = state.tagsEnabled,
+                                onCheckedChange = viewModel::setTagsEnabled,
+                                colors = SwitchDefaults.colors(
+                                    checkedTrackColor = colors.primary,
+                                    checkedThumbColor = Color.White,
+                                ),
+                            )
+                        },
+                    )
+                    if (state.tagsEnabled) {
+                        RowDivider()
+                        SettingRow(
+                            R.drawable.rounded_edit_24, "Manage tags",
+                            subtitle = if (tagCounts.isEmpty()) "No tags yet. Add them from a photo's info panel"
+                            else "${tagCounts.size} in use · rename or delete",
+                            onClick = { showTags = true },
+                        )
+                        if (isSignedIn) {
+                            RowDivider()
+                            SettingRow(
+                                R.drawable.rounded_cloud_upload_24, "Sync tags to your account",
+                                subtitle = "Tags of uploaded photos are saved to your account and come back on a new phone",
+                                trailing = {
+                                    Switch(
+                                        checked = state.tagSync,
+                                        onCheckedChange = viewModel::setTagSync,
+                                        colors = SwitchDefaults.colors(
+                                            checkedTrackColor = colors.primary,
+                                            checkedThumbColor = Color.White,
+                                        ),
+                                    )
+                                },
+                            )
+                        }
+                    }
+                    RowDivider()
+                    SettingRow(
+                        R.drawable.rounded_shield_24, "Metadata removal",
+                        subtitle = "Adds \"Remove metadata\" to the photo menu and the selection bar",
+                        trailing = {
+                            Switch(
+                                checked = state.metadataRemoval,
+                                onCheckedChange = viewModel::setMetadataRemoval,
+                                colors = SwitchDefaults.colors(
+                                    checkedTrackColor = colors.primary,
+                                    checkedThumbColor = Color.White,
+                                ),
+                            )
+                        },
+                    )
+                    RowDivider()
+                    SettingRow(
                         R.drawable.rounded_star_24, "Star ratings",
                         subtitle = "Rate photos from 1 to 5 stars in the viewer",
                         trailing = {
@@ -163,7 +230,7 @@ fun ProfileScreen(
                     if (isSignedIn) {
                         RowDivider()
                         SettingRow(
-                            R.drawable.rounded_cloud_upload_24, "Upload on Wi-Fi only",
+                            R.drawable.rounded_wifi_24, "Upload on Wi-Fi only",
                             subtitle = "Wait for Wi-Fi instead of using mobile data",
                             trailing = {
                                 Switch(
@@ -187,7 +254,7 @@ fun ProfileScreen(
                     SectionLabel("Data")
                     SettingsGroup {
                         SettingRow(
-                            R.drawable.rounded_storage_24, "Delete my data from Vaku",
+                            R.drawable.rounded_delete_24, "Delete my data from Vaku",
                             subtitle = "Remove everything sent to the server",
                         )
                     }

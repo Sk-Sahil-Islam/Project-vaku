@@ -3,6 +3,7 @@ package com.example.vaku
 import androidx.compose.runtime.Immutable
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.vaku.data.PrivacyRepository
 import com.example.vaku.data.UploadManager
 import com.example.vaku.data.pref.VakuPref
 import com.example.vaku.di.AuthState
@@ -29,6 +30,7 @@ class MainViewModel @Inject constructor(
     private val pref: VakuPref,
     private val authRepository: AuthRepository,
     private val uploads: UploadManager,
+    private val privacy: PrivacyRepository,
 ) : ViewModel() {
 
     private val ready = MutableStateFlow(false)
@@ -96,6 +98,7 @@ class MainViewModel @Inject constructor(
                 authRepository.logout(refresh).collect { /* tokens are cleared inside the repository */ }
             }
             pref.clearAll()                    // keeps the onboarding flag
+            privacy.clearRecentSearches()      // the next person on this phone must not see the last one's searches
             authStateManager.checkAuthStatus() // no token -> Unauthenticated -> MainActivity navigates to Login
         }
     }
