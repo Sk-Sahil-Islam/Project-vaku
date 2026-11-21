@@ -144,11 +144,18 @@ def test_logout_revokes_the_whole_family(client):
     assert refresh(client, t2["refresh_token"]).status_code == 401
 
 
-def test_logout_requires_authentication(client):
+def test_logout_works_with_the_refresh_token_alone(client):
+    # The phone may log out long after its access token expired (or retry a logout it could not send while offline)
     t = register(client)["refresh_token"]
     resp = client.post("/auth/logout", json={"refresh_token": t})
-    assert resp.status_code == 401
-    assert row_for(t).revoked is False
+    assert resp.status_code == 204
+    assert row_for(t).revoked is True
+    assert refresh(client, t).status_code == 401
+
+
+def test_logout_with_an_unknown_token_is_a_silent_no_op(client):
+    resp = client.post("/auth/logout", json={"refresh_token": "not-a-real-token"})
+    assert resp.status_code == 204
 
 
 # --------------------------------------------------------------- expiry/GC

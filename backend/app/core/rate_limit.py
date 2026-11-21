@@ -71,14 +71,28 @@ class SlidingWindowLimiter:
 # Wrong passwords: 10 per account (keyed by email, so changing the address doesn't help a guesser) and a loose 200 per
 # address every 15 minutes. Behind a proxy that doesn't pass X-Forwarded-For all users share one address, so the
 # per-address limits are deliberately generous: they only stop floods, the per-account limits stop guessing.
+# Keyed by email AND address: a stranger guessing from his own address can't lock the real owner out (he only blocks
+# himself). A much looser ceiling per email still stops a guesser who rotates addresses.
 login_failures = SlidingWindowLimiter(10, 15 * 60)
+login_failures_by_email = SlidingWindowLimiter(100, 15 * 60)
 login_failures_by_ip = SlidingWindowLimiter(200, 15 * 60)
 # Every call counts
 register_attempts = SlidingWindowLimiter(60, 60 * 60)
 forgot_attempts = SlidingWindowLimiter(60, 60 * 60)
-verify_attempts = SlidingWindowLimiter(10, 15 * 60)       # keyed by email
+verify_attempts = SlidingWindowLimiter(10, 15 * 60)       # keyed by email + address
+# Each emailed code also dies after PASSWORD_RESET_MAX_ATTEMPTS wrong guesses (counted in the database), so this
+# per-email ceiling only has to stop a flood.
+verify_attempts_by_email = SlidingWindowLimiter(60, 15 * 60)
 
-ALL_LIMITERS = (login_failures, login_failures_by_ip, register_attempts, forgot_attempts, verify_attempts)
+ALL_LIMITERS = (
+    login_failures,
+    login_failures_by_email,
+    login_failures_by_ip,
+    register_attempts,
+    forgot_attempts,
+    verify_attempts,
+    verify_attempts_by_email,
+)
 
 
 def reset_all() -> None:

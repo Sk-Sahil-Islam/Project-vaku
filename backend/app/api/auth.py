@@ -17,10 +17,12 @@ from app.core.rate_limit import (
     count_attempt,
     forgot_attempts,
     login_failures,
+    login_failures_by_email,
     login_failures_by_ip,
     register_attempts,
     reject_if_blocked,
     verify_attempts,
+    verify_attempts_by_email,
 )
 from app.core.security import (
     hash_password,
@@ -187,9 +189,10 @@ def login(
 ):
     email = str(data.email).strip().lower()
     ip = client_ip(request)
-    person_key = email
+    person_key = f"{email}|{ip}"
     # Checked before the (slow) password hashing, so guessing can't tie the server up either
     reject_if_blocked(login_failures, person_key)
+    reject_if_blocked(login_failures_by_email, email)
     reject_if_blocked(login_failures_by_ip, ip)
 
     user = db.query(User).filter(User.email == email).first()
@@ -202,6 +205,7 @@ def login(
 
     if user is None or not password_ok:
         count_attempt(login_failures, person_key)
+        count_attempt(login_failures_by_email, email)
         count_attempt(login_failures_by_ip, ip)
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
@@ -314,14 +318,13 @@ def refresh_tokens(
 def logout(
     data: RefreshRequest,
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user),
 ):
-    # Only touch a refresh token belonging to this user. Revoking the whole
-    # family ends this login session, including any token already rotated
-    # out of it.
+    # No access token needed: the refresh token is the credential (it is a 256-bit-random signed value that is only
+    # looked up by its hash). That lets the phone revoke a session later even if its access token has long expired.
+    # Revoking the whole family ends this login session, including any token already rotated out of it.
+    # Unknown tokens are a silent no-op, so nothing can be probed.
     stored_token = db.query(RefreshToken).filter(
         RefreshToken.token_hash == hash_refresh_token(data.refresh_token),
-        RefreshToken.user_id == current_user.id,
     ).first()
 
     if stored_token is not None:
@@ -422,9 +425,11 @@ def verify_reset_code(
     db: Session = Depends(get_db),
 ):
     email = str(data.email).strip().lower()
-    verify_key = email
+    verify_key = f"{email}|{client_ip(request)}"
     reject_if_blocked(verify_attempts, verify_key)
+    reject_if_blocked(verify_attempts_by_email, email)
     count_attempt(verify_attempts, verify_key)
+    count_attempt(verify_attempts_by_email, email)
 
     user = db.query(User).filter(User.email == email).first()
 

@@ -1,3 +1,5 @@
+import threading
+
 import torch
 from PIL import Image
 from transformers import CLIPModel, CLIPProcessor
@@ -64,4 +66,15 @@ class CLIPService:
         return self._normalized(outputs)[0].cpu().tolist()
 
 
-clip_service = CLIPService()
+_service: CLIPService | None = None
+_service_lock = threading.Lock()
+
+
+def get_clip_service() -> CLIPService:
+    """The shared model, loaded the first time it is needed (importing this module stays cheap and side-effect free)."""
+    global _service
+    if _service is None:
+        with _service_lock:
+            if _service is None:
+                _service = CLIPService()
+    return _service

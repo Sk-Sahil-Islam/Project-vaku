@@ -14,7 +14,11 @@ client = QdrantClient(
 COLLECTION_NAME = settings.QDRANT_COLLECTION
 
 
+_ensured = False
+
+
 def ensure_collection() -> None:
+    global _ensured
     if not client.collection_exists(COLLECTION_NAME):
         client.create_collection(
             collection_name=COLLECTION_NAME,
@@ -30,22 +34,19 @@ def ensure_collection() -> None:
         field_name="user_id",
         field_schema=models.PayloadSchemaType.KEYWORD,
     )
+    _ensured = True
+
+
+def _ensure_ready() -> None:
+    """Qdrant may have been unreachable at startup: try again on first real use instead of failing forever."""
+    if not _ensured:
+        ensure_collection()
 
 
 def make_point_id(user_id: str, sha256: str) -> str:
     # Qdrant point IDs must be a UUID or unsigned int, so derive a stable UUID.
     # Same user + same hash -> same point; different users never collide.
     return str(uuid5(NAMESPACE_URL, f"{user_id}:{sha256}"))
-
-
-def image_exists(user_id: str, sha256: str) -> bool:
-    points = client.retrieve(
-        collection_name=COLLECTION_NAME,
-        ids=[make_point_id(user_id, sha256)],
-        with_payload=False,
-        with_vectors=False,
-    )
-    return len(points) > 0
 
 
 def existing_image_hashes(
@@ -57,6 +58,7 @@ def existing_image_hashes(
 
     Uses one batched `retrieve` per chunk instead of one call per hash.
     """
+    _ensure_ready()
     id_to_hash = {make_point_id(user_id, h): h for h in sha256_hashes}
     point_ids = list(id_to_hash)
     found: set[str] = set()
@@ -77,29 +79,6 @@ def existing_image_hashes(
     return found
 
 
-def save_image_embedding(
-    sha_id: str,  
-    user_id: str,
-    embedding: list[float],
-    filename: str,
-) -> None:
-    client.upsert(
-        collection_name=COLLECTION_NAME,
-        points=[
-            models.PointStruct(
-                id=make_point_id(user_id, sha_id),
-                vector=embedding,
-                payload={
-                    "sha_id": sha_id,
-                    "user_id": str(user_id),
-                    "filename": filename,
-                },
-            )
-        ],
-        wait=True,
-    )
-
-
 def save_image_embeddings_batch(
     user_id: str,
     items: list[tuple[str, str, list[float]]],
@@ -111,6 +90,7 @@ def save_image_embeddings_batch(
     """
     if not items:
         return
+    _ensure_ready()
 
     client.upsert(
         collection_name=COLLECTION_NAME,
@@ -138,6 +118,7 @@ def search_user_images(
 ) -> list[dict]:
     """Best matches of this user's photos. `min_score` (cosine similarity) drops photos that don't really match,
     so a nonsense query returns nothing instead of `limit` random photos."""
+    _ensure_ready()
     response = client.query_points(
         collection_name=COLLECTION_NAME,
         query=embedding,
@@ -170,6 +151,7 @@ def search_user_images(
 
 
 def get_all_user_image_ids(user_id: str) -> list[str]:
+    _ensure_ready()
     image_ids = []
     offset = None
 
@@ -202,9 +184,6 @@ def get_all_user_image_ids(user_id: str) -> list[str]:
     return image_ids
 
 
-# Initialize the collection when the service module is loaded.
-ensure_collection()
-
 def rekey_images(
     user_id: str,
     items: list[tuple[str, str, str | None]],
@@ -219,6 +198,7 @@ def rekey_images(
     "changing the hash" means: write the same vector under the new id, then delete the old point. Writing first and
     deleting last means a crash in between can never lose the photo, and a retry finishes the job.
     """
+    _ensure_ready()
     ids: set[str] = set()
     for old, new, _ in items:
         ids.add(make_point_id(user_id, old))
