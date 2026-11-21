@@ -4,6 +4,7 @@ import androidx.compose.runtime.Immutable
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.vaku.common.Resource
+import com.example.vaku.common.Validation
 import com.example.vaku.data.remote.dto.auth.AuthResponse
 import com.example.vaku.data.remote.dto.auth.LoginRequest
 import com.example.vaku.data.remote.dto.auth.SignupRequest
@@ -28,9 +29,9 @@ data class AuthUiState(
     val loading: Boolean = false,
     val error: String? = null,
 ) {
-    val canSignIn: Boolean get() = email.isNotBlank() && password.length >= 6
+    val canSignIn: Boolean get() = Validation.isEmail(email) && password.length in 6..Validation.MAX_PASSWORD
     val canSignUp: Boolean
-        get() = email.contains("@") && password.length >= 8 && agreed
+        get() = Validation.isEmail(email) && Validation.isNewPassword(password) && agreed
 }
 
 @HiltViewModel
@@ -48,7 +49,7 @@ class AuthViewModel @Inject constructor(
     val authenticated = _authenticated.receiveAsFlow()
 
     fun onEmailChange(v: String) = _state.update { it.copy(email = v, error = null) }
-    fun onPasswordChange(v: String) = _state.update { it.copy(password = v, error = null) }
+    fun onPasswordChange(v: String) = _state.update { it.copy(password = v.take(Validation.MAX_PASSWORD), error = null) }
     fun onAgreedChange(v: Boolean) = _state.update { it.copy(agreed = v) }
 
     fun signIn() {

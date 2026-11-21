@@ -11,6 +11,15 @@ interface VakuPref {
     suspend fun getRefreshToken(): String?
     suspend fun clearRefreshToken()
 
+    /**
+     * The refresh token of a session the person signed out of while the server could not be reached. It is kept
+     * (clearAll does not touch it) until the server confirms it was revoked, so a "logged out" phone can't leave a
+     * valid login behind on the server.
+     */
+    suspend fun savePendingLogoutToken(token: String)
+    suspend fun getPendingLogoutToken(): String?
+    suspend fun clearPendingLogoutToken()
+
     suspend fun saveUserId(userId: String)
     suspend fun getUserId(): String?
     suspend fun clearUserId()

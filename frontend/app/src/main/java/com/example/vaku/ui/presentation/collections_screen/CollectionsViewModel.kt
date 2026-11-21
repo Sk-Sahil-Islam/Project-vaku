@@ -534,7 +534,13 @@ class CollectionsViewModel @Inject constructor(
     fun clearAlbumSelection() = local.update { it.copy(albumSelectionMode = false, selectedAlbumIds = emptySet()) }
 
     fun setAlbumsIncluded(ids: Set<Long>, included: Boolean) {
-        viewModelScope.launch { privacy.setAlbumsIncluded(ids.filter { Utility.fromId(it) == null }.toSet(), included) }
+        val albumIds = ids.filter { Utility.fromId(it) == null }.toSet()
+        // A "not included" album must not send anything any more. Photos of it that are already waiting in the upload
+        // queue would otherwise still be uploaded (only the batch that is on the wire right now can't be stopped).
+        if (!included && albumIds.isNotEmpty()) {
+            uploads.dropFromQueue(media.images.value.filter { it.albumId in albumIds }.mapTo(HashSet()) { it.id })
+        }
+        viewModelScope.launch { privacy.setAlbumsIncluded(albumIds, included) }
     }
 
     // ---- Album detail ----

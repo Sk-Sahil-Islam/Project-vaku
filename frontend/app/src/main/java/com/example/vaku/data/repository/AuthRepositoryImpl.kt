@@ -2,6 +2,7 @@ package com.example.vaku.data.repository
 
 import android.util.Log
 import com.example.vaku.common.Resource
+import com.example.vaku.common.Validation
 import com.example.vaku.data.pref.VakuPref
 import com.example.vaku.data.remote.AuthApi
 import com.example.vaku.data.remote.dto.auth.AuthResponse
@@ -19,9 +20,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
+import org.json.JSONArray
 import org.json.JSONObject
 import retrofit2.HttpException
-import kotlin.let
 
 class AuthRepositoryImpl(
     private val authApi: AuthApi,
@@ -46,7 +47,7 @@ class AuthRepositoryImpl(
                 authResponse.user.id.let { pref.saveUserId(it) }
                 authResponse.user.email.let { pref.saveUserEmail(it) }
 
-                Log.d(TAG, "Signup successful: ${authResponse.user.email}")
+                Log.d(TAG, "Signup successful")
                 emit(Resource.Success(authResponse))
             } else {
                 val errorBody = response.errorBody()?.string()
@@ -78,7 +79,7 @@ class AuthRepositoryImpl(
                 authResponse.user.id.let { pref.saveUserId(it) }
                 authResponse.user.email.let { pref.saveUserEmail(it) }
 
-                Log.d(TAG, "Login successful: ${authResponse.user.email}")
+                Log.d(TAG, "Login successful")
                 emit(Resource.Success(authResponse))
             } else {
                 val errorBody = response.errorBody()?.string()
@@ -149,6 +150,15 @@ class AuthRepositoryImpl(
             emit(Resource.Error(message = errorMessage))
         }
     }.flowOn(Dispatchers.IO)
+
+    override suspend fun revokeSession(refreshToken: String): Boolean = try {
+        authApi.logout(RefreshTokenRequest(refreshToken)).isSuccessful
+    } catch (e: kotlinx.coroutines.CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        Log.w(TAG, "Could not revoke the session yet: ${e.message}")
+        false
+    }
 
     override suspend fun refreshToken(refreshToken: String): Flow<Resource<AuthResponse>> = flow {
         emit(Resource.Loading())
@@ -232,11 +242,32 @@ class AuthRepositoryImpl(
                 "An error occurred"
             } else {
                 val json = JSONObject(errorBody)
-                json.optString("detail").ifBlank { json.optString("message") }.ifBlank { "An error occurred" }
+                // FastAPI sends {"detail": "text"} for its own errors, but {"detail": [ {...}, ... ]} for a 422
+                // validation error. optString() on that array would hand the user a raw JSON dump.
+                val message = when (val detail = json.opt("detail")) {
+                    is String -> detail
+                    is JSONArray -> validationMessage(detail)
+                    else -> null
+                }
+                message?.takeIf { it.isNotBlank() }
+                    ?: json.optString("message").ifBlank { "An error occurred" }
             }
         } catch (e: Exception) {
             Log.e(TAG, "Error parsing error body: ${e.message}")
             "An error occurred"
+        }
+    }
+
+    /** One friendly sentence for the first problem in a FastAPI/pydantic 422 list. */
+    private fun validationMessage(errors: JSONArray): String {
+        val first = errors.optJSONObject(0) ?: return "Please check your input."
+        val where = first.optJSONArray("loc")?.let { loc -> (0 until loc.length()).joinToString(".") { loc.optString(it) } }.orEmpty()
+        return when {
+            "email" in where -> "Please enter a valid email address."
+            "new_password" in where || "password" in where ->
+                "Password must be ${Validation.MIN_PASSWORD}-${Validation.MAX_PASSWORD} characters."
+            where.endsWith("code") -> "Enter the 6-digit code from your email."
+            else -> first.optString("msg").ifBlank { "Please check your input." }
         }
     }
 

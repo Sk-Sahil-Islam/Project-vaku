@@ -4,6 +4,7 @@ import androidx.compose.runtime.Immutable
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.vaku.common.Resource
+import com.example.vaku.common.Validation
 import com.example.vaku.domain.repository.AuthRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Job
@@ -28,15 +29,14 @@ data class ForgotPasswordUiState(
     val error: String? = null,
     val resendSeconds: Int = 0,
 ) {
-    val canSendCode: Boolean get() = email.contains("@") && email.length >= 5
+    val canSendCode: Boolean get() = Validation.isEmail(email)
     val canVerify: Boolean get() = code.length == CODE_LENGTH
     val passwordsMatch: Boolean get() = newPassword == confirmPassword
-    val canReset: Boolean get() = newPassword.length >= MIN_PASSWORD && passwordsMatch
+    val canReset: Boolean get() = Validation.isNewPassword(newPassword) && passwordsMatch
     val canResend: Boolean get() = resendSeconds == 0 && !loading
 
     companion object {
         const val CODE_LENGTH = 6
-        const val MIN_PASSWORD = 8
     }
 }
 
@@ -58,8 +58,8 @@ class ForgotPasswordViewModel @Inject constructor(
         it.copy(code = v.filter(Char::isDigit).take(ForgotPasswordUiState.CODE_LENGTH), error = null)
     }
 
-    fun onNewPasswordChange(v: String) = _state.update { it.copy(newPassword = v, error = null) }
-    fun onConfirmPasswordChange(v: String) = _state.update { it.copy(confirmPassword = v, error = null) }
+    fun onNewPasswordChange(v: String) = _state.update { it.copy(newPassword = v.take(Validation.MAX_PASSWORD), error = null) }
+    fun onConfirmPasswordChange(v: String) = _state.update { it.copy(confirmPassword = v.take(Validation.MAX_PASSWORD), error = null) }
 
     /** Step 1 (and "Resend code"): ask the server to email a code. */
     fun sendCode() {

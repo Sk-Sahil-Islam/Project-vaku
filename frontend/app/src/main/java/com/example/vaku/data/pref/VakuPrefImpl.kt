@@ -17,6 +17,7 @@ class VakuPrefImpl @Inject constructor(
     companion object {
         private val ACCESS_TOKEN_KEY = stringPreferencesKey("access_token")
         private val REFRESH_TOKEN_KEY = stringPreferencesKey("refresh_token")
+        private val PENDING_LOGOUT_KEY = stringPreferencesKey("pending_logout_token")
         private val USER_ID_KEY = stringPreferencesKey("user_id")
         private val USER_EMAIL_KEY = stringPreferencesKey("user_email")
         private val USER_NAME_KEY = stringPreferencesKey("user_name")
@@ -32,13 +33,13 @@ class VakuPrefImpl @Inject constructor(
 
     override suspend fun saveAccessToken(token: String) {
         dataStore.edit { prefs ->
-            prefs[ACCESS_TOKEN_KEY] = token
+            prefs[ACCESS_TOKEN_KEY] = TokenCipher.encrypt(token)
         }
     }
 
     override suspend fun getAccessToken(): String? {
         return dataStore.data.map { prefs ->
-            prefs[ACCESS_TOKEN_KEY]
+            TokenCipher.decrypt(prefs[ACCESS_TOKEN_KEY])
         }.first()
     }
 
@@ -50,13 +51,13 @@ class VakuPrefImpl @Inject constructor(
 
     override suspend fun saveRefreshToken(token: String) {
         dataStore.edit { prefs ->
-            prefs[REFRESH_TOKEN_KEY] = token
+            prefs[REFRESH_TOKEN_KEY] = TokenCipher.encrypt(token)
         }
     }
 
     override suspend fun getRefreshToken(): String? {
         return dataStore.data.map { prefs ->
-            prefs[REFRESH_TOKEN_KEY]
+            TokenCipher.decrypt(prefs[REFRESH_TOKEN_KEY])
         }.first()
     }
 
@@ -64,6 +65,17 @@ class VakuPrefImpl @Inject constructor(
         dataStore.edit { prefs ->
             prefs.remove(REFRESH_TOKEN_KEY)
         }
+    }
+
+    override suspend fun savePendingLogoutToken(token: String) {
+        dataStore.edit { prefs -> prefs[PENDING_LOGOUT_KEY] = TokenCipher.encrypt(token) }
+    }
+
+    override suspend fun getPendingLogoutToken(): String? =
+        dataStore.data.map { prefs -> TokenCipher.decrypt(prefs[PENDING_LOGOUT_KEY]) }.first()
+
+    override suspend fun clearPendingLogoutToken() {
+        dataStore.edit { prefs -> prefs.remove(PENDING_LOGOUT_KEY) }
     }
 
     override suspend fun saveUserId(userId: String) {

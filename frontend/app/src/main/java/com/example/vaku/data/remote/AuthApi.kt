@@ -4,7 +4,6 @@ import com.example.vaku.data.remote.dto.auth.AuthResponse
 import com.example.vaku.data.remote.dto.auth.LoginRequest
 import com.example.vaku.data.remote.dto.auth.LogoutResponse
 import com.example.vaku.data.remote.dto.auth.RefreshTokenRequest
-import com.example.vaku.data.remote.dto.auth.RefreshTokenResponse
 import com.example.vaku.data.remote.dto.auth.SignupRequest
 import com.example.vaku.data.remote.dto.auth.DetailResponse
 import com.example.vaku.data.remote.dto.auth.ForgotPasswordRequest
@@ -27,7 +26,8 @@ interface AuthApi {
         @Body loginRequest: LoginRequest
     ): Response<AuthResponse>
 
-    @POST("/auth/logout")
+    // The refresh token in the body is the credential, so this works with an expired access token (and while signing out)
+    @NoAuth @POST("/auth/logout")
     suspend fun logout(
         @Body refreshTokenRequest: RefreshTokenRequest
     ): Response<LogoutResponse>
