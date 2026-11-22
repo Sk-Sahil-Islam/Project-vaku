@@ -201,6 +201,46 @@ private fun SetRatingMenuItem(
     }
 }
 
+/** "Edit info >" that opens in the menu itself with Rename / Date & Time / Location, like the rating item. */
+@Composable
+private fun EditInfoMenuItem(
+    expanded: Boolean,
+    onToggle: () -> Unit,
+    onPick: (EditInfoSection) -> Unit,
+) {
+    val arrow by animateFloatAsState(if (expanded) 90f else 0f, tween(200), label = "editArrow")
+    DropdownMenuItem(
+        modifier = Modifier.padding(horizontal = 12.dp),
+        text = { Text("Edit info", color = Color.White, style = MaterialTheme.typography.bodyLarge) },
+        leadingIcon = {
+            Icon(painterResource(R.drawable.rounded_edit_24), null, Modifier.size(20.dp), tint = Color.White.copy(alpha = 0.85f))
+        },
+        trailingIcon = {
+            Icon(
+                painterResource(R.drawable.outline_chevron_right_24),
+                if (expanded) "Hide edit options" else "Show edit options",
+                Modifier.size(20.dp).rotate(arrow),
+                tint = Color.White.copy(alpha = 0.85f),
+            )
+        },
+        onClick = onToggle,
+    )
+    AnimatedVisibility(visible = expanded, enter = expandVertically() + fadeIn(), exit = shrinkVertically() + fadeOut()) {
+        Column {
+            EditInfoSection.entries.forEach { section ->
+                DropdownMenuItem(
+                    modifier = Modifier.padding(start = 28.dp, end = 12.dp),
+                    text = { Text(section.title, color = Color.White, style = MaterialTheme.typography.bodyLarge) },
+                    leadingIcon = {
+                        Icon(painterResource(editSectionIcon(section)), null, Modifier.size(20.dp), tint = Color.White.copy(alpha = 0.85f))
+                    },
+                    onClick = { onPick(section) },
+                )
+            }
+        }
+    }
+}
+
 /**
  * Full-screen viewer: pinch / double-tap zoom, tap to hide the controls, swipe up (or tap the info icon) for details.
  * Bottom bar layout is 1 - 3 - 1:  [Share]  [ Favorite | Info | Upload ]  [Delete]
@@ -241,10 +281,11 @@ fun PhotoViewer(
     var showInfo by remember { mutableStateOf(false) }
     var menuOpen by remember { mutableStateOf(false) }
     var ratingOpen by remember { mutableStateOf(false) }
-    LaunchedEffect(menuOpen) { if (!menuOpen) ratingOpen = false }
+    var editOpen by remember { mutableStateOf(false) }                    // "Edit info >" expanded in the menu
+    LaunchedEffect(menuOpen) { if (!menuOpen) { ratingOpen = false; editOpen = false } }
     var showWallpaper by remember { mutableStateOf(false) }
     var pendingAction by remember { mutableStateOf<ViewerAction?>(null) }
-    var showEditInfo by remember { mutableStateOf(false) }
+    var editSection by remember { mutableStateOf<EditInfoSection?>(null) }  // the Edit info dialog that is open
 
     var toast by remember { mutableStateOf<String?>(null) }
     var toastTick by remember { mutableIntStateOf(0) }
@@ -447,10 +488,14 @@ fun PhotoViewer(
                             menuOpen = false
                             showWallpaper = true
                         }
-                        ViewerMenuItem("Edit info", R.drawable.rounded_edit_24) {
-                            menuOpen = false
-                            showEditInfo = true
-                        }
+                        EditInfoMenuItem(
+                            expanded = editOpen,
+                            onToggle = { editOpen = !editOpen },
+                            onPick = { section ->
+                                menuOpen = false
+                                editSection = section
+                            },
+                        )
                         // Only while switched on in Profile > Metadata removal
                         if (metadata.removalEnabled) {
                             ViewerMenuItem("Remove metadata", R.drawable.rounded_shield_24) {
@@ -560,9 +605,12 @@ fun PhotoViewer(
                         ) {
                             if (onToggleFavorite != null) {
                                 IconButton(onClick = { onToggleFavorite(current) }) {
+                                    // Outlined heart = not liked yet, filled red heart = liked
+                                    val liked = current.id in favoriteIds
                                     Icon(
-                                        painterResource(R.drawable.rounded_favorite_24), "Favorite",
-                                        tint = if (current.id in favoriteIds) Color(0xFFFF5A6E) else Color.White,
+                                        painterResource(if (liked) R.drawable.rounded_favorite_24 else R.drawable.rounded_favorite_border_24),
+                                        if (liked) "Remove from favorites" else "Add to favorites",
+                                        tint = if (liked) Color(0xFFFF5A6E) else Color.White,
                                     )
                                 }
                             }
@@ -643,12 +691,13 @@ fun PhotoViewer(
         )
     }
 
-    if (showEditInfo) {
+    editSection?.let { section ->
         EditInfoDialog(
             photo = current,
             editor = metadata,
+            section = section,
             onSave = { metadata.run(listOf(current), it) },
-            onDismiss = { showEditInfo = false },
+            onDismiss = { editSection = null },
         )
     }
 

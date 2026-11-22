@@ -306,7 +306,12 @@ class MainActivity : FragmentActivity() {
                         modifier = Modifier.fillMaxSize(),
                         snackbarHost = { SnackbarHost(snackbarHostState) },
                         bottomBar = {
-                            if (showBottomBar) {
+                            // Slides away while photos are selected: the selection bar takes its place
+                            androidx.compose.animation.AnimatedVisibility(
+                                visible = showBottomBar && !com.example.vaku.ui.presentation.common.BottomBarVisibility.hidden,
+                                enter = androidx.compose.animation.slideInVertically { it } + fadeIn(),
+                                exit = androidx.compose.animation.slideOutVertically { it } + fadeOut(),
+                            ) {
                                 VakuBottomBar(
                                     hazeState = hazeState,
                                     items = tabs,
@@ -423,9 +428,6 @@ class MainActivity : FragmentActivity() {
                                     dark = dark,
                                     isSignedIn = isAuthenticated,
                                     contentPadding = innerPadding,
-                                    onProfileClick = {
-                                        navController.navigate(Screen.ProfileScreen) { launchSingleTop = true }
-                                    },
                                     onSearchClick = { navController.navigate(Screen.SearchScreen) },
                                 )
                             }
@@ -444,6 +446,9 @@ class MainActivity : FragmentActivity() {
                                     contentPadding = innerPadding,
                                     dark = dark,
                                     isSignedIn = isAuthenticated,
+                                    onProfileClick = {
+                                        navController.navigate(Screen.ProfileScreen) { launchSingleTop = true }
+                                    },
                                 )
                             }
 

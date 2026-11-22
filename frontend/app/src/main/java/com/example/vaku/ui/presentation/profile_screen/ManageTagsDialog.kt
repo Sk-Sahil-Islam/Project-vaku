@@ -1,5 +1,7 @@
 package com.example.vaku.ui.presentation.profile_screen
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -14,7 +16,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -26,6 +27,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -73,12 +77,9 @@ fun ManageTagsDialog(
                                     color = colors.onSurfaceVariant,
                                 )
                             }
-                            IconButton(onClick = { renaming = tag }) {
-                                Icon(painterResource(R.drawable.rounded_edit_24), "Rename $tag", Modifier.size(20.dp), tint = colors.onSurfaceVariant)
-                            }
-                            IconButton(onClick = { deleting = tag to count }) {
-                                Icon(painterResource(R.drawable.rounded_delete_24), "Delete $tag", Modifier.size(20.dp), tint = colors.error)
-                            }
+                            TagAction(R.drawable.rounded_rename_24, "Rename $tag", colors.primary) { renaming = tag }
+                            Spacer(Modifier.width(8.dp))
+                            TagAction(R.drawable.rounded_delete_24, "Delete $tag", colors.error) { deleting = tag to count }
                         }
                     }
                 }
@@ -120,5 +121,20 @@ fun ManageTagsDialog(
             onConfirm = { onDelete(tag); deleting = null },
             onDismiss = { deleting = null },
         )
+    }
+}
+
+/** Small tinted tile with one icon: the same treatment as the icons on the profile screen's rows. */
+@Composable
+private fun TagAction(iconRes: Int, description: String, accent: Color, onClick: () -> Unit) {
+    Box(
+        Modifier
+            .size(38.dp)
+            .clip(RoundedCornerShape(11.dp))
+            .background(accent.copy(alpha = 0.12f))
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(painterResource(iconRes), description, Modifier.size(20.dp), tint = accent)
     }
 }

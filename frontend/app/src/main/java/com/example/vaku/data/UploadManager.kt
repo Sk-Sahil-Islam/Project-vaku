@@ -923,7 +923,7 @@ class UploadManager @Inject constructor(
         private const val TAG = "UploadManager"
 
         /** Must stay <= the server's MAX_FILES_PER_REQUEST (16). */
-        private const val BATCH_SIZE = 8
+        private const val BATCH_SIZE = 16
 
         /**
          * Requests on the wire at once, per device. The server encodes with CLIP one batch at a time, so 2 is

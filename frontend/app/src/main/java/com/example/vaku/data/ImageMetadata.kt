@@ -14,7 +14,11 @@ import java.io.InputStream
 import java.io.OutputStream
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import java.text.SimpleDateFormat
+import java.util.Date
 import java.util.Locale
+import java.util.TimeZone
+import kotlin.math.abs
 
 enum class ImageFormat { JPEG, PNG, OTHER }
 
@@ -291,6 +295,31 @@ object ImageMetadata {
     fun clearLocation(file: File) {
         val exif = ExifInterface(file.absolutePath)
         GPS_TAGS.forEach { exif.setAttribute(it, null) }
+        exif.saveAttributes()
+    }
+
+    // ---------------------------------------------------------------- date taken (JPEG)
+
+    /**
+     * Writes the date and time the photo was taken into the file (in the phone's time zone, like cameras do).
+     * Everything else in the EXIF block stays. JPEG only.
+     */
+    fun setDateTaken(file: File, millis: Long) {
+        val zone = TimeZone.getDefault()
+        val stamp = SimpleDateFormat("yyyy:MM:dd HH:mm:ss", Locale.US).apply { timeZone = zone }.format(Date(millis))
+        val offsetMinutes = zone.getOffset(millis) / 60_000
+        val offset = String.format(
+            Locale.US, "%s%02d:%02d",
+            if (offsetMinutes < 0) "-" else "+", abs(offsetMinutes) / 60, abs(offsetMinutes) % 60,
+        )
+        val exif = ExifInterface(file.absolutePath)
+        listOf(ExifInterface.TAG_DATETIME_ORIGINAL, ExifInterface.TAG_DATETIME_DIGITIZED, ExifInterface.TAG_DATETIME)
+            .forEach { exif.setAttribute(it, stamp) }
+        // The old fractions of a second belong to the old time
+        listOf(ExifInterface.TAG_SUBSEC_TIME_ORIGINAL, ExifInterface.TAG_SUBSEC_TIME_DIGITIZED, ExifInterface.TAG_SUBSEC_TIME)
+            .forEach { exif.setAttribute(it, null) }
+        listOf(ExifInterface.TAG_OFFSET_TIME_ORIGINAL, ExifInterface.TAG_OFFSET_TIME_DIGITIZED, ExifInterface.TAG_OFFSET_TIME)
+            .forEach { exif.setAttribute(it, offset) }
         exif.saveAttributes()
     }
 

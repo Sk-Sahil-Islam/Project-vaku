@@ -20,6 +20,12 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.border
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -123,7 +129,7 @@ fun ProfileScreen(
                     .padding(horizontal = 16.dp),
             ) {
                 if (isSignedIn) {
-                    Identity(state)
+                    ProfileHero(state, tagCount = if (state.tagsEnabled) tagCounts.size else null)
 
                     Spacer(Modifier.height(28.dp))
 
@@ -136,7 +142,7 @@ fun ProfileScreen(
                         SettingRow(R.drawable.rounded_lock_24, "Change password")
                     }
                 } else {
-                    GuestIdentity(onSignUp = onSignUp, onLogin = onLogin)
+                    GuestHero(onSignUp = onSignUp, onLogin = onLogin)
                 }
 
                 Spacer(Modifier.height(24.dp))
@@ -145,31 +151,13 @@ fun ProfileScreen(
                 SettingsGroup {
                     SettingRow(
                         R.drawable.rounded_dark_mode_24, "Dark mode",
-                        trailing = {
-                            Switch(
-                                checked = darkTheme,
-                                onCheckedChange = onDarkThemeChange,
-                                colors = SwitchDefaults.colors(
-                                    checkedTrackColor = colors.primary,
-                                    checkedThumbColor = Color.White,
-                                ),
-                            )
-                        },
+                        trailing = { VakuSwitch(darkTheme, onDarkThemeChange) },
                     )
                     RowDivider()
                     SettingRow(
                         R.drawable.rounded_tag_24, "Tags",
                         subtitle = "Label photos with tags you can search",
-                        trailing = {
-                            Switch(
-                                checked = state.tagsEnabled,
-                                onCheckedChange = viewModel::setTagsEnabled,
-                                colors = SwitchDefaults.colors(
-                                    checkedTrackColor = colors.primary,
-                                    checkedThumbColor = Color.White,
-                                ),
-                            )
-                        },
+                        trailing = { VakuSwitch(state.tagsEnabled, viewModel::setTagsEnabled) },
                     )
                     if (state.tagsEnabled) {
                         RowDivider()
@@ -184,16 +172,7 @@ fun ProfileScreen(
                             SettingRow(
                                 R.drawable.rounded_cloud_upload_24, "Sync tags to your account",
                                 subtitle = "Tags of uploaded photos are saved to your account and come back on a new phone",
-                                trailing = {
-                                    Switch(
-                                        checked = state.tagSync,
-                                        onCheckedChange = viewModel::setTagSync,
-                                        colors = SwitchDefaults.colors(
-                                            checkedTrackColor = colors.primary,
-                                            checkedThumbColor = Color.White,
-                                        ),
-                                    )
-                                },
+                                trailing = { VakuSwitch(state.tagSync, viewModel::setTagSync) },
                             )
                         }
                     }
@@ -201,47 +180,20 @@ fun ProfileScreen(
                     SettingRow(
                         R.drawable.rounded_shield_24, "Metadata removal",
                         subtitle = "Adds \"Remove metadata\" to the photo menu and the selection bar",
-                        trailing = {
-                            Switch(
-                                checked = state.metadataRemoval,
-                                onCheckedChange = viewModel::setMetadataRemoval,
-                                colors = SwitchDefaults.colors(
-                                    checkedTrackColor = colors.primary,
-                                    checkedThumbColor = Color.White,
-                                ),
-                            )
-                        },
+                        trailing = { VakuSwitch(state.metadataRemoval, viewModel::setMetadataRemoval) },
                     )
                     RowDivider()
                     SettingRow(
                         R.drawable.rounded_star_24, "Star ratings",
                         subtitle = "Rate photos from 1 to 5 stars in the viewer",
-                        trailing = {
-                            Switch(
-                                checked = state.ratingsEnabled,
-                                onCheckedChange = viewModel::setRatingsEnabled,
-                                colors = SwitchDefaults.colors(
-                                    checkedTrackColor = colors.primary,
-                                    checkedThumbColor = Color.White,
-                                ),
-                            )
-                        },
+                        trailing = { VakuSwitch(state.ratingsEnabled, viewModel::setRatingsEnabled) },
                     )
                     if (isSignedIn) {
                         RowDivider()
                         SettingRow(
                             R.drawable.rounded_wifi_24, "Upload on Wi-Fi only",
                             subtitle = "Wait for Wi-Fi instead of using mobile data",
-                            trailing = {
-                                Switch(
-                                    checked = state.wifiOnly,
-                                    onCheckedChange = viewModel::setWifiOnly,
-                                    colors = SwitchDefaults.colors(
-                                        checkedTrackColor = colors.primary,
-                                        checkedThumbColor = Color.White,
-                                    ),
-                                )
-                            },
+                            trailing = { VakuSwitch(state.wifiOnly, viewModel::setWifiOnly) },
                         )
                         RowDivider()
                         SettingRow(R.drawable.rounded_notifications_24, "Notifications")
@@ -261,16 +213,10 @@ fun ProfileScreen(
 
                     Spacer(Modifier.height(24.dp))
 
-                    SettingsGroup {
-                        SettingRow(
-                            iconRes = R.drawable.rounded_logout_24,
-                            title = "Sign out",
-                            destructive = true,
-                            showChevron = false,
-                            onClick = { showSignOutConfirm = true },
-                        )
-                    }
+                    SignOutButton(onClick = { showSignOutConfirm = true })
                 }
+
+                VersionFooter()
             }
         }
 
@@ -317,51 +263,136 @@ private fun ProfileHeader(hazeState: HazeState, onBack: () -> Unit, modifier: Mo
 
 // ───────────────────────────── Pieces ─────────────────────────────
 
+/** Soft gradient card with two faint glows behind the content, shared by the signed-in and guest headers. */
+@Composable
+private fun HeroCard(content: @Composable ColumnScope.() -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    val shape = RoundedCornerShape(28.dp)
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(Brush.verticalGradient(listOf(colors.primary.copy(alpha = 0.20f), colors.surface)))
+            .drawBehind {
+                drawCircle(
+                    Brush.radialGradient(
+                        listOf(colors.primary.copy(alpha = 0.22f), Color.Transparent),
+                        center = Offset(size.width * 0.92f, 0f),
+                        radius = size.width * 0.55f,
+                    ),
+                    radius = size.width * 0.55f,
+                    center = Offset(size.width * 0.92f, 0f),
+                )
+                drawCircle(
+                    Brush.radialGradient(
+                        listOf(colors.tertiary.copy(alpha = 0.14f), Color.Transparent),
+                        center = Offset(0f, size.height),
+                        radius = size.width * 0.45f,
+                    ),
+                    radius = size.width * 0.45f,
+                    center = Offset(0f, size.height),
+                )
+            }
+            .border(1.dp, colors.outlineVariant.copy(alpha = 0.45f), shape)
+            .padding(horizontal = 20.dp, vertical = 26.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        content = content,
+    )
+}
+
 /**
- * Avatar + email, centered, no card.
+ * Avatar, name, email and a couple of chips.
  * Not loaded yet: avatar circle only (no flash). No email saved: person icon + "Email not available".
  */
 @Composable
-private fun Identity(state: ProfileUiState) {
+private fun ProfileHero(state: ProfileUiState, tagCount: Int?) {
     val colors = MaterialTheme.colorScheme
-    Column(
-        Modifier.fillMaxWidth(),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
+    HeroCard {
+        // Gradient ring around a gradient disc
         Box(
             Modifier
-                .size(80.dp)
+                .size(100.dp)
+                .border(
+                    3.dp,
+                    Brush.sweepGradient(listOf(colors.primary, colors.tertiary, colors.primary)),
+                    CircleShape,
+                )
+                .padding(6.dp)
                 .clip(CircleShape)
-                .background(colors.primary),
+                .background(Brush.linearGradient(listOf(colors.primary, colors.secondary))),
             contentAlignment = Alignment.Center,
         ) {
             val initial = state.initial
             if (initial != null) {
-                Text(initial, style = MaterialTheme.typography.headlineLarge, color = colors.onPrimary)
+                Text(
+                    initial,
+                    style = MaterialTheme.typography.displaySmall,
+                    color = colors.onPrimary,
+                )
             } else if (state.loaded) {
                 Icon(
                     painterResource(R.drawable.rounded_person_24), null,
-                    Modifier.size(40.dp), tint = colors.onPrimary,
+                    Modifier.size(44.dp), tint = colors.onPrimary,
                 )
             }
         }
 
-        Spacer(Modifier.height(14.dp))
+        Spacer(Modifier.height(16.dp))
 
         when {
-            !state.loaded -> Spacer(Modifier.height(24.dp)) // keeps the height stable while loading
-            state.hasEmail -> Text(
-                state.email.orEmpty(),
-                style = MaterialTheme.typography.titleMedium,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
+            !state.loaded -> Spacer(Modifier.height(48.dp)) // keeps the height stable while loading
+            state.hasEmail -> {
+                val email = state.email.orEmpty().trim()
+                Text(
+                    email.substringBefore('@'),
+                    style = MaterialTheme.typography.headlineSmall,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    email,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = colors.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
             else -> Text(
                 "Email not available",
                 style = MaterialTheme.typography.titleMedium,
                 color = colors.onSurfaceVariant,
             )
         }
+
+        if (state.loaded) {
+            Spacer(Modifier.height(16.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                InfoChip(R.drawable.rounded_check_24, "Signed in", colors.tertiary)
+                if (tagCount != null) {
+                    InfoChip(
+                        R.drawable.rounded_tag_24,
+                        if (tagCount == 1) "1 tag" else "$tagCount tags",
+                        colors.primary,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun InfoChip(iconRes: Int, label: String, accent: Color) {
+    Row(
+        Modifier
+            .clip(CircleShape)
+            .background(accent.copy(alpha = 0.14f))
+            .padding(start = 8.dp, end = 12.dp, top = 6.dp, bottom = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(painterResource(iconRes), null, Modifier.size(16.dp), tint = accent)
+        Spacer(Modifier.width(6.dp))
+        Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurface)
     }
 }
 
@@ -369,60 +400,66 @@ private fun Identity(state: ProfileUiState) {
  * Guest header: a calm invitation, not a wall. Everything else on this screen keeps working without an account.
  */
 @Composable
-private fun GuestIdentity(onSignUp: () -> Unit, onLogin: () -> Unit) {
+private fun GuestHero(onSignUp: () -> Unit, onLogin: () -> Unit) {
     val colors = MaterialTheme.colorScheme
-    Column(
-        Modifier.fillMaxWidth(),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
+    HeroCard {
         Box(
             Modifier
-                .size(80.dp)
+                .size(88.dp)
                 .clip(CircleShape)
-                .background(colors.onSurface.copy(alpha = 0.12f)),
+                .background(Brush.linearGradient(listOf(colors.primary.copy(alpha = 0.30f), colors.tertiary.copy(alpha = 0.20f)))),
             contentAlignment = Alignment.Center,
         ) {
             Icon(
                 painterResource(R.drawable.rounded_person_24), null,
-                Modifier.size(40.dp), tint = colors.onSurface.copy(alpha = 0.7f),
+                Modifier.size(44.dp), tint = colors.primary,
             )
         }
 
-        Spacer(Modifier.height(14.dp))
-        Text("Welcome to Vaku", style = MaterialTheme.typography.titleMedium)
-        Spacer(Modifier.height(4.dp))
+        Spacer(Modifier.height(16.dp))
+        Text("Welcome to Vaku", style = MaterialTheme.typography.headlineSmall)
+        Spacer(Modifier.height(6.dp))
         Text(
             "Your gallery works just as it is. Add a free account to upload your photos " +
                     "and find them by describing what's in them.",
             style = MaterialTheme.typography.bodyMedium,
             color = colors.onSurfaceVariant,
             textAlign = TextAlign.Center,
-            modifier = Modifier.padding(horizontal = 12.dp),
+            modifier = Modifier.padding(horizontal = 4.dp),
         )
-        Spacer(Modifier.height(16.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            Button(onClick = onSignUp, shape = CircleShape) { Text("Create account") }
-            OutlinedButton(onClick = onLogin, shape = CircleShape) { Text("Log in") }
-        }
+        Spacer(Modifier.height(20.dp))
+        // Stacked and full width: side by side, "Create account" didn't fit in half the card, so the
+        // single-line text was clipped and looked pushed to the left.
+        Button(
+            onClick = onSignUp,
+            shape = CircleShape,
+            modifier = Modifier.fillMaxWidth().height(50.dp),
+        ) { Text("Create account", style = MaterialTheme.typography.labelLarge, textAlign = TextAlign.Center) }
+        Spacer(Modifier.height(10.dp))
+        OutlinedButton(
+            onClick = onLogin,
+            shape = CircleShape,
+            modifier = Modifier.fillMaxWidth().height(50.dp),
+        ) { Text("Log in", style = MaterialTheme.typography.labelLarge, textAlign = TextAlign.Center) }
     }
 }
 
 @Composable
 private fun SectionLabel(text: String) {
     Text(
-        text,
-        style = MaterialTheme.typography.labelLarge,
+        text.uppercase(),
+        style = MaterialTheme.typography.labelMedium,
+        letterSpacing = 0.8.sp,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = Modifier.padding(start = 8.dp, bottom = 8.dp),
+        modifier = Modifier.padding(start = 10.dp, bottom = 8.dp),
     )
 }
 
 @Composable
 private fun SettingsGroup(content: @Composable ColumnScope.() -> Unit) {
     Surface(
-        shape = RoundedCornerShape(20.dp),
-        color = MaterialTheme.colorScheme.surface,
-        tonalElevation = 1.dp,
+        shape = RoundedCornerShape(22.dp),
+        color = MaterialTheme.colorScheme.surfaceContainer,
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)),
         modifier = Modifier.fillMaxWidth(),
     ) {
@@ -433,8 +470,21 @@ private fun SettingsGroup(content: @Composable ColumnScope.() -> Unit) {
 @Composable
 private fun RowDivider() {
     HorizontalDivider(
-        Modifier.padding(start = 66.dp),
-        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
+        Modifier.padding(start = 68.dp, end = 16.dp),
+        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
+    )
+}
+
+/** One switch style for the whole screen. */
+@Composable
+private fun VakuSwitch(checked: Boolean, onCheckedChange: (Boolean) -> Unit) {
+    Switch(
+        checked = checked,
+        onCheckedChange = onCheckedChange,
+        colors = SwitchDefaults.colors(
+            checkedTrackColor = MaterialTheme.colorScheme.primary,
+            checkedThumbColor = Color.White,
+        ),
     )
 }
 
@@ -460,18 +510,19 @@ private fun SettingRow(
     ) {
         Box(
             Modifier
-                .size(38.dp)
-                .clip(RoundedCornerShape(11.dp))
-                .background(accent.copy(alpha = 0.12f)),
+                .size(40.dp)
+                .clip(RoundedCornerShape(12.dp))
+                .background(Brush.linearGradient(listOf(accent.copy(alpha = 0.22f), accent.copy(alpha = 0.08f)))),
             contentAlignment = Alignment.Center,
         ) {
-            Icon(painterResource(iconRes), null, Modifier.size(20.dp), tint = accent)
+            Icon(painterResource(iconRes), null, Modifier.size(21.dp), tint = accent)
         }
         Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f)) {
             Text(
                 title,
                 style = MaterialTheme.typography.bodyLarge,
+                fontWeight = FontWeight.Medium,
                 color = if (destructive) colors.error else colors.onSurface,
             )
             if (subtitle != null) {
@@ -479,11 +530,54 @@ private fun SettingRow(
             }
         }
         when {
-            trailing != null -> trailing()
+            trailing != null -> {
+                Spacer(Modifier.width(8.dp))
+                trailing()
+            }
             showChevron -> Icon(
                 painterResource(R.drawable.outline_chevron_right_24), null,
-                tint = colors.onSurfaceVariant,
+                Modifier.size(20.dp),
+                tint = colors.onSurfaceVariant.copy(alpha = 0.7f),
             )
         }
     }
+}
+
+/** Standalone red pill-card, kept apart from the settings groups so it can't be tapped by accident. */
+@Composable
+private fun SignOutButton(onClick: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    val shape = RoundedCornerShape(22.dp)
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(colors.error.copy(alpha = 0.10f))
+            .border(1.dp, colors.error.copy(alpha = 0.28f), shape)
+            .clickable(onClick = onClick)
+            .padding(vertical = 15.dp),
+        horizontalArrangement = Arrangement.Center,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(painterResource(R.drawable.rounded_logout_24), null, Modifier.size(20.dp), tint = colors.error)
+        Spacer(Modifier.width(10.dp))
+        Text("Sign out", style = MaterialTheme.typography.labelLarge, color = colors.error)
+    }
+}
+
+@Composable
+private fun VersionFooter() {
+    val context = LocalContext.current
+    val version = remember {
+        runCatching { context.packageManager.getPackageInfo(context.packageName, 0).versionName }.getOrNull()
+    }
+    Text(
+        if (version.isNullOrBlank()) "Vaku" else "Vaku · v$version",
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
+        textAlign = TextAlign.Center,
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 28.dp),
+    )
 }

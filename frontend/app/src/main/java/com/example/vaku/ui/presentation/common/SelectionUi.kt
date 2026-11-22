@@ -14,6 +14,9 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -25,6 +28,10 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -187,5 +194,68 @@ fun BarAction(
         Icon(painterResource(iconRes), label, Modifier.size(22.dp), tint = color)
         Spacer(Modifier.height(4.dp))
         Text(label, style = MaterialTheme.typography.labelSmall, color = color.copy(alpha = 0.8f), maxLines = 1)
+    }
+}
+
+/**
+ * While photos are being selected, the floating tab bar makes room for the selection bar. Screens call
+ * [HideBottomBarWhile]; MainActivity reads [BottomBarVisibility.hidden]. A counter, so two screens can never undo each
+ * other's request.
+ */
+object BottomBarVisibility {
+    var hiders by mutableIntStateOf(0)
+        internal set
+    val hidden: Boolean get() = hiders > 0
+}
+
+@Composable
+fun HideBottomBarWhile(active: Boolean) {
+    DisposableEffect(active) {
+        if (active) BottomBarVisibility.hiders++
+        onDispose { if (active) BottomBarVisibility.hiders-- }
+    }
+}
+
+/**
+ * The selection bar that replaces the tab bar:  [ leading ]  [ ✕ N selected ]  [ trailing ].
+ * Usually leading = Share and trailing = Delete. Tapping the middle pill cancels the selection.
+ */
+@Composable
+fun SelectionBottomBar(
+    hazeState: HazeState,
+    visible: Boolean,
+    isDark: Boolean,
+    bottomInset: Dp,
+    count: Int,
+    onClear: () -> Unit,
+    modifier: Modifier = Modifier,
+    leading: (@Composable () -> Unit)? = null,
+    trailing: (@Composable () -> Unit)? = null,
+) {
+    val colors = MaterialTheme.colorScheme
+    // [bottomInset] comes from Scaffold and includes the tab bar, which is animating away at the very moment this bar
+    // slides in. Following it made this bar start high and then drop. The tab bar and this bar share the same spot, so
+    // use only the (constant) system navigation-bar inset and the bar sits there from the first frame.
+    val stableInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    SelectionActionBar(
+        hazeState = hazeState,
+        visible = visible,
+        isDark = isDark,
+        bottomInset = stableInset,
+        modifier = modifier,
+        leading = leading,
+        trailing = trailing,
+    ) {
+        Row(
+            Modifier
+                .clip(CircleShape)
+                .clickable(onClick = onClear)
+                .padding(horizontal = 16.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(painterResource(R.drawable.rounded_close_24), "Cancel selection", Modifier.size(18.dp), tint = colors.onSurface)
+            Spacer(Modifier.width(8.dp))
+            Text("$count selected", style = MaterialTheme.typography.titleSmall, color = colors.onSurface, maxLines = 1)
+        }
     }
 }

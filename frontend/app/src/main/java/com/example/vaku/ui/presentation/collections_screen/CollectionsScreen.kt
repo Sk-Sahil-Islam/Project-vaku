@@ -151,7 +151,11 @@ import com.example.vaku.ui.presentation.common.ConfirmDialog
 import com.example.vaku.ui.presentation.common.SelectionActionBar
 import com.example.vaku.ui.presentation.common.sharePhotos
 import com.example.vaku.ui.presentation.common.SelectionBadge
-import com.example.vaku.ui.presentation.common.SelectionCountPill
+import com.example.vaku.ui.presentation.common.HideBottomBarWhile
+import com.example.vaku.ui.presentation.common.SelectionBottomBar
+import com.example.vaku.ui.presentation.common.SelectionMenu
+import com.example.vaku.ui.presentation.common.BarCircle
+import com.example.vaku.ui.presentation.common.ProfileAvatar
 import com.example.vaku.data.CustomCollection
 import com.example.vaku.ui.presentation.common.AddToCollectionDialog
 import com.example.vaku.ui.presentation.common.hazeHeaderBlur
@@ -180,9 +184,12 @@ fun CollectionsScreen(
     dark: Boolean, // the in-app switch, not the system theme
     contentPadding: PaddingValues,
     isSignedIn: Boolean, // guests get a plain gallery: no upload / sync / include controls
+    onProfileClick: () -> Unit,
     viewModel: CollectionsViewModel = hiltViewModel(),
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val email by viewModel.userEmail.collectAsStateWithLifecycle()
+    val initial = email?.trim()?.firstOrNull()?.uppercase()
     val locationAccess by viewModel.locationAccess.collectAsStateWithLifecycle()
     val locationLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
         androidx.activity.result.contract.ActivityResultContracts.RequestPermission(),
@@ -363,7 +370,7 @@ fun CollectionsScreen(
                 label = "overviewLoad",
             ) { loading ->
                 if (loading) {
-                    OverviewSkeleton(hazeState, dark, bottomInset)
+                    OverviewSkeleton(hazeState, dark, bottomInset, isSignedIn, initial, onProfileClick)
                 } else {
                     when {
                         detail != null -> AlbumDetail(
@@ -494,6 +501,9 @@ fun CollectionsScreen(
                             introPlayed = scrollMemory.introPlayed,
                             onIntroPlayed = { scrollMemory.introPlayed = true },
                             bottomInset = bottomInset,
+                            isSignedIn = isSignedIn,
+                            initial = initial,
+                            onProfileClick = onProfileClick,
                             state = state,
                             locationAccess = locationAccess,
                             onAllowLocation = allowLocation,
@@ -684,6 +694,9 @@ private fun AlbumsOverview(
     introPlayed: Boolean,
     onIntroPlayed: () -> Unit,
     bottomInset: Dp,
+    isSignedIn: Boolean,
+    initial: String?,
+    onProfileClick: () -> Unit,
     state: CollectionsUiState,
     locationAccess: Boolean,
     onAllowLocation: () -> Unit,
@@ -869,6 +882,9 @@ private fun AlbumsOverview(
         OverviewHeader(
             hazeState = hazeState,
             dark = dark,
+            isSignedIn = isSignedIn,
+            initial = initial,
+            onProfileClick = onProfileClick,
             onNew = { showCreate = true },
             modifier = Modifier
                 .align(Alignment.TopCenter)
@@ -910,6 +926,9 @@ private fun SeeAllHeader(title: String, subtitle: String, onClick: () -> Unit) {
 private fun OverviewHeader(
     hazeState: HazeState,
     dark: Boolean,
+    isSignedIn: Boolean,
+    initial: String?,
+    onProfileClick: () -> Unit,
     onNew: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -919,6 +938,8 @@ private fun OverviewHeader(
                 Text("Collections", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.SemiBold)
             }
             GlassIconButton(R.drawable.rounded_add_24, "New collection", dark, onNew)
+            Spacer(Modifier.width(10.dp))
+            ProfileAvatar(isSignedIn, initial, 44.dp, onProfileClick)
         }
     }
 }
@@ -934,7 +955,14 @@ private fun OverviewHeader(
  * One soft highlight sweeps across all the blocks together (drawn only where a block is, see SrcAtop below).
  */
 @Composable
-private fun OverviewSkeleton(hazeState: HazeState, dark: Boolean, bottomInset: Dp) {
+private fun OverviewSkeleton(
+    hazeState: HazeState,
+    dark: Boolean,
+    bottomInset: Dp,
+    isSignedIn: Boolean,
+    initial: String?,
+    onProfileClick: () -> Unit,
+) {
     var headerPx by remember { mutableIntStateOf(0) }
     val headerHeight = with(LocalDensity.current) { headerPx.toDp() }
     val sweep by rememberInfiniteTransition(label = "skeleton").animateFloat(
@@ -1053,6 +1081,9 @@ private fun OverviewSkeleton(hazeState: HazeState, dark: Boolean, bottomInset: D
         OverviewHeader(
             hazeState = hazeState,
             dark = dark,
+            isSignedIn = isSignedIn,
+            initial = initial,
+            onProfileClick = onProfileClick,
             onNew = {},
             modifier = Modifier.align(Alignment.TopCenter).onSizeChanged { headerPx = it.height },
         )
@@ -1893,6 +1924,8 @@ private fun AlbumDetail(
     val utility = album.utility
     val inTrash = album.isTrash
     val inFavorites = utility == Utility.Favorites
+    HideBottomBarWhile(selecting)   // the selection bar takes the tab bar's place
+    val menuContext = androidx.compose.ui.platform.LocalContext.current
 
     var showPicker by remember { mutableStateOf(false) }
     var pickerIds by remember { mutableStateOf<Set<Long>?>(null) }   // set when the picker was opened from the viewer
@@ -1920,6 +1953,15 @@ private fun AlbumDetail(
                 confirmLabel = "Hide",
                 destructive = true,
                 onConfirm = { close(); onHide(ids) },
+                onDismiss = close,
+            )
+            DetailAction.Delete -> ConfirmDialog(
+                iconRes = R.drawable.rounded_delete_24,
+                title = "Delete $what?",
+                message = "They will move to Recently Deleted. You can recover them for $TRASH_RETENTION_DAYS days.",
+                confirmLabel = "Delete",
+                destructive = true,
+                onConfirm = { close(); onTrash(ids) },
                 onDismiss = close,
             )
         }
@@ -2116,6 +2158,28 @@ private fun AlbumDetail(
                         Text(if (allSelected) "Clear" else "Select all", style = MaterialTheme.typography.labelLarge)
                     }
                 }
+                if (selecting && !inHiddenAlbum && !inTrash) {
+                    Spacer(Modifier.width(8.dp))
+                    val chosen = remember(detail.photos, detail.selectedIds) { detail.photos.filter { it.id in detail.selectedIds } }
+                    SelectionMenu(
+                        photos = chosen,
+                        isDark = dark,
+                        onMessage = { android.widget.Toast.makeText(menuContext, it, android.widget.Toast.LENGTH_SHORT).show() },
+                        onAddTo = { showPicker = true },
+                        onHide = { confirm = DetailAction.Hide to detail.selectedIds },
+                        onMetadataDone = onClear,
+                        extra = { close ->
+                            if (isCustom) DropdownMenuItem(
+                                text = { Text("Remove from collection") },
+                                onClick = { close(); onRemoveFromCollection(detail.selectedIds) },
+                            )
+                            if (inFavorites) DropdownMenuItem(
+                                text = { Text("Unfavorite") },
+                                onClick = { close(); onUnfavorite(detail.selectedIds) },
+                            )
+                        },
+                    )
+                }
                 if (album.pinnable && !selecting) {
                     Spacer(Modifier.width(8.dp))
                     Box {
@@ -2144,73 +2208,30 @@ private fun AlbumDetail(
             }
         }
 
-        // "✕ N selected", just under the header (same as Home)
-        AnimatedVisibility(
-            visible = selecting,
-            modifier = Modifier
-                .align(Alignment.TopCenter)
-                .padding(top = headerHeight + 8.dp),
-            enter = fadeIn() + slideInVertically { -it },
-            exit = fadeOut() + slideOutVertically { -it },
-        ) {
-            SelectionCountPill(
-                hazeState = hazeState,
-                count = detail.selectedIds.size,
-                isDark = dark,
-                onClose = onClear,
-            )
-        }
-
-        // One continuous glass bar: everything for this list lives inside it
-        SelectionActionBar(
+        // Replaces the tab bar:  [Share]  [✕ N selected]  [Delete]
+        val colors = MaterialTheme.colorScheme
+        val ids = detail.selectedIds
+        SelectionBottomBar(
             hazeState = hazeState,
             visible = selecting,
             isDark = dark,
             bottomInset = bottomInset,
-            fillWidth = false,
+            count = ids.size,
+            onClear = onClear,
             modifier = Modifier.align(Alignment.BottomCenter),
-        ) {
-            val ids = detail.selectedIds
-            when {
-                inHiddenAlbum -> BarAction(
-                    R.drawable.rounded_visibility_24, "Unhide",
-                    onClick = { onUnhide(ids) },
-                )
-
-                inTrash -> {
-                    BarAction(R.drawable.ic_restore_24, "Recover", onClick = { onRecover(ids) })
-                    BarAction(
-                        R.drawable.rounded_delete_24, "Delete forever",
-                        tint = MaterialTheme.colorScheme.error,
-                        onClick = { onDeleteForever(ids) },
-                    )
+            leading = {
+                when {
+                    inHiddenAlbum -> BarCircle(R.drawable.rounded_visibility_24, "Unhide", colors.onSurface, hazeState, dark) { onUnhide(ids) }
+                    inTrash -> BarCircle(R.drawable.ic_restore_24, "Recover", colors.onSurface, hazeState, dark) { onRecover(ids) }
+                    else -> BarCircle(R.drawable.rounded_share_24, "Share", colors.onSurface, hazeState, dark) { onShare(ids) }
                 }
-
-                isCustom -> {
-                    BarAction(R.drawable.rounded_share_24, "Share", onClick = { onShare(ids) })
-                    BarAction(R.drawable.rounded_close_24, "Remove", onClick = { onRemoveFromCollection(ids) })
-                }
-
-                inFavorites -> {
-                    BarAction(R.drawable.rounded_share_24, "Share", onClick = { onShare(ids) })
-                    BarAction(R.drawable.rounded_add_24, "Add", onClick = { showPicker = true })
-                    BarAction(R.drawable.rounded_favorite_24, "Unfavorite", onClick = { onUnfavorite(ids) })
-                    BarAction(
-                        R.drawable.rounded_visibility_off_24, "Hide",
-                        onClick = { confirm = DetailAction.Hide to ids },
-                    )
-                }
-
-                else -> {
-                    BarAction(R.drawable.rounded_share_24, "Share", onClick = { onShare(ids) })
-                    BarAction(R.drawable.rounded_add_24, "Add", onClick = { showPicker = true })
-                    BarAction(
-                        R.drawable.rounded_visibility_off_24, "Hide",
-                        onClick = { confirm = DetailAction.Hide to ids },
-                    )
-                }
-            }
-        }
+            },
+            trailing = when {
+                inHiddenAlbum -> null
+                inTrash -> ({ BarCircle(R.drawable.rounded_delete_24, "Delete forever", colors.error, hazeState, dark) { onDeleteForever(ids) } })
+                else -> ({ BarCircle(R.drawable.rounded_delete_24, "Delete", colors.error, hazeState, dark) { confirm = DetailAction.Delete to ids } })
+            },
+        )
     }
 
     viewerIndex?.let { index ->
@@ -2317,7 +2338,7 @@ private fun buildPhotoBlocks(photos: List<MediaImage>, widthDp: Float, gapDp: Fl
     return blocks
 }
 
-private enum class DetailAction { Hide }
+private enum class DetailAction { Hide, Delete }
 
 @Composable
 private fun InfoCard(
