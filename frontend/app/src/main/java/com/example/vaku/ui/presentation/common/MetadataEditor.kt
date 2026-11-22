@@ -1,6 +1,7 @@
 package com.example.vaku.ui.presentation.common
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -17,6 +18,7 @@ import com.example.vaku.data.MetaEdit
 import com.example.vaku.data.MetaInfo
 import com.example.vaku.data.MetaReport
 import com.example.vaku.data.MetadataRepository
+import com.example.vaku.data.Recovery
 import com.example.vaku.data.pref.VakuPref
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.SharingStarted
@@ -39,6 +41,11 @@ class MetadataViewModel @Inject constructor(
 
     suspend fun apply(images: List<MediaImage>, edit: MetaEdit, onProgress: (Int) -> Unit): MetaReport =
         repository.apply(images, edit, onProgress)
+
+    /** An edit cut short earlier (app killed, phone off)? Finishes it when it can, otherwise asks to restore the photo. */
+    suspend fun checkRecovery(): Recovery = repository.checkRecovery()
+
+    suspend fun restore(): Boolean = repository.restore()
 }
 
 /** What a screen needs to edit photo info: [run] asks Android for permission, then edits and reports back. */
@@ -61,6 +68,8 @@ class MetadataEditor internal constructor(
 @Composable
 fun rememberMetadataEditor(
     onMessage: (String) -> Unit,
+    /** True on ONE screen (Home): looks for an edit that was cut short and offers to put the original photo back. */
+    checkRecovery: Boolean = false,
     viewModel: MetadataViewModel = hiltViewModel(),
 ): MetadataEditor {
     val removalEnabled by viewModel.removalEnabled.collectAsStateWithLifecycle()
@@ -68,6 +77,12 @@ fun rememberMetadataEditor(
     val currentOnMessage by rememberUpdatedState(onMessage)
     var progress by remember { mutableStateOf<Pair<Int, Int>?>(null) }
     var pending by remember { mutableStateOf<Pair<List<MediaImage>, MetaEdit>?>(null) }
+    var restoring by remember { mutableStateOf(false) }
+    var recovery by remember { mutableStateOf<Recovery.NeedsRestore?>(null) }
+
+    if (checkRecovery) {
+        LaunchedEffect(Unit) { recovery = viewModel.checkRecovery() as? Recovery.NeedsRestore }
+    }
 
     fun execute(images: List<MediaImage>, edit: MetaEdit) {
         scope.launch {
@@ -79,12 +94,37 @@ fun rememberMetadataEditor(
     }
 
     val askAccess = rememberWriteAccess { granted ->
-        val request = pending
-        pending = null
-        if (request != null) {
-            if (granted) execute(request.first, request.second)
-            else currentOnMessage("Android didn't allow the change, so nothing was changed")
+        if (restoring) {
+            restoring = false
+            val target = recovery
+            if (!granted || target == null) {
+                currentOnMessage("Android didn't allow it. Vaku will ask again the next time you open the app.")
+            } else {
+                scope.launch {
+                    val ok = viewModel.restore()
+                    recovery = null
+                    currentOnMessage(if (ok) "The original photo was put back" else "Couldn't put the original photo back")
+                }
+            }
+        } else {
+            val request = pending
+            pending = null
+            if (request != null) {
+                if (granted) execute(request.first, request.second)
+                else currentOnMessage("Android didn't allow the change, so nothing was changed")
+            }
         }
+    }
+
+    recovery?.let { target ->
+        RestorePhotoDialog(
+            name = target.name,
+            onRestore = {
+                restoring = true
+                askAccess(listOf(target.uri))
+            },
+            onLater = { recovery = null },
+        )
     }
 
     progress?.let { (done, total) -> MetadataProgressDialog(done, total) }

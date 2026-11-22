@@ -3,6 +3,8 @@ package com.example.vaku.data
 import android.content.ContentResolver
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.Canvas
+import android.graphics.Color
 import android.graphics.ImageDecoder
 import android.graphics.Matrix
 import android.media.ExifInterface
@@ -31,7 +33,7 @@ object ImageDownscaler {
         return try {
             val decoded = if (Build.VERSION.SDK_INT >= 28) decodeModern(resolver, uri)
             else decodeLegacy(resolver, uri)
-            val bitmap = decoded?.let(::scaleToShortSide) ?: return null
+            val bitmap = decoded?.let(::scaleToShortSide)?.let(::flattenOnWhite) ?: return null
             try {
                 ByteArrayOutputStream(128 * 1024).use { out ->
                     if (!bitmap.compress(Bitmap.CompressFormat.JPEG, JPEG_QUALITY, out)) return null
@@ -107,6 +109,21 @@ object ImageDownscaler {
         } catch (e: Exception) {
             0
         }
+    }
+
+    /**
+     * JPEG has no transparency: transparent pixels would come out black (stickers, some screenshots), which hurts
+     * the search on the server. Images with an alpha channel are put on a white background first.
+     */
+    private fun flattenOnWhite(source: Bitmap): Bitmap {
+        if (!source.hasAlpha()) return source
+        val flat = Bitmap.createBitmap(source.width, source.height, Bitmap.Config.ARGB_8888)
+        Canvas(flat).apply {
+            drawColor(Color.WHITE)
+            drawBitmap(source, 0f, 0f, null)
+        }
+        source.recycle()
+        return flat
     }
 
     /** Final resize so the shortest side is exactly SHORT_SIDE. Never upscales. */

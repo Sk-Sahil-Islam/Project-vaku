@@ -40,7 +40,7 @@ class PrivacyRepository @Inject constructor(
      * Ids of the photos the backend currently has. Your future sync job is the only writer:
      *  - after a successful upload batch      -> markSynced(ids)
      *  - after the backend deletes photos     -> markUnsynced(ids)   (e.g. the user hid them)
-     * The Privacy screen compares this set with the photos that are allowed to be shared.
+     * The Collections screen compares this set with the photos that are allowed to be shared.
      */
     val syncedPhotoIds: Flow<Set<Long>> = data
         .map { p -> (p[SYNCED_PHOTOS] ?: emptySet()).mapNotNull { it.toLongOrNull() }.toSet() }

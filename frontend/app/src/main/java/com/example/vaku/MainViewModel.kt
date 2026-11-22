@@ -3,6 +3,8 @@ package com.example.vaku
 import androidx.compose.runtime.Immutable
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.vaku.common.Resource
+import com.example.vaku.data.PrivacyRepository
 import com.example.vaku.data.UploadManager
 import com.example.vaku.data.pref.VakuPref
 import com.example.vaku.di.AuthState
@@ -29,6 +31,7 @@ class MainViewModel @Inject constructor(
     private val pref: VakuPref,
     private val authRepository: AuthRepository,
     private val uploads: UploadManager,
+    private val privacy: PrivacyRepository,
 ) : ViewModel() {
 
     private val ready = MutableStateFlow(false)
@@ -63,6 +66,12 @@ class MainViewModel @Inject constructor(
         .stateIn(viewModelScope, SharingStarted.Eagerly, false)
 
     init {
+        // A sign-out that couldn't reach the server earlier: finish it now
+        viewModelScope.launch {
+            val pending = pref.getPendingLogoutToken() ?: return@launch
+            if (authRepository.revokeSession(pending)) pref.clearPendingLogoutToken()
+        }
+
         viewModelScope.launch {
             _darkTheme.value = pref.observeDarkTheme().first() ?: true
         }
@@ -93,9 +102,17 @@ class MainViewModel @Inject constructor(
         viewModelScope.launch {
             val refresh = pref.getRefreshToken()
             if (refresh != null) {
-                authRepository.logout(refresh).collect { /* tokens are cleared inside the repository */ }
+                // Remembered first: if the server can't be reached now, the revoke is retried at the next app start
+                pref.savePendingLogoutToken(refresh)
+                var revoked = false
+                authRepository.logout(refresh).collect { result ->
+                    // tokens are cleared inside the repository
+                    if (result is Resource.Success) revoked = true
+                }
+                if (revoked) pref.clearPendingLogoutToken()
             }
             pref.clearAll()                    // keeps the onboarding flag
+            privacy.clearRecentSearches()      // the next person on this phone must not see the last one's searches
             authStateManager.checkAuthStatus() // no token -> Unauthenticated -> MainActivity navigates to Login
         }
     }

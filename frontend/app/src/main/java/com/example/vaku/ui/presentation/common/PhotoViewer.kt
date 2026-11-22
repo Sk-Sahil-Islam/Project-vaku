@@ -76,6 +76,17 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import com.example.vaku.data.splitTagInput
+import com.example.vaku.data.cleanTags
+import com.example.vaku.data.MAX_TAG_LENGTH
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -101,6 +112,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.lerp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.window.SecureFlagPolicy
 import androidx.compose.ui.window.DialogWindowProvider
 import androidx.compose.runtime.SideEffect
 import androidx.compose.ui.platform.LocalView
@@ -109,9 +121,10 @@ import androidx.exifinterface.media.ExifInterface
 import coil.compose.AsyncImage
 import com.example.vaku.R
 import com.example.vaku.data.MediaImage
+import com.example.vaku.data.StripOptions
+import com.example.vaku.data.MetaEdit
 import com.example.vaku.ui.presentation.collections_screen.TRASH_RETENTION_DAYS
 import com.example.vaku.ui.theme.Mint
-import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.rememberHazeState
 import dev.chrisbanes.haze.hazeSource
 import kotlinx.coroutines.Dispatchers
@@ -132,7 +145,7 @@ private val PanelColor = Color(0xFF1C1C1E)
 private val BottomControlSize = 52.dp
 private val HideRed = Color(0xFFE5484D)
 
-private enum class ViewerAction { Upload, Delete, Hide }
+private enum class ViewerAction { Upload, Delete, Hide, Strip }
 
 private val StarGold = Color(0xFFFFC83D)
 
@@ -211,6 +224,8 @@ fun PhotoViewer(
     onUpload: ((MediaImage) -> Unit)? = null,
     onDelete: ((MediaImage) -> Unit)? = null,
     onHide: ((MediaImage) -> Unit)? = null,
+    /** Blocks screenshots, screen recording and the recent-apps preview while this viewer is open (Hidden photos). */
+    secure: Boolean = false,
     ratingViewModel: ViewerRatingViewModel = androidx.hilt.navigation.compose.hiltViewModel(),
 ) {
     if (photos.isEmpty()) {
@@ -229,6 +244,7 @@ fun PhotoViewer(
     LaunchedEffect(menuOpen) { if (!menuOpen) ratingOpen = false }
     var showWallpaper by remember { mutableStateOf(false) }
     var pendingAction by remember { mutableStateOf<ViewerAction?>(null) }
+    var showEditInfo by remember { mutableStateOf(false) }
 
     var toast by remember { mutableStateOf<String?>(null) }
     var toastTick by remember { mutableIntStateOf(0) }
@@ -243,6 +259,9 @@ fun PhotoViewer(
         }
     }
 
+    // Edit name / location and remove metadata IN PLACE (permission prompt, progress and result message included)
+    val metadata = rememberMetadataEditor(onMessage = { showToast(it) })
+
     // Upload results ("Already uploaded…", errors). The Home snackbar is hidden behind this dialog.
     LaunchedEffect(events) { events?.collect { showToast(it) } }
     LaunchedEffect(pagerState.currentPage) {
@@ -254,6 +273,9 @@ fun PhotoViewer(
     val current = photos[pagerState.currentPage.coerceIn(0, photos.lastIndex)]
 
     val ratingsEnabled by ratingViewModel.enabled.collectAsStateWithLifecycle()
+    val tagsEnabled by ratingViewModel.tagsEnabled.collectAsStateWithLifecycle()
+    val allTagsByPhoto by ratingViewModel.tags.collectAsStateWithLifecycle()
+    val tagSuggestions by ratingViewModel.allTags.collectAsStateWithLifecycle()
     val ratings by ratingViewModel.ratings.collectAsStateWithLifecycle()
 
     // Info is loaded only while the panel is open
@@ -268,7 +290,12 @@ fun PhotoViewer(
     Dialog(
         // Back closes the info panel first, then the viewer
         onDismissRequest = { if (showInfo) showInfo = false else onDismiss() },
-        properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
+        properties = DialogProperties(
+            usePlatformDefaultWidth = false,
+            decorFitsSystemWindows = false,
+            // The viewer is its own window: FLAG_SECURE on the activity does not cover it
+            securePolicy = if (secure) SecureFlagPolicy.SecureOn else SecureFlagPolicy.Inherit,
+        ),
     ) {
         // A Dialog is its own window, so it does not inherit the activity's edge-to-edge setup: make this window
         // full screen and draw behind the (transparent) status and navigation bars too.
@@ -420,6 +447,17 @@ fun PhotoViewer(
                             menuOpen = false
                             showWallpaper = true
                         }
+                        ViewerMenuItem("Edit info", R.drawable.rounded_edit_24) {
+                            menuOpen = false
+                            showEditInfo = true
+                        }
+                        // Only while switched on in Profile > Metadata removal
+                        if (metadata.removalEnabled) {
+                            ViewerMenuItem("Remove metadata", R.drawable.rounded_shield_24) {
+                                menuOpen = false
+                                pendingAction = ViewerAction.Strip
+                            }
+                        }
                         // Only while switched on in Profile > Star ratings
                         if (ratingsEnabled) {
                             SetRatingMenuItem(
@@ -430,7 +468,7 @@ fun PhotoViewer(
                             )
                         }
                         if (onHide != null) {
-                            ViewerMenuItem("Hide", R.drawable.rounded_lock_24) {
+                            ViewerMenuItem("Hide", R.drawable.rounded_visibility_off_24) {
                                 menuOpen = false
                                 pendingAction = ViewerAction.Hide
                             }
@@ -584,7 +622,15 @@ fun PhotoViewer(
                 enter = slideInVertically(tween(320)) { it } + fadeIn(),
                 exit = slideOutVertically(tween(260)) { it } + fadeOut(),
             ) {
-                InfoPanel(photo = current, details = details, onClose = { showInfo = false })
+                InfoPanel(
+                    photo = current,
+                    details = details,
+                    tagsEnabled = tagsEnabled,
+                    tags = allTagsByPhoto[current.id].orEmpty(),
+                    tagSuggestions = tagSuggestions,
+                    onSaveTags = { ratingViewModel.setTags(current.id, it) },
+                    onClose = { showInfo = false },
+                )
             }
         }
     }
@@ -597,9 +643,27 @@ fun PhotoViewer(
         )
     }
 
+    if (showEditInfo) {
+        EditInfoDialog(
+            photo = current,
+            editor = metadata,
+            onSave = { metadata.run(listOf(current), it) },
+            onDismiss = { showEditInfo = false },
+        )
+    }
+
     pendingAction?.let { action ->
         val close = { pendingAction = null }
         when (action) {
+            ViewerAction.Strip -> RemoveMetadataDialog(
+                count = 1,
+                dark = true,
+                onConfirm = { keepDate ->
+                    close()
+                    metadata.run(listOf(current), MetaEdit(strip = StripOptions(keepDate)))
+                },
+                onDismiss = close,
+            )
             ViewerAction.Upload -> ViewerConfirmDialog(
                 iconRes = R.drawable.rounded_cloud_upload_24,
                 title = "Upload this photo?",
@@ -621,7 +685,7 @@ fun PhotoViewer(
                 onCancel = close,
             )
             ViewerAction.Hide -> ViewerConfirmDialog(
-                iconRes = R.drawable.rounded_lock_24,
+                iconRes = R.drawable.rounded_visibility_off_24,
                 title = "Hide this photo?",
                 message = if (onUpload != null) "It will disappear from your gallery and search, and it won't be uploaded."
                 else "It will disappear from your gallery.",
@@ -923,9 +987,22 @@ private suspend fun loadPhotoDetails(context: Context, photo: MediaImage): Photo
 private fun InfoPanel(
     photo: MediaImage,
     details: PhotoDetails?,
+    tagsEnabled: Boolean,
+    tags: List<String>,
+    tagSuggestions: List<String>,
+    onSaveTags: (List<String>) -> Unit,
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    var editingTags by remember { mutableStateOf(false) }
+    if (editingTags) {
+        TagEditorDialog(
+            initial = tags,
+            suggestions = tagSuggestions,
+            onSave = onSaveTags,
+            onDismiss = { editingTags = false },
+        )
+    }
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val maxHeight = LocalConfiguration.current.screenHeightDp.dp * 0.66f
@@ -985,6 +1062,9 @@ private fun InfoPanel(
                     Text(details.time, color = Color.White.copy(alpha = 0.65f), style = MaterialTheme.typography.bodyMedium)
                 }
             }
+
+            // Tags: searchable labels, like the iPhone's keywords
+            if (tagsEnabled) TagsCard(tags = tags, onEdit = { editingTags = true })
 
             if (details == null) {
                 Box(Modifier.fillMaxWidth().height(120.dp), contentAlignment = Alignment.Center) {
@@ -1049,6 +1129,151 @@ private fun InfoPanel(
                         DetailRows(listOf("Location" to "Not available"))
                     }
                 }
+            }
+        }
+    }
+}
+
+/** "Add Tags" until the photo has some; then the tags as chips with an Edit button. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun TagsCard(tags: List<String>, onEdit: () -> Unit) {
+    DetailCard {
+        if (tags.isEmpty()) {
+            Row(
+                Modifier.fillMaxWidth().clickable(onClick = onEdit).padding(horizontal = 16.dp, vertical = 14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(painterResource(R.drawable.rounded_tag_24), null, Modifier.size(20.dp), tint = Color.White.copy(alpha = 0.85f))
+                Spacer(Modifier.width(12.dp))
+                Text("Add Tags", color = Color.White, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+                Icon(painterResource(R.drawable.rounded_add_24), null, Modifier.size(20.dp), tint = Color.White.copy(alpha = 0.6f))
+            }
+        } else {
+            Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp, top = 8.dp, bottom = 12.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        "Tags",
+                        color = Color.White.copy(alpha = 0.6f),
+                        style = MaterialTheme.typography.bodySmall,
+                        modifier = Modifier.weight(1f),
+                    )
+                    TextButton(onClick = onEdit) { Text("Edit") }
+                }
+                FlowRow(
+                    Modifier.padding(end = 12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    tags.forEach { TagChip(it) }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TagChip(text: String, onRemove: (() -> Unit)? = null, onClick: (() -> Unit)? = null) {
+    Row(
+        Modifier
+            .clip(CircleShape)
+            .background(Color.White.copy(alpha = 0.14f))
+            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
+            .padding(start = 12.dp, end = if (onRemove != null) 6.dp else 12.dp, top = 6.dp, bottom = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(text, color = Color.White, style = MaterialTheme.typography.labelLarge, maxLines = 1)
+        if (onRemove != null) {
+            Spacer(Modifier.width(4.dp))
+            Icon(
+                painterResource(R.drawable.rounded_close_24), "Remove $text",
+                Modifier.size(18.dp).clip(CircleShape).clickable(onClick = onRemove).padding(1.dp),
+                tint = Color.White.copy(alpha = 0.8f),
+            )
+        }
+    }
+}
+
+/**
+ * Add / remove the tags of one photo. Type a tag and press the keyboard's done key (or a comma) to add it, tap the x
+ * on a chip to remove it, tap a suggestion to reuse a tag from another photo. The check button saves.
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun TagEditorDialog(
+    initial: List<String>,
+    suggestions: List<String>,
+    onSave: (List<String>) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val tags = remember { mutableStateListOf<String>().apply { addAll(initial) } }
+    var input by remember { mutableStateOf("") }
+
+    fun commit(text: String) {
+        val added = splitTagInput(text)
+        if (added.isEmpty()) return
+        val merged = cleanTags(tags + added)
+        tags.clear(); tags.addAll(merged)
+    }
+
+    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp)
+                .clip(RoundedCornerShape(28.dp))
+                .background(PanelColor)
+                .padding(20.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            Text("Tags", color = Color.White, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
+
+            OutlinedTextField(
+                value = input,
+                onValueChange = { v ->
+                    if (v.contains(',') || v.contains('\n')) { commit(v); input = "" } else input = v.take(MAX_TAG_LENGTH)
+                },
+                placeholder = { Text("Add a tag", color = Color.White.copy(alpha = 0.45f)) },
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                keyboardActions = KeyboardActions(onDone = { commit(input); input = "" }),
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(16.dp),
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedTextColor = Color.White,
+                    unfocusedTextColor = Color.White,
+                    cursorColor = Color.White,
+                    focusedBorderColor = Color.White.copy(alpha = 0.6f),
+                    unfocusedBorderColor = Color.White.copy(alpha = 0.25f),
+                ),
+            )
+
+            if (tags.isNotEmpty()) {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    tags.toList().forEach { t -> TagChip(t, onRemove = { tags.remove(t) }) }
+                }
+            }
+
+            // Tags used on other photos (not on this one yet), most used first
+            val typed = input.trim().lowercase()
+            val offered = suggestions
+                .filter { s -> tags.none { it.equals(s, ignoreCase = true) } && (typed.isEmpty() || s.lowercase().contains(typed)) }
+                .take(12)
+            if (offered.isNotEmpty()) {
+                Text("Your tags", color = Color.White.copy(alpha = 0.6f), style = MaterialTheme.typography.bodySmall)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    offered.forEach { s -> TagChip(s, onClick = { commit(s) }) }
+                }
+            }
+
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                TextButton(onClick = onDismiss) { Text("Cancel") }
+                TextButton(onClick = {
+                    // Whatever is still in the field counts too
+                    val all = cleanTags(tags + splitTagInput(input))
+                    onSave(all)
+                    onDismiss()
+                }) { Text("Save", fontWeight = FontWeight.SemiBold) }
             }
         }
     }

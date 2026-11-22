@@ -2,6 +2,7 @@ package com.example.vaku.ui.presentation.common
 
 import android.app.Activity
 import android.app.RecoverableSecurityException
+import android.content.ContentUris
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -36,6 +37,45 @@ fun Context.sharePhotos(uris: List<Uri>) {
     startActivity(Intent.createChooser(send, "Share photos").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
 }
 
+/** The plain link to one photo (no extra flags), which is what Android's trash / delete dialogs expect. */
+private fun Uri.plainMediaUri(): Uri =
+    runCatching { ContentUris.withAppendedId(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, ContentUris.parseId(this)) }
+        .getOrDefault(this)
+
+/** Android 11+ has a real, system-wide trash that empties itself after about 30 days (the phone's gallery uses it). */
+val systemTrashAvailable: Boolean get() = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R
+
+/**
+ * Moves photos into the system trash, or back out of it ([trash] = false). Android shows its own confirmation.
+ * Only call it when [systemTrashAvailable]. [onResult] gets (approved, trash).
+ */
+@Composable
+fun rememberMediaTrasher(onResult: (approved: Boolean, trash: Boolean) -> Unit): (uris: List<Uri>, trash: Boolean) -> Unit {
+    val context = LocalContext.current
+    val currentOnResult by rememberUpdatedState(onResult)
+    var direction by remember { mutableStateOf(true) }
+
+    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { result ->
+        currentOnResult(result.resultCode == Activity.RESULT_OK, direction)
+    }
+
+    return remember(launcher) {
+        { uris: List<Uri>, trash: Boolean ->
+            direction = trash
+            if (uris.isEmpty() || Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
+                currentOnResult(false, trash)
+            } else {
+                try {
+                    val sender = MediaStore.createTrashRequest(context.contentResolver, uris.map { it.plainMediaUri() }, trash).intentSender
+                    launcher.launch(IntentSenderRequest.Builder(sender).build())
+                } catch (_: Exception) {
+                    currentOnResult(false, trash)
+                }
+            }
+        }
+    }
+}
+
 /**
  * Permanently deletes photos from the device. Android 11+ shows its own confirmation dialog.
  * [onResult] is called with true once the photos are really gone.
@@ -55,7 +95,8 @@ fun rememberMediaDeleter(onResult: (Boolean) -> Unit): (List<Uri>) -> Unit {
     }
 
     return remember(launcher) {
-        fun attempt(uris: List<Uri>) {
+        fun attempt(requested: List<Uri>) {
+            val uris = requested.map { it.plainMediaUri() }
             val resolver = context.contentResolver
             try {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
@@ -68,7 +109,7 @@ fun rememberMediaDeleter(onResult: (Boolean) -> Unit): (List<Uri>) -> Unit {
                 }
             } catch (e: SecurityException) {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && e is RecoverableSecurityException) {
-                    retry = { attempt(uris) }
+                    retry = { attempt(requested) }
                     launcher.launch(IntentSenderRequest.Builder(e.userAction.actionIntent.intentSender).build())
                 } else {
                     currentOnResult(false)

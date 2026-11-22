@@ -10,6 +10,7 @@ the tests replace these two wrappers instead.
 import time
 
 from fastapi import APIRouter, Depends, Query
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_user
@@ -71,8 +72,17 @@ def put_tags(
     shas = [s for s in (normalize_sha(i.sha_id) for i in body.items) if s]
     owned = _existing_hashes(user.id, list(set(shas))) if shas else set()
 
-    rows, rejected = tag_service.put_tags(db, user.id, body.items, owned, now)
-    db.commit()
+    # Two phones saving tags for the same new photo at the same moment both see "no row yet" and both insert: the
+    # loser hits the primary key. Retrying once makes it see the winner's row and take the newest-edit-wins path.
+    for attempt in range(2):
+        try:
+            rows, rejected = tag_service.put_tags(db, user.id, body.items, owned, now)
+            db.commit()
+            break
+        except IntegrityError:
+            db.rollback()
+            if attempt == 1:
+                raise
 
     return TagsResponse(items=[_to_record(r) for r in rows], server_time=now, rejected=rejected)
 

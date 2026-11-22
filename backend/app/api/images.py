@@ -19,6 +19,7 @@ from fastapi.concurrency import run_in_threadpool
 from PIL import Image
 
 from app.api.deps import get_current_user
+from app.core.config import settings
 from app.models.user import User
 from app.schemas.image import (
     ImageCheckRequest,
@@ -31,7 +32,7 @@ from app.schemas.image import (
     UploadResult,
     UploadStatus,
 )
-from app.services.clip_service import clip_service
+from app.services.clip_service import get_clip_service
 from app.services.qdrant_service import (
     existing_image_hashes,
     get_all_user_image_ids,
@@ -54,8 +55,10 @@ HEX_CHARS = set("0123456789abcdef")
 GENERIC_ERROR = "Could not process this image"
 
 # Guard against decompression bombs: a tiny, highly compressed file that
-# expands into a gigantic bitmap. Pillow raises an error above this size.
-Image.MAX_IMAGE_PIXELS = 50_000_000
+# expands into a gigantic bitmap. Pillow itself only WARNS above this many pixels (and fails at twice as many), so
+# _prepare() also refuses anything above it explicitly, before the pixels are decoded.
+MAX_IMAGE_PIXELS = 50_000_000
+Image.MAX_IMAGE_PIXELS = MAX_IMAGE_PIXELS
 
 # --- Performance / concurrency tuning ---------------------------------------
 
@@ -123,6 +126,15 @@ DECODE_POOL = ThreadPoolExecutor(
 CLIP_POOL = ThreadPoolExecutor(max_workers=1, thread_name_prefix="clip")
 
 
+def _encode_images(images: list[Image.Image]) -> list[list[float]]:
+    # Runs on CLIP_POOL, so the model is loaded there on first use and never blocks the event loop
+    return get_clip_service().encode_images(images)
+
+
+def _encode_text(text: str) -> list[float]:
+    return get_clip_service().encode_text(text)
+
+
 @dataclass
 class _Item:
     index: int
@@ -157,6 +169,9 @@ def _prepare(
 
     try:
         with Image.open(BytesIO(content)) as img:
+            if img.width * img.height > MAX_IMAGE_PIXELS:
+                logger.debug("Image has too many pixels: %sx%s", img.width, img.height)
+                return None, "Image is too large to process"
             # JPEG only: decode at reduced scale. No-op for other formats.
             img.draft("RGB", DRAFT_SIZE)
             img.load()
@@ -241,7 +256,7 @@ async def _process_chunk(
     try:
         embeddings = await loop.run_in_executor(
             CLIP_POOL,
-            clip_service.encode_images,
+            _encode_images,
             [image for _, image in to_encode],
         )
     except Exception:
@@ -456,7 +471,7 @@ async def search_images(
     # chunks already queued, and never fights them for CPU.
     text_embedding = await loop.run_in_executor(
         CLIP_POOL,
-        clip_service.encode_text,
+        _encode_text,
         query,
     )
 
@@ -466,6 +481,7 @@ async def search_images(
         user_id=str(current_user.id),
         embedding=text_embedding,
         limit=request.limit,
+        min_score=settings.SEARCH_MIN_SCORE,
     )
 
     results.sort(

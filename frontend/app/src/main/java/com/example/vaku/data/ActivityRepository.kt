@@ -2,6 +2,9 @@ package com.example.vaku.data
 
 import android.content.Context
 import androidx.datastore.preferences.core.edit
+import kotlinx.coroutines.flow.first
+import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.MutablePreferences
 import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
@@ -17,6 +20,9 @@ import javax.inject.Singleton
 private val Context.activityStore by preferencesDataStore(name = "vaku_activity")
 
 data class Stamped(val id: Long, val at: Long)
+
+/** The tags of one photo and when they were last edited (ms). An empty list means the tags were removed. */
+data class TagSnapshot(val id: Long, val tags: List<String>, val stamp: Long)
 
 /** Viewed / shared history, favorites and the Recently Deleted bin. */
 @Singleton
@@ -42,6 +48,16 @@ class ActivityRepository @Inject constructor(
     /** photo id -> 1..5 stars. Photos without a rating are simply absent. */
     val ratings: Flow<Map<Long, Int>> = data
         .map { p -> (p[RATINGS] ?: emptySet()).mapNotNull { parseRating(it) }.toMap() }
+        .distinctUntilChanged()
+
+    /** photo id -> its tags, A to Z. Photos without tags are absent. */
+    val tags: Flow<Map<Long, List<String>>> = data
+        .map { p -> readTags(p[TAGS]) }
+        .distinctUntilChanged()
+
+    /** Photos whose tags changed on this phone and are not saved to the account yet (see TagSyncManager). */
+    val tagsDirty: Flow<Set<Long>> = data
+        .map { p -> (p[TAG_DIRTY] ?: emptySet()).mapNotNull { it.toLongOrNull() }.toSet() }
         .distinctUntilChanged()
 
     suspend fun recordViewed(id: Long) = push(VIEWED, listOf(id), 60)
@@ -84,6 +100,105 @@ class ActivityRepository @Inject constructor(
         }
     }
 
+    /** Replaces all tags of one photo. Remembers when it was edited: the newest edit wins when the account is synced. */
+    suspend fun setTags(id: Long, tags: List<String>) {
+        val clean = cleanTags(tags)
+        store.edit { p ->
+            val st = TagState.load(p)
+            if ((st.tags[id] ?: emptyList()) == clean) return@edit
+            st.put(id, clean, System.currentTimeMillis(), dirty = true)
+            st.save(p)
+        }
+    }
+
+    /** Renames a tag on every photo. If a photo already had the new name the two merge. */
+    suspend fun renameTag(old: String, new: String) {
+        val target = cleanTags(listOf(new)).firstOrNull() ?: return
+        store.edit { p ->
+            val st = TagState.load(p)
+            val now = System.currentTimeMillis()
+            for ((id, list) in st.tags.toMap()) {
+                if (list.none { it.equals(old, ignoreCase = true) }) continue
+                st.put(id, cleanTags(list.map { if (it.equals(old, ignoreCase = true)) target else it }), now, dirty = true)
+            }
+            st.save(p)
+        }
+    }
+
+    /** Removes a tag from every photo. */
+    suspend fun deleteTag(tag: String) {
+        store.edit { p ->
+            val st = TagState.load(p)
+            val now = System.currentTimeMillis()
+            for ((id, list) in st.tags.toMap()) {
+                if (list.none { it.equals(tag, ignoreCase = true) }) continue
+                st.put(id, list.filterNot { it.equals(tag, ignoreCase = true) }, now, dirty = true)
+            }
+            st.save(p)
+        }
+    }
+
+    /** Photos whose tags still have to be sent to the account, with their tags (empty = all tags removed) and edit time. */
+    suspend fun dirtyTagSnapshots(): List<TagSnapshot> {
+        val p = data.first()
+        val st = TagState.load(p)
+        return st.dirty.map { id -> TagSnapshot(id, st.tags[id].orEmpty(), st.stamps[id] ?: 0L) }
+    }
+
+    /**
+     * Merges what the account has into the phone: for each photo the NEWEST edit wins.
+     *  - account newer  -> its tags replace the local ones (nothing left to send for this photo)
+     *  - same time      -> already in sync
+     *  - phone newer    -> kept, and (still) waiting to be sent
+     */
+    suspend fun applyRemoteTags(items: List<TagSnapshot>) {
+        if (items.isEmpty()) return
+        store.edit { p ->
+            val st = TagState.load(p)
+            for (r in items) {
+                val local = st.stamps[r.id] ?: 0L
+                when {
+                    r.stamp > local -> st.put(r.id, cleanTags(r.tags), r.stamp, dirty = false)
+                    r.stamp == local -> st.dirty.remove(r.id)
+                    else -> st.dirty.add(r.id)
+                }
+            }
+            st.save(p)
+        }
+    }
+
+    /** Everything about the tags of this phone in memory, so one batch of changes is written once. */
+    private class TagState(
+        val tags: MutableMap<Long, List<String>>,
+        val stamps: MutableMap<Long, Long>,
+        val dirty: MutableSet<Long>,
+    ) {
+        fun put(id: Long, list: List<String>, stamp: Long, dirty: Boolean) {
+            if (list.isEmpty()) tags.remove(id) else tags[id] = list
+            stamps[id] = stamp
+            if (dirty) this.dirty.add(id) else this.dirty.remove(id)
+        }
+
+        fun save(p: MutablePreferences) {
+            p[TAGS] = tags.flatMap { (id, list) -> list.map { "$id:$it" } }.toSet()
+            p[TAG_STAMPS] = stamps.map { (id, at) -> "$id:$at" }.toSet()
+            p[TAG_DIRTY] = dirty.map { it.toString() }.toSet()
+        }
+
+        companion object {
+            fun load(p: Preferences) = TagState(
+                tags = readTagsOf(p[TAGS]).toMutableMap(),
+                stamps = (p[TAG_STAMPS] ?: emptySet()).mapNotNull { e ->
+                    val i = e.indexOf(':')
+                    val id = e.substring(0, i.coerceAtLeast(0)).toLongOrNull()
+                    val at = e.substring(i + 1).toLongOrNull()
+                    if (i < 0 || id == null || at == null) null else id to at
+                }.toMap().toMutableMap(),
+                dirty = (p[TAG_DIRTY] ?: emptySet()).mapNotNull { it.toLongOrNull() }.toMutableSet(),
+            )
+        }
+    }
+
     /** Call after photos were permanently deleted from the device. */
     suspend fun forget(ids: Set<Long>) {
         if (ids.isEmpty()) return
@@ -94,6 +209,9 @@ class ActivityRepository @Inject constructor(
                 .toSet()
             p[FAVORITES] = (p[FAVORITES] ?: emptySet()) - s
             p[RATINGS] = (p[RATINGS] ?: emptySet()).filter { parseRating(it)?.first !in ids }.toSet()
+            p[TAGS] = (p[TAGS] ?: emptySet()).filter { parseTag(it)?.first !in ids }.toSet()
+            p[TAG_STAMPS] = (p[TAG_STAMPS] ?: emptySet()).filter { it.substringBefore(':').toLongOrNull() !in ids }.toSet()
+            p[TAG_DIRTY] = (p[TAG_DIRTY] ?: emptySet()) - s
             p[VIEWED] = serialize(parseList(p[VIEWED]).filter { it.id !in ids })
             p[SHARED] = serialize(parseList(p[SHARED]).filter { it.id !in ids })
         }
@@ -117,6 +235,16 @@ class ActivityRepository @Inject constructor(
         return Stamped(id, at)
     }
 
+    private fun parseTag(entry: String): Pair<Long, String>? {
+        val i = entry.indexOf(':')
+        if (i < 0) return null
+        val id = entry.substring(0, i).toLongOrNull() ?: return null
+        val tag = entry.substring(i + 1).takeIf { it.isNotBlank() } ?: return null
+        return id to tag
+    }
+
+    private fun readTags(raw: Set<String>?): Map<Long, List<String>> = readTagsOf(raw)
+
     private fun parseRating(entry: String): Pair<Long, Int>? {
         val i = entry.indexOf(':')
         if (i < 0) return null
@@ -136,5 +264,18 @@ class ActivityRepository @Inject constructor(
         val TRASHED = stringSetPreferencesKey("trashed")
         val FAVORITES = stringSetPreferencesKey("favorites")
         val RATINGS = stringSetPreferencesKey("ratings")
+        val TAGS = stringSetPreferencesKey("tags")
+        /** photo id -> when its tags were last edited (ms), as "id:ms". Kept even when all tags were removed. */
+        val TAG_STAMPS = stringSetPreferencesKey("tag_stamps")
+        /** Photo ids whose tags still have to be sent to the account. */
+        val TAG_DIRTY = stringSetPreferencesKey("tag_dirty")
+
+        private fun readTagsOf(raw: Set<String>?): Map<Long, List<String>> =
+            (raw ?: emptySet()).mapNotNull { e ->
+                val i = e.indexOf(':')
+                val id = if (i < 0) null else e.substring(0, i).toLongOrNull()
+                val tag = if (i < 0) null else e.substring(i + 1).takeIf { it.isNotBlank() }
+                if (id == null || tag == null) null else id to tag
+            }.groupBy({ it.first }, { it.second }).mapValues { (_, list) -> cleanTags(list) }
     }
 }

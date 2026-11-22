@@ -17,6 +17,9 @@ interface AuthRepository {
 
     suspend fun logout(refreshToken: String): Flow<Resource<LogoutResponse>>
 
+    /** Tells the server to end this session. Touches nothing on the phone. True once the server confirmed. */
+    suspend fun revokeSession(refreshToken: String): Boolean
+
     suspend fun refreshToken(refreshToken: String): Flow<Resource<AuthResponse>>
 
     suspend fun forgotPassword(email: String): Flow<Resource<DetailResponse>>

@@ -712,33 +712,45 @@ class UploadManager @Inject constructor(
             if (toSend.isNotEmpty()) {
                 // Downscaling is blocking CPU + disk work: keep it off the Default dispatcher.
                 // The parts are built ONCE and reused if the request has to be retried.
-                val parts = withContext(Dispatchers.IO) {
-                    toSend.map { toFilePart(it.first) } + toSend.map { toHashPart(it.second) }
+                val prepared = withContext(Dispatchers.IO) {
+                    toSend.map { (img, hash) -> Triple(img, hash, toFilePart(img)) }
                 }
 
-                val outcome = sendWithRetry(parts)
-
-                if (outcome is SendOutcome.Failed) {
-                    // Temporary (network / 5xx / 429): the job waits and is run again later.
-                    // Permanent (400, 401, 413 ...): the job stops with this error.
-                    if (outcome.retryable) transientRef.set(true) else errorRef.compareAndSet(null, outcome.message)
-                    return
+                // A photo that couldn't be shrunk AND that the server would refuse as it is (HEIC, over 10 MB) is
+                // failed here, with a clear reason, instead of making a request that is certain to be rejected
+                val sendable = ArrayList<Pair<MediaImage, String>>(prepared.size)
+                val fileParts = ArrayList<MultipartBody.Part>(prepared.size)
+                for ((img, hash, part) in prepared) {
+                    if (part == null) failures += Failure(img.name, "Unsupported format or too large to upload")
+                    else { sendable += img to hash; fileParts += part }
                 }
-                val results = (outcome as SendOutcome.Ok).results
 
-                // Per-file answers, matched to our photos by hash
-                val byHash = results.associateBy { it.sha256.trim().lowercase() }
-                val accepted = HashSet<String>()
-                for ((img, hash) in toSend) {
-                    val r = byHash[hash]
-                    when {
-                        r != null && r.isSuccess -> accepted += hash
-                        r == null -> failures += Failure(img.name, "No answer from the server")
-                        else -> failures += Failure(img.name, r.message?.takeIf { it.isNotBlank() } ?: "Upload failed")
+                if (sendable.isNotEmpty()) {
+                    val parts = fileParts + sendable.map { toHashPart(it.second) }
+                    val outcome = sendWithRetry(parts)
+
+                    if (outcome is SendOutcome.Failed) {
+                        // Temporary (network / 5xx / 429): the job waits and is run again later.
+                        // Permanent (400, 401, 413 ...): the job stops with this error.
+                        if (outcome.retryable) transientRef.set(true) else errorRef.compareAndSet(null, outcome.message)
+                        return
                     }
+                    val results = (outcome as SendOutcome.Ok).results
+
+                    // Per-file answers, matched to our photos by hash
+                    val byHash = results.associateBy { it.sha256.trim().lowercase() }
+                    val accepted = HashSet<String>()
+                    for ((img, hash) in sendable) {
+                        val r = byHash[hash]
+                        when {
+                            r != null && r.isSuccess -> accepted += hash
+                            r == null -> failures += Failure(img.name, "No answer from the server")
+                            else -> failures += Failure(img.name, r.message?.takeIf { it.isNotBlank() } ?: "Upload failed")
+                        }
+                    }
+                    hashes.markUploaded(accepted)
+                    known.addAll(accepted)
                 }
-                hashes.markUploaded(accepted)
-                known.addAll(accepted)
             }
 
             // 4. Count the batch
@@ -874,21 +886,25 @@ class UploadManager @Inject constructor(
         Handler(Looper.getMainLooper()).post { Toast.makeText(context, text, Toast.LENGTH_LONG).show() }
     }
 
-    /** Uploads a small JPEG copy. The hash sent with it is still the ORIGINAL file's hash. */
-    private fun toFilePart(image: MediaImage): MultipartBody.Part {
+    /**
+     * Uploads a small JPEG copy. The hash sent with it is still the ORIGINAL file's hash.
+     * Null = the photo can't be sent: it couldn't be shrunk and the original is something the server refuses.
+     */
+    private fun toFilePart(image: MediaImage): MultipartBody.Part? {
         val resolver = context.contentResolver
         val small = ImageDownscaler.toJpeg(resolver, image.uri)
+        val extension = image.name.substringAfterLast('.', "").lowercase()
 
         val body: RequestBody = if (small != null) {
             small.toRequestBody("image/jpeg".toMediaType())
         } else {
-            // Couldn't decode on the phone: fall back to the original bytes
+            // Couldn't decode on the phone: the original bytes are only worth sending if the server accepts them
+            if (extension !in SERVER_EXTENSIONS || image.size > MAX_SERVER_FILE_BYTES) return null
             UriRequestBody(resolver, image.uri, resolver.getType(image.uri) ?: "image/jpeg")
         }
 
         // The server only accepts jpg/jpeg/png/webp/bmp names, so a downscaled HEIC
         // (for example) must be renamed. The "<id>_" prefix is kept.
-        val extension = image.name.substringAfterLast('.', "").lowercase()
         val name = if (small != null && extension !in SERVER_EXTENSIONS) {
             "${image.name.substringBeforeLast('.')}.jpg"
         } else {
@@ -933,6 +949,9 @@ class UploadManager @Inject constructor(
         /** Repeated once per file, in the same order as the files. Must match what your backend reads. */
         private const val HASH_FIELD = "hashes"
         private val SERVER_EXTENSIONS = setOf("jpg", "jpeg", "png", "webp", "bmp")
+
+        /** The server's per-file limit (MAX_FILE_SIZE in images.py). */
+        private const val MAX_SERVER_FILE_BYTES = 10L * 1024 * 1024
     }
 }
 

@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
@@ -142,8 +141,8 @@ fun RemoveMetadataDialog(
             Spacer(Modifier.height(12.dp))
             Text(
                 "This changes the original file and can't be undone. The way the photo is turned is kept. " +
-                    "A Motion Photo's video and HDR data are removed too. Only JPEG and PNG photos can be cleaned. " +
-                    "Photos already in your Vaku account stay there and stay in sync.",
+                        "A Motion Photo's video and HDR data are removed too. Only JPEG and PNG photos can be cleaned. " +
+                        "Photos already in your Vaku account stay there and stay in sync.",
                 color = colors.muted,
                 style = MaterialTheme.typography.bodySmall,
                 textAlign = TextAlign.Center,
@@ -202,8 +201,8 @@ fun EditInfoDialog(
             coords.isBlank() -> if (hadLocation) LocationChange.Clear else null
             parsed == null -> null
             hadLocation && info?.latitude != null && info?.longitude != null &&
-                ImageMetadata.formatLatLong(info!!.latitude!!, info!!.longitude!!) ==
-                ImageMetadata.formatLatLong(parsed.first, parsed.second) -> null
+                    ImageMetadata.formatLatLong(info!!.latitude!!, info!!.longitude!!) ==
+                    ImageMetadata.formatLatLong(parsed.first, parsed.second) -> null
             else -> LocationChange.Set(parsed.first, parsed.second)
         }
         if (newName == null && location == null) {
@@ -289,6 +288,49 @@ fun EditInfoDialog(
                 TextButton(onClick = ::save, enabled = nameValid && !coordsError) {
                     Text("Save", fontWeight = FontWeight.SemiBold)
                 }
+            }
+        }
+    }
+}
+
+// ───────────────────────────── Restore an interrupted edit ─────────────────────────────
+
+/**
+ * An earlier edit was cut short (the app was closed or the phone switched off while a photo was being rewritten),
+ * and the photo may be damaged. Vaku kept a copy of the original and offers to put it back.
+ */
+@Composable
+fun RestorePhotoDialog(name: String, onRestore: () -> Unit, onLater: () -> Unit) {
+    val colors = dialogColors(dark = false)
+    Dialog(onDismissRequest = onLater) {
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(28.dp))
+                .background(colors.panel)
+                .border(BorderStroke(1.dp, colors.rim), RoundedCornerShape(28.dp))
+                .padding(24.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Text(
+                "A photo edit was interrupted",
+                color = colors.text,
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.SemiBold,
+                textAlign = TextAlign.Center,
+            )
+            Spacer(Modifier.height(8.dp))
+            Text(
+                "\"$name\" may be damaged because the app was closed while it was being changed. " +
+                        "Vaku kept a copy of the original. Put it back now?",
+                color = colors.muted,
+                style = MaterialTheme.typography.bodyMedium,
+                textAlign = TextAlign.Center,
+            )
+            Spacer(Modifier.height(24.dp))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                PillButton("Later", colors.chip, colors.text, Modifier.weight(1f), onLater)
+                PillButton("Restore", MaterialTheme.colorScheme.primary, MaterialTheme.colorScheme.onPrimary, Modifier.weight(1f), onRestore)
             }
         }
     }

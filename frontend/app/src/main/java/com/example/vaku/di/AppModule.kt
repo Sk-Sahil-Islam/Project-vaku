@@ -268,7 +268,9 @@ class AuthAuthenticator @Inject constructor(
                     body
                 }
                 result.code() == 400 || result.code() == 401 || result.code() == 403 -> {
-                    authStateManager.setUnauthenticated()
+                    // The server rejected the refresh token: the login is over. Same path as the other cases, so the
+                    // person sees the "session expired" message instead of being dropped at the login screen silently.
+                    authStateManager.expireSession()
                     null
                 }
                 else -> {
@@ -295,8 +297,9 @@ class AuthAuthenticator @Inject constructor(
         return count
     }
 
-    // Separate client with no authenticator, so refreshing can't trigger itself
-    private suspend fun getNewToken(refreshToken: String): retrofit2.Response<AuthResponse> {
+    // Separate client with no authenticator, so refreshing can't trigger itself. Built ONCE: a new client (with its own
+    // thread pool and connections) for every refresh was wasteful.
+    private val refreshService: AuthApi by lazy {
         val loggingInterceptor = HttpLoggingInterceptor().apply {
             level = HttpLoggingInterceptor.Level.BASIC
         }
@@ -307,15 +310,16 @@ class AuthAuthenticator @Inject constructor(
             .readTimeout(120, TimeUnit.SECONDS)
             .build()
 
-        val retrofit = Retrofit.Builder()
+        Retrofit.Builder()
             .baseUrl(Constants.BASE_URL)
             .addConverterFactory(GsonConverterFactory.create())
             .client(okHttpClient)
             .build()
-
-        val service = retrofit.create(AuthApi::class.java)
-        return service.refreshToken(RefreshTokenRequest(refreshToken))
+            .create(AuthApi::class.java)
     }
+
+    private suspend fun getNewToken(refreshToken: String): retrofit2.Response<AuthResponse> =
+        refreshService.refreshToken(RefreshTokenRequest(refreshToken))
 }
 
 // AuthStateManager - authentication state for the whole app
