@@ -112,6 +112,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.lerp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.window.SecureFlagPolicy
 import androidx.compose.ui.window.DialogWindowProvider
 import androidx.compose.runtime.SideEffect
 import androidx.compose.ui.platform.LocalView
@@ -223,6 +224,8 @@ fun PhotoViewer(
     onUpload: ((MediaImage) -> Unit)? = null,
     onDelete: ((MediaImage) -> Unit)? = null,
     onHide: ((MediaImage) -> Unit)? = null,
+    /** Blocks screenshots, screen recording and the recent-apps preview while this viewer is open (Hidden photos). */
+    secure: Boolean = false,
     ratingViewModel: ViewerRatingViewModel = androidx.hilt.navigation.compose.hiltViewModel(),
 ) {
     if (photos.isEmpty()) {
@@ -287,7 +290,12 @@ fun PhotoViewer(
     Dialog(
         // Back closes the info panel first, then the viewer
         onDismissRequest = { if (showInfo) showInfo = false else onDismiss() },
-        properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
+        properties = DialogProperties(
+            usePlatformDefaultWidth = false,
+            decorFitsSystemWindows = false,
+            // The viewer is its own window: FLAG_SECURE on the activity does not cover it
+            securePolicy = if (secure) SecureFlagPolicy.SecureOn else SecureFlagPolicy.Inherit,
+        ),
     ) {
         // A Dialog is its own window, so it does not inherit the activity's edge-to-edge setup: make this window
         // full screen and draw behind the (transparent) status and navigation bars too.

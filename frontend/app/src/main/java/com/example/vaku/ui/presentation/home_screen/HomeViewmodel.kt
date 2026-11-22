@@ -453,6 +453,14 @@ class HomeViewModel @Inject constructor(
         viewModelScope.launch { activity.moveToTrash(ids) }
     }
 
+    /** After Android's trash dialog was approved: the photos are already in the system trash, only the app's side is left. */
+    fun onMovedToSystemTrash(ids: Set<Long>) {
+        clearSelection()
+        viewerIndex.value = null
+        uploads.dropFromQueue(ids)
+        gallery.refresh()
+    }
+
     fun restore(ids: Set<Long>) {
         viewModelScope.launch { activity.restore(ids) }
     }

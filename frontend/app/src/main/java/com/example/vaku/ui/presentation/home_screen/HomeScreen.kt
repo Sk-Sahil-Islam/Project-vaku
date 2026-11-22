@@ -187,7 +187,9 @@ import com.example.vaku.ui.presentation.common.glass
 import com.example.vaku.ui.presentation.common.sectionTitle
 import com.example.vaku.ui.presentation.common.startOfDay
 import com.example.vaku.ui.presentation.common.hazeGlass
+import com.example.vaku.ui.presentation.common.rememberMediaTrasher
 import com.example.vaku.ui.presentation.common.sharePhotos
+import com.example.vaku.ui.presentation.common.systemTrashAvailable
 import com.example.vaku.ui.presentation.collections_screen.TRASH_RETENTION_DAYS
 import com.example.vaku.ui.theme.AccentGradient
 import com.example.vaku.ui.theme.Mint
@@ -539,9 +541,26 @@ fun HomeScreen(
     // Remove metadata from the selected photos IN PLACE (permission prompt, progress and result message included)
     val metadata = rememberMetadataEditor(onMessage = { notify(it) }, checkRecovery = true)
 
+    // Android 11+: the SYSTEM trash, like the phone's own gallery. Android asks once, keeps the photos 30 days and then
+    // deletes them for good by itself. Older phones keep the app-only list (viewModel.trash / restore below).
+    var pendingTrash by remember { mutableStateOf<Set<Long>>(emptySet()) }
+    val systemTrasher = rememberMediaTrasher { approved, _ ->
+        val ids = pendingTrash
+        pendingTrash = emptySet()
+        if (approved && ids.isNotEmpty()) {
+            viewModel.onMovedToSystemTrash(ids)
+            notify("Moved ${plural(ids.size, "photo")} to Recently Deleted")
+        }
+    }
+
     fun trash(ids: Set<Long>) {
-        viewModel.trash(ids)
-        notify("Moved ${plural(ids.size, "photo")} to Recently Deleted") { viewModel.restore(ids) }
+        if (systemTrashAvailable) {
+            pendingTrash = ids
+            systemTrasher(state.photos.filter { it.id in ids }.map { it.uri }, true)
+        } else {
+            viewModel.trash(ids)
+            notify("Moved ${plural(ids.size, "photo")} to Recently Deleted") { viewModel.restore(ids) }
+        }
     }
 
     fun share(ids: Set<Long>) {
@@ -2681,7 +2700,9 @@ private class TileLoader(context: Context, private val tierPx: Int, cacheBytes: 
         override fun sizeOf(key: Long, value: ImageBitmap): Int = value.width * value.height * 4
     }
     private val inFlight: MutableSet<Long> = ConcurrentHashMap.newKeySet()
-    private val failed: MutableSet<Long> = ConcurrentHashMap.newKeySet()
+    // photo id -> when it failed. A failure is retried after RETRY_FAILED_MS: a photo that was only just taken may not
+    // have a thumbnail yet, and it must not stay blank until the app is restarted
+    private val failed = ConcurrentHashMap<Long, Long>()
 
     private val lock = Any()
     private var urgent = ArrayDeque<MediaImage>() // on screen
@@ -2727,11 +2748,18 @@ private class TileLoader(context: Context, private val tierPx: Int, cacheBytes: 
         repeat(minOf(WORKERS, onScreen.size + nearby.size)) { wake.trySend(Unit) }
     }
 
+    private fun recentlyFailed(id: Long): Boolean {
+        val at = failed[id] ?: return false
+        if (System.currentTimeMillis() - at < RETRY_FAILED_MS) return true
+        failed.remove(id)
+        return false
+    }
+
     private fun next(): MediaImage? = synchronized(lock) {
         for (queue in arrayOf(urgent, later)) {
             while (queue.isNotEmpty()) {
                 val photo = queue.removeFirst()
-                if (photo.id !in failed && cache.get(photo.id) == null && inFlight.add(photo.id)) return photo
+                if (!recentlyFailed(photo.id) && cache.get(photo.id) == null && inFlight.add(photo.id)) return photo
             }
         }
         null
@@ -2749,7 +2777,7 @@ private class TileLoader(context: Context, private val tierPx: Int, cacheBytes: 
                 cache.put(photo.id, fit(bitmap).asImageBitmap())
                 version++
             } else {
-                failed.add(photo.id)
+                failed[photo.id] = System.currentTimeMillis()
             }
         } finally {
             inFlight.remove(photo.id)
@@ -2771,6 +2799,7 @@ private class TileLoader(context: Context, private val tierPx: Int, cacheBytes: 
 
     private companion object {
         const val WORKERS = 8
+        const val RETRY_FAILED_MS = 30_000L
     }
 }
 

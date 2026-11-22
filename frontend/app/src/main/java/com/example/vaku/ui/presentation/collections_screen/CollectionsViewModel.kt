@@ -39,6 +39,7 @@ import javax.inject.Inject
 const val HIDDEN_ALBUM_ID = Long.MIN_VALUE
 
 const val TRASH_RETENTION_DAYS = 30
+private const val DAY_MS = 24L * 60 * 60 * 1000
 
 /** Smart lists. Declared in the order they appear on screen. */
 enum class Utility(val id: Long, val title: String) {
@@ -121,6 +122,8 @@ data class AlbumDetailUi(
     val trashedAt: Map<Long, Long> = emptyMap(),
     /** Hearted photos, for the photo viewer. */
     val favoriteIds: Set<Long> = emptySet(),
+    /** In Recently Deleted: the photos that are in the system trash (the rest were trashed by an older version of the app). */
+    val systemTrashedIds: Set<Long> = emptySet(),
 )
 
 @Immutable
@@ -186,6 +189,9 @@ private data class ExtraData(
     val places: List<PlaceGroup>,
     val pinned: List<Long>?,
     val covers: Map<Long, Long>,
+    /** The system trash (Android 11+) and when Android deletes each photo in it for good. */
+    val systemTrashed: List<MediaImage>,
+    val trashExpiresAt: Map<Long, Long>,
 )
 
 /** Pinned until the user pins or unpins something. */
@@ -209,6 +215,7 @@ private data class Snapshot(
     val collectionItems: Map<Long, Set<Long>> = emptyMap(),
     val trashedImages: List<MediaImage> = emptyList(),
     val trashedAt: Map<Long, Long> = emptyMap(),
+    val systemTrashedIds: Set<Long> = emptySet(),
     val favorites: Set<Long> = emptySet(),
     val viewed: List<Stamped> = emptyList(),
     val shared: List<Stamped> = emptyList(),
@@ -292,15 +299,20 @@ class CollectionsViewModel @Inject constructor(
         privacy.customCollections,
         privacy.collectionItems,
         activityData,
-        combine(placeRepo.places, privacy.pinnedIds, privacy.albumCovers, ::ExtraData),
+        combine(placeRepo.places, privacy.pinnedIds, privacy.albumCovers, media.trashed, media.trashExpiresAt, ::ExtraData),
     ) { s, collections, items, a, extra ->
+        // Two kinds of trashed photo: those in Android's own trash (Android 11+, emptied by Android after ~30 days),
+        // and those an older version of this app, or a phone before Android 11, only marked as deleted.
         val (gone, live) = s.images.partition { it.id in a.trashed }
+        val systemAt = extra.trashExpiresAt.mapValues { (_, expires) -> expires - TRASH_RETENTION_DAYS * DAY_MS }
+        val trashedAt = a.trashed + systemAt
         s.copy(
             images = live,
             collections = collections,
             collectionItems = items,
-            trashedImages = gone.sortedByDescending { a.trashed[it.id] ?: 0L },
-            trashedAt = a.trashed,
+            trashedImages = (gone + extra.systemTrashed).sortedByDescending { trashedAt[it.id] ?: 0L },
+            trashedAt = trashedAt,
+            systemTrashedIds = extra.systemTrashed.mapTo(HashSet()) { it.id },
             favorites = a.favorites,
             viewed = a.viewed,
             shared = a.shared,
@@ -490,6 +502,7 @@ class CollectionsViewModel @Inject constructor(
                     uploadingIds = if (album.isTrash) emptySet()
                     else photos.filter { it.id in inFlight && it.id !in s.syncedPhotos }.mapTo(HashSet()) { it.id },
                     trashedAt = if (album.isTrash) s.trashedAt else emptyMap(),
+                    systemTrashedIds = if (album.isTrash) s.systemTrashedIds else emptySet(),
                     favoriteIds = s.favorites,
                 )
             }
@@ -596,6 +609,12 @@ class CollectionsViewModel @Inject constructor(
     fun trash(ids: Set<Long>) {
         uploads.dropFromQueue(ids)
         viewModelScope.launch { activity.moveToTrash(ids) }
+    }
+
+    /** After Android's trash dialog was approved: the photos are already in the system trash, only the app's side is left. */
+    fun onMovedToSystemTrash(ids: Set<Long>) {
+        uploads.dropFromQueue(ids)
+        media.refresh()
     }
 
     fun recordShared(ids: Set<Long>) {

@@ -133,6 +133,8 @@ import com.example.vaku.ui.presentation.common.dragSelectCell
 import com.example.vaku.ui.presentation.common.listDragSelect
 import com.example.vaku.ui.presentation.common.rememberDragSelectBounds
 import com.example.vaku.ui.presentation.common.rememberMediaDeleter
+import com.example.vaku.ui.presentation.common.rememberMediaTrasher
+import com.example.vaku.ui.presentation.common.systemTrashAvailable
 import com.example.vaku.ui.theme.Mint
 import com.example.vaku.ui.theme.Sky
 import android.content.Intent
@@ -312,6 +314,23 @@ fun CollectionsScreen(
         }
     }
 
+    // Android 11+: moving photos into / out of the SYSTEM trash (Android asks once, empties it itself after ~30 days)
+    var pendingTrash by remember { mutableStateOf<Set<Long>>(emptySet()) }
+    val systemTrasher = rememberMediaTrasher { approved, trash ->
+        val ids = pendingTrash
+        pendingTrash = emptySet()
+        if (approved && ids.isNotEmpty()) {
+            viewModel.clearPhotoSelection()
+            if (trash) {
+                viewModel.onMovedToSystemTrash(ids)
+                notify("Moved ${plural(ids.size, "photo")} to Recently Deleted")
+            } else {
+                viewModel.refresh()
+                notify("Recovered ${plural(ids.size, "photo")}")
+            }
+        }
+    }
+
     // Upload results and errors
     LaunchedEffect(Unit) { viewModel.uploadEvents.collect { notify(it) } }
 
@@ -359,9 +378,14 @@ fun CollectionsScreen(
                             onViewed = viewModel::recordViewed,
                             onToggleFavorite = { id, favorite -> viewModel.setFavorite(setOf(id), favorite) },
                             onTrash = { ids ->
-                                viewModel.trash(ids)
-                                viewModel.clearPhotoSelection()
-                                notify("Moved ${plural(ids.size, "photo")} to Recently Deleted") { viewModel.restore(ids) }
+                                if (systemTrashAvailable) {
+                                    pendingTrash = ids
+                                    systemTrasher(detail.photos.filter { it.id in ids }.map { it.uri }, true)
+                                } else {
+                                    viewModel.trash(ids)
+                                    viewModel.clearPhotoSelection()
+                                    notify("Moved ${plural(ids.size, "photo")} to Recently Deleted") { viewModel.restore(ids) }
+                                }
                             },
                             onTogglePhoto = viewModel::togglePhotoSelected,
                             onSelectAll = viewModel::selectPhotos,
@@ -411,9 +435,18 @@ fun CollectionsScreen(
                                 }
                             },
                             onRecover = { ids ->
-                                viewModel.restore(ids)
-                                viewModel.clearPhotoSelection()
-                                notify("Recovered ${plural(ids.size, "photo")}") { viewModel.trash(ids) }
+                                // Photos in the system trash need Android's approval; ones an older version of the
+                                // app only marked as deleted (or any photo on a pre-Android 11 phone) are restored here
+                                val system = detail.photos.filter { it.id in ids && it.id in detail.systemTrashedIds }
+                                val older = ids - system.mapTo(HashSet()) { it.id }
+                                if (older.isNotEmpty()) viewModel.restore(older)
+                                if (system.isNotEmpty()) {
+                                    pendingTrash = system.mapTo(HashSet()) { it.id }
+                                    systemTrasher(system.map { it.uri }, false)
+                                } else {
+                                    viewModel.clearPhotoSelection()
+                                    notify("Recovered ${plural(ids.size, "photo")}") { viewModel.trash(ids) }
+                                }
                             },
                             onDeleteForever = { ids ->
                                 pendingPurge = ids
@@ -2190,8 +2223,10 @@ private fun AlbumDetail(
             onToggleFavorite = { photo -> onToggleFavorite(photo.id, photo.id !in detail.favoriteIds) },
             onShare = { photo -> onShare(setOf(photo.id)) },
             onAddToCollection = { photo -> pickerIds = setOf(photo.id); showPicker = true },
-            onDelete = { photo -> onTrash(setOf(photo.id)) },
-            onHide = if (inHiddenAlbum) null else { photo -> onHide(setOf(photo.id)) },
+            // A hidden photo deleted from here would land in Recently Deleted, which is NOT behind the unlock
+            onDelete = if (inHiddenAlbum || inTrash) null else { photo -> onTrash(setOf(photo.id)) },
+            onHide = if (inHiddenAlbum || inTrash) null else { photo -> onHide(setOf(photo.id)) },
+            secure = inHiddenAlbum,
         )
     }
 }
