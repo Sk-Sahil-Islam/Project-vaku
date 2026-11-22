@@ -40,6 +40,7 @@ from app.schemas.auth import (
     VerifyResetCodeRequest,
     VerifyResetCodeResponse,
     ResetPasswordRequest,
+    ChangePasswordRequest
 )
 from app.services.email_service import send_password_reset_email
 
@@ -459,3 +460,43 @@ def reset_password(
     db.commit()
 
     return DetailResponse(detail="Password updated. Please sign in.")
+
+
+@router.post("/change-password", response_model=TokenUserResponse)
+def change_password(
+    data: ChangePasswordRequest,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    user = db.get(User, current_user.id)
+    if user is None:
+        raise HTTPException(status_code=401, detail="Invalid or expired access token")
+
+    # Same per-account throttle as login: a stolen access token must not become
+    # an unlimited password-guessing oracle.
+    reject_if_blocked(login_failures, user.email)
+
+    # 400, not 401: the Android client may treat 401 as "token expired" and try to refresh.
+    if not verify_password(data.current_password, user.password_hash):
+        count_attempt(login_failures, user.email)
+        raise HTTPException(status_code=400, detail="Current password is incorrect")
+
+    login_failures.reset(user.email)
+
+    if verify_password(data.new_password, user.password_hash):
+        raise HTTPException(
+            status_code=400,
+            detail="New password must be different from the current one",
+        )
+
+    user.password_hash = hash_password(data.new_password)
+
+    # Sign out every device, then give THIS device a fresh session.
+    db.query(RefreshToken).filter(
+        RefreshToken.user_id == user.id,
+        RefreshToken.revoked.is_(False),
+    ).update({"revoked": True})
+
+    tokens = issue_token_pair(user, db)
+    db.commit()
+    return tokens
