@@ -17,6 +17,11 @@ class Settings(BaseSettings):
     PASSWORD_RESET_MAX_ATTEMPTS: int = 5
     PASSWORD_RESET_RESEND_COOLDOWN_SECONDS: int = 60
 
+    SMTP_HOST: str = ""
+    SMTP_PORT: int = 587
+    SMTP_USERNAME: str = ""
+    SMTP_PASSWORD: str = ""
+    SMTP_FROM: str = ""
     # Refresh-token rotation: the server rotates the token on every refresh. If the answer never reaches the phone
     # (flaky network), the phone retries with the OLD token. A token that was rotated at most this many seconds ago
     # is therefore accepted once more (it gets a fresh token, nothing is revoked). 0 = strict: any replay kills the
@@ -33,12 +38,6 @@ class Settings(BaseSettings):
     # Set to true only behind a proxy you control: the client IP is then taken from X-Forwarded-For.
     TRUST_PROXY_HEADERS: bool = False
 
-    SMTP_HOST: str = "smtp.gmail.com"
-    SMTP_PORT: int = 587
-    SMTP_USERNAME: str = "grgnld3970@gmail.com"
-    SMTP_PASSWORD: str = "cjicggvscqdiiolr"
-    SMTP_FROM: str = "grgnld3970@gmail.com"
-    
     model_config = SettingsConfigDict(
         env_file=".env",
         env_file_encoding="utf-8",

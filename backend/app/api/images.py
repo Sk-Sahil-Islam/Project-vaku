@@ -484,6 +484,11 @@ async def search_images(
         min_score=settings.SEARCH_MIN_SCORE,
     )
 
+    results.sort(
+        key=lambda result: result["score"],
+        reverse=True,
+    )
+
     return ImageSearchResponse(
         query=query,
         results=[ImageSearchResult(**result) for result in results],
