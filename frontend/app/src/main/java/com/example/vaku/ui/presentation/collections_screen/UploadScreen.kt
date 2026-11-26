@@ -1,5 +1,6 @@
 package com.example.vaku.ui.presentation.collections_screen
 
+import com.example.vaku.ui.presentation.common.VakuSnackbarHost
 import androidx.activity.compose.BackHandler
 import androidx.annotation.DrawableRes
 import androidx.compose.animation.AnimatedVisibility
@@ -225,7 +226,7 @@ fun UploadScreen(
                     viewModel.clearPhotoSelection()
                 },
             )
-            SnackbarHost(
+            VakuSnackbarHost(
                 snackbar,
                 Modifier.align(Alignment.BottomCenter).padding(bottom = bottomInset).padding(16.dp),
             )
@@ -380,7 +381,7 @@ fun UploadScreen(
             )
         }
 
-        SnackbarHost(
+        VakuSnackbarHost(
             snackbar,
             Modifier.align(Alignment.BottomCenter).padding(bottom = bottomInset).padding(16.dp),
         )

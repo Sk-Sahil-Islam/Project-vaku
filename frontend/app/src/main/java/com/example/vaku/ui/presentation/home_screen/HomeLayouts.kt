@@ -25,6 +25,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import com.example.vaku.ui.presentation.common.SelectionBadges
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -180,6 +181,7 @@ private fun PhotoRow(
                 uri = photo.uri,
                 contentDescription = photo.name,
                 sizePx = ThumbTier.Small,
+                hero = 12.dp,
                 modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(12.dp)),
             )
             if (uploading) UploadingOverlay()
@@ -226,9 +228,9 @@ private fun PhotoRow(
                 Modifier.size(16.dp), tint = colors.primary,
             )
         }
-        if (selecting) {
+        if (selecting || SelectionBadges.fading) {
             Spacer(Modifier.width(12.dp))
-            SelectionBadge(selected)
+            SelectionBadge(selected, shared = true)
         }
     }
 }
@@ -517,8 +519,8 @@ private fun DayCell(
         }
         if (all) Box(Modifier.fillMaxSize().background(colors.primary.copy(alpha = 0.30f)))
         if (some) Box(Modifier.fillMaxSize().border(2.dp, colors.primary, shape))
-        if (state.selecting) {
-            SelectionBadge(all, Modifier.align(Alignment.TopEnd).padding(3.dp))
+        if (state.selecting || SelectionBadges.fading) {
+            SelectionBadge(all, Modifier.align(Alignment.TopEnd).padding(3.dp), shared = true)
         }
     }
 }

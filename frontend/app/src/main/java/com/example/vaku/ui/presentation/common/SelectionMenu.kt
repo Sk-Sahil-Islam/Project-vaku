@@ -174,6 +174,7 @@ fun SelectionMenu(
                                     photos.forEach { p ->
                                         if (allHave || (ratings[p.id] ?: 0) != star) ratingViewModel.rate(p.id, star)
                                     }
+                                    close()
                                 },
                                 modifier = Modifier.size(36.dp),
                             ) {

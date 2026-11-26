@@ -4,8 +4,8 @@
     android:viewportWidth="24"
     android:viewportHeight="24">
     <!-- Open box (soft fill, like the delete bin) -->
-    <path android:pathData="M8.6,10.4H7.6Q6.2,10.4 6.2,11.8V18.4Q6.2,20 7.8,20H16.2Q17.8,20 17.8,18.4V11.8Q17.8,10.4 16.4,10.4H15.4" android:fillColor="#FF000000" android:fillAlpha="0.28" android:strokeColor="#FF000000" android:strokeWidth="1.8" android:strokeLineCap="round" android:strokeLineJoin="round"/>
+    <path android:pathData="M8.4,10H7Q4.8,10 4.8,12.2V18.6Q4.8,21 7.2,21H16.8Q19.2,21 19.2,18.6V12.2Q19.2,10 17,10H15.6" android:fillColor="#FF000000" android:fillAlpha="0.28" android:strokeColor="#FF000000" android:strokeWidth="1.8" android:strokeLineCap="round" android:strokeLineJoin="round"/>
     <!-- Arrow leaving the top -->
-    <path android:pathData="M12,14.6V4.4" android:strokeColor="#FF000000" android:strokeWidth="1.8" android:strokeLineCap="round" android:strokeLineJoin="round"/>
-    <path android:pathData="M8.6,7.6L12,4.2L15.4,7.6" android:strokeColor="#FF000000" android:strokeWidth="1.8" android:strokeLineCap="round" android:strokeLineJoin="round"/>
+    <path android:pathData="M12,15V3" android:strokeColor="#FF000000" android:strokeWidth="1.8" android:strokeLineCap="round" android:strokeLineJoin="round"/>
+    <path android:pathData="M8.2,6.8L12,3L15.8,6.8" android:strokeColor="#FF000000" android:strokeWidth="1.8" android:strokeLineCap="round" android:strokeLineJoin="round"/>
 </vector>

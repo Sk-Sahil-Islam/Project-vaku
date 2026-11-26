@@ -212,6 +212,7 @@ fun SearchScreen(
                         MediaThumbnail(
                             uri = photo.uri,
                             contentDescription = photo.name,
+                            hero = 0.dp,
                             modifier = Modifier
                                 .aspectRatio(1f)
                                 .clickable {

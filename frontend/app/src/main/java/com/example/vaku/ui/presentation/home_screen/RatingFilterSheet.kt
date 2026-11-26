@@ -1,5 +1,6 @@
 package com.example.vaku.ui.presentation.home_screen
 
+import com.example.vaku.ui.presentation.common.staggerIn
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Spring
@@ -96,7 +97,7 @@ internal fun RatingFilterSheet(
                 .navigationBarsPadding(),
         ) {
             // Header: title + Clear (only when there is something to clear)
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.fillMaxWidth().staggerIn(0), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text("Rating", style = MaterialTheme.typography.titleLarge)
                     Text(
@@ -113,7 +114,7 @@ internal fun RatingFilterSheet(
             Spacer(Modifier.height(16.dp))
 
             // Quick picks
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(Modifier.staggerIn(1), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 QuickPick("4", showStar = true, trail = "& up", selected = selected == BestRated) {
                     tick(); onSet(if (selected == BestRated) emptySet() else BestRated)
                 }
@@ -125,7 +126,7 @@ internal fun RatingFilterSheet(
             Spacer(Modifier.height(16.dp))
 
             // 1..5 stars, left to right
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(Modifier.fillMaxWidth().staggerIn(2), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 (1..5).forEach { level ->
                     val count = counts[level] ?: 0
                     val on = level in selected
@@ -162,7 +163,7 @@ internal fun RatingFilterSheet(
             }
             Button(
                 onClick = { scope.launch { sheetState.hide() }.invokeOnCompletion { onDismiss() } },
-                modifier = Modifier.fillMaxWidth().height(52.dp),
+                modifier = Modifier.fillMaxWidth().height(52.dp).staggerIn(4),
                 shape = RoundedCornerShape(16.dp),
             ) { Text(label, fontWeight = FontWeight.SemiBold) }
         }

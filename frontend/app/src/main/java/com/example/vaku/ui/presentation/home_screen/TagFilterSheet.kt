@@ -1,5 +1,16 @@
 package com.example.vaku.ui.presentation.home_screen
 
+import com.example.vaku.ui.presentation.common.staggerIn
+import com.example.vaku.ui.presentation.common.pressScale
+import com.example.vaku.ui.presentation.common.Motion
+import com.example.vaku.ui.presentation.common.DrawnCheck
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.LocalIndication
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.shrinkHorizontally
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
@@ -102,7 +113,7 @@ internal fun TagFilterSheet(
                 .padding(bottom = 16.dp)
                 .navigationBarsPadding(),
         ) {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.fillMaxWidth().staggerIn(0), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text("Tags", style = MaterialTheme.typography.titleLarge)
                     Text(
@@ -123,14 +134,14 @@ internal fun TagFilterSheet(
                     onValueChange = { search = it },
                     placeholder = { Text("Find a tag") },
                     singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.fillMaxWidth().staggerIn(1),
                     shape = RoundedCornerShape(16.dp),
                 )
             }
 
             Spacer(Modifier.height(16.dp))
 
-            Column(Modifier.heightIn(max = 320.dp).verticalScroll(rememberScrollState())) {
+            Column(Modifier.heightIn(max = 320.dp).staggerIn(2).verticalScroll(rememberScrollState())) {
                 if (shown.isEmpty()) {
                     Text("No tags match", color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
                 } else {
@@ -163,7 +174,7 @@ internal fun TagFilterSheet(
             }
             Button(
                 onClick = { scope.launch { sheetState.hide() }.invokeOnCompletion { onDismiss() } },
-                modifier = Modifier.fillMaxWidth().height(52.dp),
+                modifier = Modifier.fillMaxWidth().height(52.dp).staggerIn(3),
                 shape = RoundedCornerShape(16.dp),
             ) { Text(label, fontWeight = FontWeight.SemiBold) }
         }
@@ -183,18 +194,38 @@ private fun TagFilterChip(tag: String, count: Int, selected: Boolean, enabled: B
         tween(160), label = "tagBorder",
     )
     val desc = "$tag, ${tagCountLabel(count)} photo${if (count == 1) "" else "s"}"
+    val interaction = remember { MutableInteractionSource() }
     Row(
         Modifier
+            .animateContentSize(Motion.snappy())
             .height(40.dp)
+            .pressScale(interaction, 0.94f)
             .alpha(if (enabled) 1f else 0.38f)
             .clip(CircleShape)
             .background(bg)
             .border(BorderStroke(1.5.dp, border), CircleShape)
-            .toggleable(value = selected, enabled = enabled, role = Role.Checkbox, onValueChange = { onClick() })
+            .toggleable(
+                value = selected,
+                enabled = enabled,
+                interactionSource = interaction,
+                indication = LocalIndication.current,
+                role = Role.Checkbox,
+                onValueChange = { onClick() },
+            )
             .clearAndSetSemantics { contentDescription = desc }
             .padding(horizontal = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        AnimatedVisibility(
+            visible = selected,
+            enter = expandHorizontally(Motion.snappy()) + scaleIn(Motion.bouncy(), initialScale = 0.3f) + fadeIn(tween(Motion.Short)),
+            exit = shrinkHorizontally(tween(Motion.Short)) + scaleOut(tween(Motion.Short)) + fadeOut(tween(Motion.Short)),
+        ) {
+            Row {
+                DrawnCheck(colors.primary, size = 16.dp, strokeWidth = 2.dp, durationMillis = 240)
+                Spacer(Modifier.width(6.dp))
+            }
+        }
         Text(
             tag,
             style = MaterialTheme.typography.labelLarge,

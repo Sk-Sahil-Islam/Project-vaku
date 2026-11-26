@@ -1,5 +1,10 @@
 package com.example.vaku.ui.presentation.home_screen
 
+import com.example.vaku.ui.presentation.common.SparkBurst
+import com.example.vaku.ui.presentation.common.DrawnCheck
+import androidx.compose.foundation.layout.wrapContentSize
+import androidx.compose.foundation.layout.heightIn
+import com.example.vaku.ui.presentation.common.VakuSnackbarHost
 import android.app.Activity
 import com.example.vaku.ui.presentation.common.blockTouchesBehind
 import androidx.activity.compose.BackHandler
@@ -89,6 +94,7 @@ import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import com.example.vaku.ui.presentation.common.SelectionBadges
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -905,24 +911,54 @@ fun HomeScreen(
             CheckingPill(hazeState = hazeState, isDark = dark, progress = state.indexing)
         }
 
+        // When an upload finishes the banner stays a moment longer: its ring completes, a tick draws itself and a few
+        // sparks fly. (Cancelled or partly failed uploads just leave, as before.)
+        var lastJob by remember { mutableStateOf<UploadJob?>(null) }
+        var cancelledByUser by remember { mutableStateOf(false) }
+        var finishedJob by remember { mutableStateOf<UploadJob?>(null) }
+        val activeJob = state.upload.active
+        LaunchedEffect(activeJob) {
+            if (activeJob != null) {
+                lastJob = activeJob
+                finishedJob = null
+            }
+        }
+        LaunchedEffect(state.upload.running) {
+            if (state.upload.running) {
+                cancelledByUser = false
+            } else {
+                val last = lastJob
+                if (last != null && !cancelledByUser && last.failed == 0 && last.done > 0) {
+                    finishedJob = last
+                    delay(1700)
+                    finishedJob = null
+                }
+                lastJob = null
+            }
+        }
+
         // Banner shows the ACTIVE job only. The full queue lives on the Collections screen.
         AnimatedVisibility(
-            visible = state.upload.running,
+            visible = state.upload.running || finishedJob != null,
             modifier = Modifier.align(Alignment.TopCenter).padding(top = currentHeaderHeight + 4.dp),
             enter = fadeIn() + slideInVertically { -it / 2 },
             exit = fadeOut() + slideOutVertically { -it / 2 },
         ) {
-            state.upload.active?.let { job ->
+            (state.upload.active ?: finishedJob)?.let { job ->
                 UploadBanner(
                     hazeState = hazeState,
                     isDark = dark,
                     job = job,
-                    moreQueued = state.upload.jobs.size - 1,
+                    moreQueued = (state.upload.jobs.size - 1).coerceAtLeast(0),
+                    finished = state.upload.active == null,
                     onPauseResume = {
                         if (job.status == JobStatus.Paused) viewModel.resumeUpload(job.id)
                         else viewModel.pauseUpload(job.id)
                     },
-                    onCancel = { viewModel.cancelUpload(job.id) },
+                    onCancel = {
+                        cancelledByUser = true
+                        viewModel.cancelUpload(job.id)
+                    },
                 )
             }
         }
@@ -939,7 +975,7 @@ fun HomeScreen(
             modifier = Modifier.align(Alignment.BottomCenter),
         )
 
-        SnackbarHost(
+        VakuSnackbarHost(
             snackbar,
             Modifier
                 .align(Alignment.BottomCenter)
@@ -1561,11 +1597,15 @@ private fun UploadBanner(
     moreQueued: Int,
     onPauseResume: () -> Unit,
     onCancel: () -> Unit,
+    /** The upload is done: the ring is full, a tick draws itself and the buttons / bar go away. */
+    finished: Boolean = false,
 ) {
     val colors = MaterialTheme.colorScheme
     val paused = job.status == JobStatus.Paused
     val progress by animateFloatAsState(job.fraction, tween(400), label = "bannerProgress")
-    val label = buildString {
+    val label = if (finished) {
+        "Uploaded ${job.total} ${if (job.total == 1) "photo" else "photos"}"
+    } else buildString {
         append(
             when {
                 paused -> "Paused · "
@@ -1583,7 +1623,22 @@ private fun UploadBanner(
             .hazeGlass(hazeState, RoundedCornerShape(20.dp), isDark, elevation = 6.dp, blurRadius = 16.dp)
             .padding(start = 16.dp, top = 4.dp, end = 4.dp, bottom = 12.dp),
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.heightIn(min = 48.dp)) {
+            // A ring that fills as photos go up; when it is done it turns into a tick with a few sparks
+            Box(Modifier.size(26.dp), contentAlignment = Alignment.Center) {
+                CircularProgressIndicator(
+                    progress = { if (finished) 1f else progress },
+                    modifier = Modifier.fillMaxSize(),
+                    color = colors.primary,
+                    trackColor = colors.onSurface.copy(alpha = 0.12f),
+                    strokeWidth = 3.dp,
+                )
+                if (finished) {
+                    DrawnCheck(colors.primary, size = 14.dp, strokeWidth = 2.dp, durationMillis = 280)
+                    SparkBurst(colors.primary, Modifier.wrapContentSize(unbounded = true), size = 60.dp)
+                }
+            }
+            Spacer(Modifier.width(10.dp))
             Text(
                 label,
                 style = MaterialTheme.typography.labelLarge,
@@ -1591,15 +1646,21 @@ private fun UploadBanner(
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f),
             )
-            TextButton(onClick = onPauseResume) { Text(if (paused) "Resume" else "Pause") }
-            TextButton(onClick = onCancel) { Text("Cancel") }
+            AnimatedVisibility(visible = !finished) {
+                Row {
+                    TextButton(onClick = onPauseResume) { Text(if (paused) "Resume" else "Pause") }
+                    TextButton(onClick = onCancel) { Text("Cancel") }
+                }
+            }
         }
-        LinearProgressIndicator(
-            progress = { progress },
-            modifier = Modifier.fillMaxWidth().padding(end = 12.dp).height(4.dp).clip(CircleShape),
-            color = colors.primary,
-            trackColor = colors.onSurface.copy(alpha = 0.12f),
-        )
+        AnimatedVisibility(visible = !finished) {
+            LinearProgressIndicator(
+                progress = { progress },
+                modifier = Modifier.fillMaxWidth().padding(end = 12.dp).height(4.dp).clip(CircleShape),
+                color = colors.primary,
+                trackColor = colors.onSurface.copy(alpha = 0.12f),
+            )
+        }
     }
 }
 
@@ -2487,6 +2548,7 @@ private fun SelectablePhoto(
             contentDescription = photo.name,
             sizePx = tierPx,
             fallbackPx = fallbackPx,
+            hero = 0.dp,
             modifier = Modifier.fillMaxSize(),
         )
         // Selected: the photo just dims (no shrinking); the circle in the corner shows the selection
@@ -2499,9 +2561,10 @@ private fun SelectablePhoto(
             Modifier.align(Alignment.BottomStart).padding(if (compact) 2.dp else 5.dp),
         )
         // Tiny tiles: a smaller badge so it doesn't cover the whole photo
-        if (selecting) SelectionBadge(
+        if (selecting || SelectionBadges.fading) SelectionBadge(
             selected,
             Modifier.align(Alignment.TopStart).padding(if (compact) 3.dp else 6.dp),
+            shared = true,
         )
     }
 }

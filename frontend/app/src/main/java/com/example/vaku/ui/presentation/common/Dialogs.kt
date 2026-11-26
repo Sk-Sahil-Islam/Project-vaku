@@ -1,5 +1,20 @@
 package com.example.vaku.ui.presentation.common
 
+import kotlin.math.sin
+import kotlin.math.PI
+import kotlinx.coroutines.delay
+import android.view.WindowManager
+import androidx.compose.ui.window.DialogWindowProvider
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.LocalIndication
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.Animatable
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -48,10 +63,30 @@ import com.example.vaku.data.CustomCollection
 private fun AppDialog(onDismiss: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
     val colors = MaterialTheme.colorScheme
     val shape = RoundedCornerShape(28.dp)
+    // The card springs up from 90% while fading in, and the dim behind it fades up with it
+    val reduce = rememberReduceMotion()
+    val enter = remember { Animatable(if (reduce) 1f else 0f) }
+    LaunchedEffect(Unit) {
+        if (!reduce) enter.animateTo(1f, spring(dampingRatio = 0.75f, stiffness = 420f))
+    }
     Dialog(onDismissRequest = onDismiss) {
+        val window = (LocalView.current.parent as? DialogWindowProvider)?.window
+        LaunchedEffect(window) {
+            window?.let { w ->
+                w.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
+                snapshotFlow { enter.value }.collect { w.setDimAmount(0.5f * it.coerceIn(0f, 1f)) }
+            }
+        }
         Column(
             Modifier
                 .fillMaxWidth()
+                .graphicsLayer {
+                    val p = enter.value
+                    val sc = 0.9f + 0.1f * p
+                    scaleX = sc
+                    scaleY = sc
+                    alpha = (p * 1.6f).coerceIn(0f, 1f)
+                }
                 .clip(shape)
                 .background(colors.surfaceContainerHigh)
                 .border(1.dp, colors.outlineVariant.copy(alpha = 0.5f), shape)
@@ -70,12 +105,14 @@ private fun DialogButton(
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
 ) {
+    val interaction = remember { MutableInteractionSource() }
     Box(
         modifier
             .height(48.dp)
+            .pressScale(interaction)
             .clip(CircleShape)
             .background(if (enabled) container else container.copy(alpha = 0.4f))
-            .clickable(enabled = enabled, onClick = onClick),
+            .clickable(interactionSource = interaction, indication = LocalIndication.current, enabled = enabled, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
         Text(
@@ -114,11 +151,28 @@ fun ConfirmDialog(
     val accent = if (destructive) colors.error else colors.primary
     val onAccent = if (destructive) colors.onError else colors.onPrimary
 
+    // Once the card has settled the icon draws a little attention: a quick shake for a destructive action, a soft pop otherwise
+    val reduce = rememberReduceMotion()
+    val attention = remember { Animatable(0f) }
+    LaunchedEffect(Unit) {
+        if (!reduce) {
+            delay(260)
+            attention.animateTo(1f, tween(560, easing = LinearEasing))
+        }
+    }
+
     AppDialog(onDismiss) {
         Box(
             Modifier
                 .align(Alignment.CenterHorizontally)
                 .size(52.dp)
+                .graphicsLayer {
+                    val t = attention.value
+                    if (destructive) rotationZ = sin(t * PI.toFloat() * 4f) * (1f - t) * 14f
+                    val pop = 1f + 0.12f * sin(t * PI.toFloat())
+                    scaleX = pop
+                    scaleY = pop
+                }
                 .clip(CircleShape)
                 .background(accent.copy(alpha = 0.14f)),
             contentAlignment = Alignment.Center,

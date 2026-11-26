@@ -1,5 +1,17 @@
 package com.example.vaku.ui.presentation.profile_screen
 
+import androidx.compose.ui.unit.lerp
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.semantics.Role
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.animateColorAsState
 import com.example.vaku.ui.presentation.common.blockTouchesBehind
 import androidx.compose.ui.graphics.luminance
 import com.example.vaku.ui.presentation.common.GlassIconButton
@@ -60,10 +72,12 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.vaku.R
 import com.example.vaku.ui.presentation.common.ConfirmDialog
+import com.example.vaku.ui.presentation.common.VakuThemeToggle
 import com.example.vaku.ui.presentation.common.hazeHeaderBlur
 import com.example.vaku.ui.presentation.common.rememberHeaderBlurStyle
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.hazeSource
+import com.example.vaku.ui.presentation.common.ChangeAnimatedIcon
 
 // ───────────────────────────── Screen ─────────────────────────────
 
@@ -151,7 +165,8 @@ fun ProfileScreen(
                 SettingsGroup {
                     SettingRow(
                         R.drawable.rounded_dark_mode_24, "Dark mode",
-                        trailing = { VakuSwitch(darkTheme, onDarkThemeChange) },
+                        animatedIconRes = R.drawable.avd_dark_mode, animateOn = darkTheme,
+                        trailing = { VakuThemeToggle(dark = darkTheme, onToggle = onDarkThemeChange) },
                     )
                     RowDivider()
                     SettingRow(
@@ -192,6 +207,7 @@ fun ProfileScreen(
                         RowDivider()
                         SettingRow(
                             R.drawable.rounded_wifi_24, "Upload on Wi-Fi only",
+                            animatedIconRes = R.drawable.avd_wifi, animateOn = state.wifiOnly,
                             subtitle = "Wait for Wi-Fi instead of using mobile data",
                             trailing = { VakuSwitch(state.wifiOnly, viewModel::setWifiOnly) },
                         )
@@ -478,14 +494,44 @@ private fun RowDivider() {
 /** One switch style for the whole screen. */
 @Composable
 private fun VakuSwitch(checked: Boolean, onCheckedChange: (Boolean) -> Unit) {
-    Switch(
-        checked = checked,
-        onCheckedChange = onCheckedChange,
-        colors = SwitchDefaults.colors(
-            checkedTrackColor = MaterialTheme.colorScheme.primary,
-            checkedThumbColor = Color.White,
-        ),
-    )
+    val colors = MaterialTheme.colorScheme
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+
+    // The thumb slides across with a little overshoot, stretches while it is held down, and the colours blend
+    val position by animateFloatAsState(if (checked) 1f else 0f, spring(dampingRatio = 0.62f, stiffness = 520f), label = "switchPos")
+    val trackColor by animateColorAsState(if (checked) colors.primary else colors.surfaceVariant, tween(220), label = "switchTrack")
+    val borderColor by animateColorAsState(if (checked) colors.primary else colors.outline, tween(220), label = "switchBorder")
+    val thumbColor by animateColorAsState(if (checked) Color.White else colors.outline, tween(220), label = "switchThumb")
+    val thumbHeight by animateDpAsState(if (pressed) 26.dp else if (checked) 24.dp else 18.dp, spring(stiffness = 700f), label = "switchThumbH")
+    val thumbWidth by animateDpAsState(if (pressed) 34.dp else if (checked) 24.dp else 18.dp, spring(stiffness = 700f), label = "switchThumbW")
+
+    Box(
+        Modifier
+            .size(width = 52.dp, height = 32.dp)
+            .clip(CircleShape)
+            .background(trackColor)
+            .border(2.dp, borderColor, CircleShape)
+            .toggleable(
+                value = checked,
+                interactionSource = interaction,
+                indication = null,
+                role = Role.Switch,
+                onValueChange = onCheckedChange,
+            ),
+    ) {
+        Box(
+            Modifier
+                .offset {
+                    val left = 6.dp
+                    val right = 52.dp - 6.dp - thumbWidth
+                    IntOffset(lerp(left, right, position).roundToPx(), ((32.dp - thumbHeight) / 2).roundToPx())
+                }
+                .size(thumbWidth, thumbHeight)
+                .clip(CircleShape)
+                .background(thumbColor),
+        )
+    }
 }
 
 @Composable
@@ -497,6 +543,9 @@ private fun SettingRow(
     showChevron: Boolean = true,
     onClick: () -> Unit = {},
     trailing: @Composable (() -> Unit)? = null,
+    /** Optional animated vector that plays whenever [animateOn] changes (e.g. the switch value). */
+    animatedIconRes: Int? = null,
+    animateOn: Any? = null,
 ) {
     val colors = MaterialTheme.colorScheme
     val accent = if (destructive) colors.error else colors.primary
@@ -515,7 +564,11 @@ private fun SettingRow(
                 .background(Brush.linearGradient(listOf(accent.copy(alpha = 0.22f), accent.copy(alpha = 0.08f)))),
             contentAlignment = Alignment.Center,
         ) {
-            Icon(painterResource(iconRes), null, Modifier.size(21.dp), tint = accent)
+            if (animatedIconRes != null) {
+                ChangeAnimatedIcon(animatedIconRes, animateOn, null, Modifier.size(21.dp), tint = accent)
+            } else {
+                Icon(painterResource(iconRes), null, Modifier.size(21.dp), tint = accent)
+            }
         }
         Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f)) {
