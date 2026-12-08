@@ -101,6 +101,9 @@ dependencies {
     implementation("dev.chrisbanes.haze:haze:2.1.0")
     implementation("dev.chrisbanes.haze:haze-blur:2.1.0")
 
+    // map for "Choose on map": MapLibre (BSD) drawing OpenFreeMap tiles, no API key
+    implementation("org.maplibre.gl:android-sdk:13.6.1")
+
     //exif
     implementation("androidx.exifinterface:exifinterface:1.3.7")
 
@@ -109,4 +112,7 @@ dependencies {
     implementation("androidx.room:room-runtime:$room")
     implementation("androidx.room:room-ktx:$room")
     ksp("androidx.room:room-compiler:$room")
+
+    //icons animation
+    implementation(libs.androidx.compose.animation.graphics)
 }

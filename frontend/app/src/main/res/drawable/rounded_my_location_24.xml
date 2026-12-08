@@ -1,0 +1,12 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <!-- Target ring (soft fill) -->
+    <path android:pathData="M6,12a6,6 0 1 0 12,0a6,6 0 1 0 -12,0Z" android:fillColor="#FF000000" android:fillAlpha="0.28" android:strokeColor="#FF000000" android:strokeWidth="1.8" android:strokeLineCap="round" android:strokeLineJoin="round"/>
+    <!-- Centre dot -->
+    <path android:pathData="M10.4,12a1.6,1.6 0 1 0 3.2,0a1.6,1.6 0 1 0 -3.2,0Z" android:fillColor="#FF000000"/>
+    <!-- Crosshair ticks -->
+    <path android:pathData="M12,3V5.2M12,18.8V21M3,12H5.2M18.8,12H21" android:strokeColor="#FF000000" android:strokeWidth="1.8" android:strokeLineCap="round" android:strokeLineJoin="round"/>
+</vector>

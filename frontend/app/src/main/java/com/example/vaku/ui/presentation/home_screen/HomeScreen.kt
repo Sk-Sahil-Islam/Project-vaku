@@ -1,5 +1,10 @@
 package com.example.vaku.ui.presentation.home_screen
 
+import com.example.vaku.ui.presentation.common.SparkBurst
+import com.example.vaku.ui.presentation.common.DrawnCheck
+import androidx.compose.foundation.layout.wrapContentSize
+import androidx.compose.foundation.layout.heightIn
+import com.example.vaku.ui.presentation.common.VakuSnackbarHost
 import android.app.Activity
 import com.example.vaku.ui.presentation.common.blockTouchesBehind
 import androidx.activity.compose.BackHandler
@@ -89,6 +94,7 @@ import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import com.example.vaku.ui.presentation.common.SelectionBadges
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -174,7 +180,9 @@ import androidx.compose.ui.semantics.onClick as semanticsOnClick
 import androidx.compose.ui.semantics.semantics
 import com.example.vaku.ui.presentation.common.SelectionBadge
 import com.example.vaku.ui.presentation.common.SelectionBarHeight
-import com.example.vaku.ui.presentation.common.SelectionCountPill
+import com.example.vaku.ui.presentation.common.HideBottomBarWhile
+import com.example.vaku.ui.presentation.common.SelectionBottomBar
+import com.example.vaku.ui.presentation.common.SelectionMenu
 import com.example.vaku.ui.presentation.common.LoadingBox
 import com.example.vaku.ui.presentation.common.MediaPermissionGate
 import com.example.vaku.ui.presentation.common.MediaThumbnail
@@ -276,15 +284,12 @@ fun HomeScreen(
     hazeState: HazeState, // shared with MainActivity so the bottom bar blurs the same content
     dark: Boolean, // the in-app switch, not the system theme
     isSignedIn: Boolean, // guests get a plain gallery: no upload controls
-    onProfileClick: () -> Unit,
     onSearchClick: () -> Unit,
     modifier: Modifier = Modifier,
     contentPadding: PaddingValues = PaddingValues(),
     viewModel: HomeViewModel = hiltViewModel(),
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
-    val email by viewModel.userEmail.collectAsStateWithLifecycle()
-    val initial = email?.trim()?.firstOrNull()?.uppercase()
     val context = LocalContext.current
 
     // Leaving this tab (not just rotating the phone): start fresh next time. No stale selection, open album or viewer.
@@ -484,6 +489,7 @@ fun HomeScreen(
     val headerHeight = statusBarTop + ExpandedHeaderContentHeight
     val currentHeaderHeight = with(density) { currentHeaderPx.toDp() }
     val bottomInset = contentPadding.calculateBottomPadding()
+    HideBottomBarWhile(state.selecting)   // the selection bar takes the tab bar's place
 
     /**
      * Opens the 7-column grid on the photo that was tapped, with that photo's ROW in the middle of the area between the
@@ -851,8 +857,6 @@ fun HomeScreen(
 
         GalleryHeader(
             hazeState = hazeState,
-            initial = initial,
-            isSignedIn = isSignedIn,
             filter = state.filter,
             filterTitle = state.filterTitle,
             ratingsEnabled = state.ratingsEnabled,
@@ -875,27 +879,25 @@ fun HomeScreen(
             layout = layout,
             onLayoutSelected = ::changeLayout,
             onSearchClick = onSearchClick,
-            onProfileClick = onProfileClick,
+            // While selecting, the three-dot menu holds the photo options instead of the filters
+            selectionMenu = if (state.selecting) ({ menuSize: Dp ->
+                val chosen = remember(state.photos, state.selectedIds) { state.photos.filter { it.id in state.selectedIds } }
+                SelectionMenu(
+                    photos = chosen,
+                    isDark = dark,
+                    size = menuSize,
+                    onMessage = { notify(it) },
+                    onAddTo = { pickerIds = state.selectedIds },
+                    onHide = { pendingAction = SelectionAction.Hide to state.selectedIds },
+                    onUpload = if (isSignedIn) ({ requestUpload(state.selectedIds) }) else null,
+                    uploadEnabled = !locked,
+                    onMetadataDone = viewModel::clearSelection,
+                )
+            }) else null,
             modifier = Modifier
                 .align(Alignment.TopCenter)
                 .onSizeChanged { currentHeaderPx = it.height },
         )
-
-        AnimatedVisibility(
-            visible = state.selecting,
-            modifier = Modifier
-                .align(Alignment.TopCenter)
-                .padding(top = currentHeaderHeight + 8.dp),
-            enter = fadeIn() + slideInVertically { -it },
-            exit = fadeOut() + slideOutVertically { -it },
-        ) {
-            SelectionCountPill(
-                hazeState = hazeState,
-                count = state.selectedIds.size,
-                isDark = dark,
-                onClose = viewModel::clearSelection,
-            )
-        }
 
         // "Checking your photos…": shown while hashing / checking, when nothing else is at this spot
         AnimatedVisibility(
@@ -909,24 +911,54 @@ fun HomeScreen(
             CheckingPill(hazeState = hazeState, isDark = dark, progress = state.indexing)
         }
 
+        // When an upload finishes the banner stays a moment longer: its ring completes, a tick draws itself and a few
+        // sparks fly. (Cancelled or partly failed uploads just leave, as before.)
+        var lastJob by remember { mutableStateOf<UploadJob?>(null) }
+        var cancelledByUser by remember { mutableStateOf(false) }
+        var finishedJob by remember { mutableStateOf<UploadJob?>(null) }
+        val activeJob = state.upload.active
+        LaunchedEffect(activeJob) {
+            if (activeJob != null) {
+                lastJob = activeJob
+                finishedJob = null
+            }
+        }
+        LaunchedEffect(state.upload.running) {
+            if (state.upload.running) {
+                cancelledByUser = false
+            } else {
+                val last = lastJob
+                if (last != null && !cancelledByUser && last.failed == 0 && last.done > 0) {
+                    finishedJob = last
+                    delay(1700)
+                    finishedJob = null
+                }
+                lastJob = null
+            }
+        }
+
         // Banner shows the ACTIVE job only. The full queue lives on the Collections screen.
         AnimatedVisibility(
-            visible = state.upload.running,
+            visible = state.upload.running || finishedJob != null,
             modifier = Modifier.align(Alignment.TopCenter).padding(top = currentHeaderHeight + 4.dp),
             enter = fadeIn() + slideInVertically { -it / 2 },
             exit = fadeOut() + slideOutVertically { -it / 2 },
         ) {
-            state.upload.active?.let { job ->
+            (state.upload.active ?: finishedJob)?.let { job ->
                 UploadBanner(
                     hazeState = hazeState,
                     isDark = dark,
                     job = job,
-                    moreQueued = state.upload.jobs.size - 1,
+                    moreQueued = (state.upload.jobs.size - 1).coerceAtLeast(0),
+                    finished = state.upload.active == null,
                     onPauseResume = {
                         if (job.status == JobStatus.Paused) viewModel.resumeUpload(job.id)
                         else viewModel.pauseUpload(job.id)
                     },
-                    onCancel = { viewModel.cancelUpload(job.id) },
+                    onCancel = {
+                        cancelledByUser = true
+                        viewModel.cancelUpload(job.id)
+                    },
                 )
             }
         }
@@ -936,19 +968,14 @@ fun HomeScreen(
             visible = state.selecting,
             isDark = dark,
             bottomInset = bottomInset,
-            uploadLocked = locked,
-            showUpload = isSignedIn,
-            onAdd = { pickerIds = state.selectedIds },
-            onUpload = { requestUpload(state.selectedIds) },
+            count = state.selectedIds.size,
+            onClear = viewModel::clearSelection,
             onShare = { share(state.selectedIds) },
             onDelete = { pendingAction = SelectionAction.Delete to state.selectedIds },
-            onHide = { pendingAction = SelectionAction.Hide to state.selectedIds },
-            showMetadata = metadata.removalEnabled,
-            onMetadata = { pendingAction = SelectionAction.Strip to state.selectedIds },
             modifier = Modifier.align(Alignment.BottomCenter),
         )
 
-        SnackbarHost(
+        VakuSnackbarHost(
             snackbar,
             Modifier
                 .align(Alignment.BottomCenter)
@@ -987,8 +1014,6 @@ fun HomeScreen(
 @Composable
 private fun GalleryHeader(
     hazeState: HazeState,
-    initial: String?,
-    isSignedIn: Boolean,
     filter: HomeFilter,
     filterTitle: String?,
     ratingsEnabled: Boolean,
@@ -1011,7 +1036,7 @@ private fun GalleryHeader(
     layout: HomeLayout,
     onLayoutSelected: (HomeLayout) -> Unit,
     onSearchClick: () -> Unit,
-    onProfileClick: () -> Unit,
+    selectionMenu: (@Composable (Dp) -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     val headerBlurStyle = rememberHeaderBlurStyle()
@@ -1025,8 +1050,6 @@ private fun GalleryHeader(
     ) {
         MorphingHeader(
             progress = progress,
-            initial = initial,
-            isSignedIn = isSignedIn,
             filter = filter,
             filterTitle = filterTitle,
             ratingsEnabled = ratingsEnabled,
@@ -1048,7 +1071,7 @@ private fun GalleryHeader(
             layout = layout,
             onLayoutSelected = onLayoutSelected,
             onSearchClick = onSearchClick,
-            onProfileClick = onProfileClick,
+            selectionMenu = selectionMenu,
             modifier = Modifier
                 .fillMaxWidth()
                 .statusBarsPadding() // the blur behind this header reaches the top of the screen, status bar included
@@ -1062,18 +1085,16 @@ private fun GalleryHeader(
 /** Size of the three-dot button (same in the expanded and the collapsed header). */
 private val MenuButtonSize = 40.dp
 
-/** Height of the search bar once the header is collapsed. The menu button and the avatar grow to the same height. */
+/** Height of the search bar once the header is collapsed. The menu button grows to the same height. */
 private val CollapsedBarHeight = 46.dp
 
 /**
  * One layout for both states. [progress] 0 = expanded (search on top, info pill + menu below),
- * 1 = collapsed (search | menu | avatar on one row). Everything is interpolated, so it animates smoothly.
+ * 1 = collapsed (search | menu on one row). Everything is interpolated, so it animates smoothly.
  */
 @Composable
 private fun MorphingHeader(
     progress: Float,
-    initial: String?,
-    isSignedIn: Boolean,
     filter: HomeFilter,
     filterTitle: String?,
     ratingsEnabled: Boolean,
@@ -1095,7 +1116,7 @@ private fun MorphingHeader(
     layout: HomeLayout,
     onLayoutSelected: (HomeLayout) -> Unit,
     onSearchClick: () -> Unit,
-    onProfileClick: () -> Unit,
+    selectionMenu: (@Composable (Dp) -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     val p = progress.coerceIn(0f, 1f)
@@ -1119,7 +1140,7 @@ private fun MorphingHeader(
             // 0: search pill
             SearchPill(p, isDark, onSearchClick)
             // 1: three-dot menu (Favorites, Captured by Me)
-            FilterMenuButton(
+            if (selectionMenu != null) selectionMenu(lerpF(40f, 46f, p).dp) else FilterMenuButton(
                 filter, isDark, onFilterSelected, layout, onLayoutSelected,
                 ratingsEnabled, ratingFilter, ratingCounts, count, onRatingToggle, onRatingsSet,
                 allTags, tagCounts, tagFilter, onTagToggle, onTagsSet,
@@ -1132,9 +1153,7 @@ private fun MorphingHeader(
                 isDark = isDark,
                 alpha = if (pinned) 1f else (1f - p * 1.8f).coerceIn(0f, 1f),
             )
-            // 3: avatar (drawn last, so it sits on top of the search pill)
-            ProfileAvatar(isSignedIn, initial, lerpF(36f, 46f, p).dp, onProfileClick)
-            // 4: filter pill (tap it to clear the filters). The Box keeps the slot when no filter is on.
+            // 3: filter pill (tap it to clear the filters). The Box keeps the slot when no filter is on.
             Box {
                 AnimatedVisibility(
                     visible = filtered,
@@ -1151,24 +1170,22 @@ private fun MorphingHeader(
         val w = constraints.maxWidth
         val gap = 8.dp.roundToPx()
         val collapsedH = CollapsedBarHeight.roundToPx()
-        // Menu button and avatar grow from their expanded size to the height of the collapsed search bar
-        val avatarSize = li(36.dp.roundToPx(), collapsedH)
+        // The menu button grows from its expanded size to the height of the collapsed search bar
         val menuSize = li(MenuButtonSize.roundToPx(), collapsedH)
 
-        val avatar = measurables[3].measure(Constraints.fixed(avatarSize, avatarSize))
         val menu = measurables[1].measure(Constraints.fixed(menuSize, menuSize))
         // Leave room for the menu button, so a long date or filter name never runs under it
         val info = measurables[2].measure(Constraints(maxWidth = (w - menuSize - gap).coerceAtLeast(0)))
         // The filter pill takes what is left beside the date (it shortens with "…" before it ever covers the date)
-        val filterPill = measurables[4].measure(
+        val filterPill = measurables[3].measure(
             Constraints(maxWidth = (w - menuSize - gap - info.width - gap).coerceAtLeast(0)),
         )
 
-        val searchW = li(w, w - collapsedH * 2 - gap * 2)
+        val searchW = li(w, w - collapsedH - gap)
         val searchH = li(48.dp.roundToPx(), collapsedH)
         val search = measurables[0].measure(Constraints.fixed(searchW, searchH))
 
-        // Collapsed: the info pill gets its own small row under the search | menu | avatar row
+        // Collapsed: the info pill gets its own small row under the search | menu row
         val infoRowGap = 4.dp.roundToPx()
         val collapsedTotalH = if (pinned) collapsedH + infoRowGap + info.height else collapsedH
         val totalH = li(98.dp.roundToPx(), collapsedTotalH)
@@ -1176,9 +1193,9 @@ private fun MorphingHeader(
         layout(w, totalH) {
             search.placeRelative(0, 0)
 
-            // Expanded: second row (menu on the right). Collapsed: on the first row, left of the avatar.
+            // Expanded: second row (menu on the right). Collapsed: on the first row, at the right edge.
             menu.placeRelative(
-                x = li(w - menuSize, w - avatarSize - gap - menuSize),
+                x = w - menuSize,
                 y = li(58.dp.roundToPx(), 0),
             )
 
@@ -1186,11 +1203,6 @@ private fun MorphingHeader(
             val infoY = if (pinned) li(expandedY, collapsedH + infoRowGap) else expandedY
             info.placeRelative(0, infoY)
             filterPill.placeRelative(info.width + gap, infoY + (info.height - filterPill.height) / 2)
-
-            avatar.placeRelative(
-                x = li(w - 6.dp.roundToPx() - avatarSize, w - avatarSize),
-                y = li(6.dp.roundToPx(), 0),
-            )
         }
     }
 }
@@ -1574,45 +1586,6 @@ private fun SearchPill(progress: Float, isDark: Boolean, onClick: () -> Unit) {
     }
 }
 
-/** Person icon on the soft mint avatar in light mode: a deeper mint, since the bright one fades on a pale disc. */
-private val MintOnLight = Color(0xFF08785A)
-
-/** First letter of the email when signed in, a blank person icon when not (or when no email is saved). */
-@Composable
-private fun ProfileAvatar(isSignedIn: Boolean, initial: String?, size: Dp, onClick: () -> Unit) {
-    val colors = MaterialTheme.colorScheme
-    val showLetter = isSignedIn && initial != null
-    val dark = colors.background.luminance() < 0.5f
-    Box(
-        Modifier
-            .size(size)
-            .clip(CircleShape)
-            .background(
-                when {
-                    showLetter -> AccentGradient
-                    // Not logged in: a soft mint tint with a thin mint ring, calm but still visible on light and dark.
-                    !isSignedIn -> Mint.copy(alpha = if (dark) 0.18f else 0.24f).let { Brush.linearGradient(listOf(it, it)) }
-                    else -> Brush.linearGradient(listOf(colors.onSurface.copy(alpha = 0.12f), colors.onSurface.copy(alpha = 0.12f)))
-                }
-            )
-            .then(if (!isSignedIn) Modifier.border(1.dp, Mint.copy(alpha = if (dark) 0.40f else 0.55f), CircleShape) else Modifier)
-            .clickable(onClick = onClick),
-        contentAlignment = Alignment.Center,
-    ) {
-        if (showLetter) {
-            Text(initial.orEmpty(), color = Color.White, style = MaterialTheme.typography.titleSmall)
-        } else {
-            Icon(
-                painterResource(R.drawable.rounded_person_24), "Profile",
-                Modifier.size(size * 0.58f),
-                // Not logged in: mint icon (a deeper mint in light mode so it does not fade on the pale disc).
-                // Logged in, but the initial is not there yet: normal.
-                tint = if (isSignedIn) colors.onSurface.copy(alpha = 1f) else if (dark) Mint else MintOnLight,
-            )
-        }
-    }
-}
-
 // ───────────────────────────── Upload banner / checking pill ─────────────────────────────
 
 /** Active job only: "Uploading 12 of 40 · +2 queued", with Pause / Resume and Cancel. */
@@ -1624,11 +1597,15 @@ private fun UploadBanner(
     moreQueued: Int,
     onPauseResume: () -> Unit,
     onCancel: () -> Unit,
+    /** The upload is done: the ring is full, a tick draws itself and the buttons / bar go away. */
+    finished: Boolean = false,
 ) {
     val colors = MaterialTheme.colorScheme
     val paused = job.status == JobStatus.Paused
     val progress by animateFloatAsState(job.fraction, tween(400), label = "bannerProgress")
-    val label = buildString {
+    val label = if (finished) {
+        "Uploaded ${job.total} ${if (job.total == 1) "photo" else "photos"}"
+    } else buildString {
         append(
             when {
                 paused -> "Paused · "
@@ -1646,7 +1623,22 @@ private fun UploadBanner(
             .hazeGlass(hazeState, RoundedCornerShape(20.dp), isDark, elevation = 6.dp, blurRadius = 16.dp)
             .padding(start = 16.dp, top = 4.dp, end = 4.dp, bottom = 12.dp),
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.heightIn(min = 48.dp)) {
+            // A ring that fills as photos go up; when it is done it turns into a tick with a few sparks
+            Box(Modifier.size(26.dp), contentAlignment = Alignment.Center) {
+                CircularProgressIndicator(
+                    progress = { if (finished) 1f else progress },
+                    modifier = Modifier.fillMaxSize(),
+                    color = colors.primary,
+                    trackColor = colors.onSurface.copy(alpha = 0.12f),
+                    strokeWidth = 3.dp,
+                )
+                if (finished) {
+                    DrawnCheck(colors.primary, size = 14.dp, strokeWidth = 2.dp, durationMillis = 280)
+                    SparkBurst(colors.primary, Modifier.wrapContentSize(unbounded = true), size = 60.dp)
+                }
+            }
+            Spacer(Modifier.width(10.dp))
             Text(
                 label,
                 style = MaterialTheme.typography.labelLarge,
@@ -1654,15 +1646,21 @@ private fun UploadBanner(
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f),
             )
-            TextButton(onClick = onPauseResume) { Text(if (paused) "Resume" else "Pause") }
-            TextButton(onClick = onCancel) { Text("Cancel") }
+            AnimatedVisibility(visible = !finished) {
+                Row {
+                    TextButton(onClick = onPauseResume) { Text(if (paused) "Resume" else "Pause") }
+                    TextButton(onClick = onCancel) { Text("Cancel") }
+                }
+            }
         }
-        LinearProgressIndicator(
-            progress = { progress },
-            modifier = Modifier.fillMaxWidth().padding(end = 12.dp).height(4.dp).clip(CircleShape),
-            color = colors.primary,
-            trackColor = colors.onSurface.copy(alpha = 0.12f),
-        )
+        AnimatedVisibility(visible = !finished) {
+            LinearProgressIndicator(
+                progress = { progress },
+                modifier = Modifier.fillMaxWidth().padding(end = 12.dp).height(4.dp).clip(CircleShape),
+                color = colors.primary,
+                trackColor = colors.onSurface.copy(alpha = 0.12f),
+            )
+        }
     }
 }
 
@@ -2550,6 +2548,7 @@ private fun SelectablePhoto(
             contentDescription = photo.name,
             sizePx = tierPx,
             fallbackPx = fallbackPx,
+            hero = 0.dp,
             modifier = Modifier.fillMaxSize(),
         )
         // Selected: the photo just dims (no shrinking); the circle in the corner shows the selection
@@ -2562,9 +2561,10 @@ private fun SelectablePhoto(
             Modifier.align(Alignment.BottomStart).padding(if (compact) 2.dp else 5.dp),
         )
         // Tiny tiles: a smaller badge so it doesn't cover the whole photo
-        if (selecting) SelectionBadge(
+        if (selecting || SelectionBadges.fading) SelectionBadge(
             selected,
             Modifier.align(Alignment.TopStart).padding(if (compact) 3.dp else 6.dp),
+            shared = true,
         )
     }
 }
@@ -2580,37 +2580,24 @@ private fun HomeSelectionBar(
     visible: Boolean,
     isDark: Boolean,
     bottomInset: Dp,
-    uploadLocked: Boolean,
-    showUpload: Boolean,
-    onAdd: () -> Unit,
-    onUpload: () -> Unit,
+    count: Int,
+    onClear: () -> Unit,
     onShare: () -> Unit,
     onDelete: () -> Unit,
-    onHide: () -> Unit,
-    showMetadata: Boolean,
-    onMetadata: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val colors = MaterialTheme.colorScheme
-    SelectionActionBar(
+    SelectionBottomBar(
         hazeState = hazeState,
         visible = visible,
         isDark = isDark,
         bottomInset = bottomInset,
+        count = count,
+        onClear = onClear,
         modifier = modifier,
         leading = { BarCircle(R.drawable.rounded_share_24, "Share", colors.onSurface, hazeState, isDark, onShare) },
         trailing = { BarCircle(R.drawable.rounded_delete_24, "Delete", colors.error, hazeState, isDark, onDelete) },
-    ) {
-        BarAction(R.drawable.rounded_add_24, "Add", onAdd)
-        if (showUpload) BarAction(
-            R.drawable.rounded_cloud_upload_24,
-            if (uploadLocked) "Checking…" else "Upload",
-            onUpload,
-            enabled = !uploadLocked,
-        )
-        BarAction(R.drawable.rounded_visibility_off_24, "Hide", onHide)
-        if (showMetadata) BarAction(R.drawable.rounded_shield_24, "Metadata", onMetadata)
-    }
+    )
 }
 
 // ───────────────────────────── Months & Years ─────────────────────────────

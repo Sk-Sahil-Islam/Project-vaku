@@ -1,0 +1,14 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <!-- Text field, left part (its outline stops short of the cursor) -->
+    <path android:pathData="M10.6,7.2H5.4Q2.8,7.2 2.8,9.8V14.2Q2.8,16.8 5.4,16.8H10.6" android:strokeColor="#FF000000" android:strokeWidth="1.8" android:strokeLineCap="round" android:strokeLineJoin="round"/>
+    <!-- Text field, right part -->
+    <path android:pathData="M16,7.2H17.6Q20.2,7.2 20.2,9.8V14.2Q20.2,16.8 17.6,16.8H16" android:strokeColor="#FF000000" android:strokeWidth="1.8" android:strokeLineCap="round" android:strokeLineJoin="round"/>
+    <!-- Text cursor (I-beam) running through the field -->
+    <path android:pathData="M13.3,3.6V20.4" android:strokeColor="#FF000000" android:strokeWidth="1.8" android:strokeLineCap="round" android:strokeLineJoin="round"/>
+    <path android:pathData="M11.3,3.6H15.3" android:strokeColor="#FF000000" android:strokeWidth="1.8" android:strokeLineCap="round" android:strokeLineJoin="round"/>
+    <path android:pathData="M11.3,20.4H15.3" android:strokeColor="#FF000000" android:strokeWidth="1.8" android:strokeLineCap="round" android:strokeLineJoin="round"/>
+</vector>

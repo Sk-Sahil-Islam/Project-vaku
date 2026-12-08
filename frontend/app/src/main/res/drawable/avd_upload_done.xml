@@ -1,0 +1,53 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Upload: start state = cloud with arrow, end state = check mark.
+  Going to the end state (photo synced): the cloud pops and shrinks away, then the check draws itself in.
+  Tint it in code (white while not uploaded, Mint when uploaded).
+-->
+<animated-vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt">
+    <aapt:attr name="android:drawable">
+        <vector android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">
+            <group android:name="cloud" android:pivotX="12" android:pivotY="12">
+                <path android:pathData="M7.4,19.2C4.9,19.2 3,17.4 3,15C3,12.9 4.5,11.2 6.5,10.8C7.1,8.2 9.3,6.3 12,6.3C14.8,6.3 17,8.3 17.5,10.9C19.7,11.1 21.2,12.8 21.2,15C21.2,17.4 19.3,19.2 16.9,19.2Z" android:fillColor="#FF000000" android:fillAlpha="0.28" android:strokeColor="#FF000000" android:strokeWidth="1.8" android:strokeLineCap="round" android:strokeLineJoin="round"/>
+                <path android:pathData="M12,16.6V11.2" android:strokeColor="#FF000000" android:strokeWidth="1.8" android:strokeLineCap="round" android:strokeLineJoin="round"/>
+                <path android:pathData="M9.5,13.5L12,11L14.5,13.5" android:strokeColor="#FF000000" android:strokeWidth="1.8" android:strokeLineCap="round" android:strokeLineJoin="round"/>
+            </group>
+            <path
+                android:name="tick"
+                android:pathData="M5.4,12.6L10,17.2L18.6,7.4"
+                android:trimPathEnd="0"
+                android:strokeColor="#FF000000"
+                android:strokeWidth="2"
+                android:strokeLineCap="round"
+                android:strokeLineJoin="round" />
+        </vector>
+    </aapt:attr>
+    <target android:name="cloud">
+        <aapt:attr name="android:animation">
+            <objectAnimator android:duration="260" android:valueType="floatType">
+                <propertyValuesHolder android:propertyName="scaleX">
+                    <keyframe android:fraction="0" android:value="1" />
+                    <keyframe android:fraction="0.3" android:value="1.12" />
+                    <keyframe android:fraction="1" android:value="0" />
+                </propertyValuesHolder>
+                <propertyValuesHolder android:propertyName="scaleY">
+                    <keyframe android:fraction="0" android:value="1" />
+                    <keyframe android:fraction="0.3" android:value="1.12" />
+                    <keyframe android:fraction="1" android:value="0" />
+                </propertyValuesHolder>
+            </objectAnimator>
+        </aapt:attr>
+    </target>
+    <target android:name="tick">
+        <aapt:attr name="android:animation">
+            <objectAnimator
+                android:duration="300"
+                android:startOffset="180"
+                android:propertyName="trimPathEnd"
+                android:valueFrom="0"
+                android:valueTo="1"
+                android:valueType="floatType" />
+        </aapt:attr>
+    </target>
+</animated-vector>

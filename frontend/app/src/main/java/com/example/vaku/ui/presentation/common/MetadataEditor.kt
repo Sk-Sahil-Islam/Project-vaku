@@ -150,7 +150,8 @@ private fun plural(n: Int) = if (n == 1) "1 photo" else "$n photos"
 private fun MetaReport.message(total: Int, edit: MetaEdit): String {
     val what = when {
         edit.strip != null -> "Metadata removed from"
-        edit.location != null && edit.newBaseName == null -> "Location updated on"
+        edit.location != null && edit.newBaseName == null && edit.takenAt == null -> "Location updated on"
+        edit.takenAt != null && edit.newBaseName == null && edit.location == null -> "Date & time updated on"
         else -> "Saved changes to"
     }
     val failure = failures.firstOrNull()

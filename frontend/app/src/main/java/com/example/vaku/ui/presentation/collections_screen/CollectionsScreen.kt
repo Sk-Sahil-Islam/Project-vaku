@@ -1,5 +1,6 @@
 package com.example.vaku.ui.presentation.collections_screen
 
+import com.example.vaku.ui.presentation.common.VakuSnackbarHost
 import com.example.vaku.ui.presentation.common.blockTouchesBehind
 import androidx.activity.compose.BackHandler
 import androidx.annotation.DrawableRes
@@ -76,6 +77,15 @@ import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.foundation.lazy.LazyListScope
+import com.example.vaku.ui.presentation.common.SelectionBadges
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -151,7 +161,11 @@ import com.example.vaku.ui.presentation.common.ConfirmDialog
 import com.example.vaku.ui.presentation.common.SelectionActionBar
 import com.example.vaku.ui.presentation.common.sharePhotos
 import com.example.vaku.ui.presentation.common.SelectionBadge
-import com.example.vaku.ui.presentation.common.SelectionCountPill
+import com.example.vaku.ui.presentation.common.HideBottomBarWhile
+import com.example.vaku.ui.presentation.common.SelectionBottomBar
+import com.example.vaku.ui.presentation.common.SelectionMenu
+import com.example.vaku.ui.presentation.common.BarCircle
+import com.example.vaku.ui.presentation.common.ProfileAvatar
 import com.example.vaku.data.CustomCollection
 import com.example.vaku.ui.presentation.common.AddToCollectionDialog
 import com.example.vaku.ui.presentation.common.hazeHeaderBlur
@@ -159,6 +173,7 @@ import com.example.vaku.ui.presentation.common.rememberHeaderBlurStyle
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.hazeSource
 import kotlinx.coroutines.launch
+import com.example.vaku.ui.presentation.common.ChangeAnimatedIcon
 
 /** How long the real screen takes to fade in over the loading skeleton. */
 private const val LOAD_FADE_MS = 600
@@ -180,9 +195,12 @@ fun CollectionsScreen(
     dark: Boolean, // the in-app switch, not the system theme
     contentPadding: PaddingValues,
     isSignedIn: Boolean, // guests get a plain gallery: no upload / sync / include controls
+    onProfileClick: () -> Unit,
     viewModel: CollectionsViewModel = hiltViewModel(),
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val email by viewModel.userEmail.collectAsStateWithLifecycle()
+    val initial = email?.trim()?.firstOrNull()?.uppercase()
     val locationAccess by viewModel.locationAccess.collectAsStateWithLifecycle()
     val locationLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
         androidx.activity.result.contract.ActivityResultContracts.RequestPermission(),
@@ -363,7 +381,7 @@ fun CollectionsScreen(
                 label = "overviewLoad",
             ) { loading ->
                 if (loading) {
-                    OverviewSkeleton(hazeState, dark, bottomInset)
+                    OverviewSkeleton(hazeState, dark, bottomInset, isSignedIn, initial, onProfileClick)
                 } else {
                     when {
                         detail != null -> AlbumDetail(
@@ -494,6 +512,9 @@ fun CollectionsScreen(
                             introPlayed = scrollMemory.introPlayed,
                             onIntroPlayed = { scrollMemory.introPlayed = true },
                             bottomInset = bottomInset,
+                            isSignedIn = isSignedIn,
+                            initial = initial,
+                            onProfileClick = onProfileClick,
                             state = state,
                             locationAccess = locationAccess,
                             onAllowLocation = allowLocation,
@@ -554,7 +575,7 @@ fun CollectionsScreen(
                 }
             }
 
-            SnackbarHost(
+            VakuSnackbarHost(
                 snackbar,
                 Modifier
                     .align(Alignment.BottomCenter)
@@ -676,6 +697,17 @@ internal fun SectionHeader(
 
 // ───────────────────────────── Overview ─────────────────────────────
 
+/**
+ * The header's height before it has been measured: status bar + 6 + a 44dp row + 14. Content starts below this from the very
+ * first frame, so it never sits under the header for a moment and then drops.
+ */
+@Composable
+private fun rememberHeaderEstimatePx(): Int {
+    val density = LocalDensity.current
+    val top = WindowInsets.statusBars.getTop(density)
+    return remember(top, density) { top + with(density) { 64.dp.roundToPx() } }
+}
+
 @Composable
 private fun AlbumsOverview(
     hazeState: HazeState,
@@ -684,6 +716,9 @@ private fun AlbumsOverview(
     introPlayed: Boolean,
     onIntroPlayed: () -> Unit,
     bottomInset: Dp,
+    isSignedIn: Boolean,
+    initial: String?,
+    onProfileClick: () -> Unit,
     state: CollectionsUiState,
     locationAccess: Boolean,
     onAllowLocation: () -> Unit,
@@ -714,7 +749,8 @@ private fun AlbumsOverview(
     }
 
     // The header floats over the grid, so its measured height becomes the grid's top padding
-    var headerPx by remember { mutableIntStateOf(0) }
+    val headerEstimate = rememberHeaderEstimatePx()
+    var headerPx by remember { mutableIntStateOf(headerEstimate) }
     val headerHeight = with(LocalDensity.current) { headerPx.toDp() }
 
     // The fade-and-rise intro plays once. Coming back from an album or another tab starts already shown.
@@ -869,6 +905,9 @@ private fun AlbumsOverview(
         OverviewHeader(
             hazeState = hazeState,
             dark = dark,
+            isSignedIn = isSignedIn,
+            initial = initial,
+            onProfileClick = onProfileClick,
             onNew = { showCreate = true },
             modifier = Modifier
                 .align(Alignment.TopCenter)
@@ -910,6 +949,9 @@ private fun SeeAllHeader(title: String, subtitle: String, onClick: () -> Unit) {
 private fun OverviewHeader(
     hazeState: HazeState,
     dark: Boolean,
+    isSignedIn: Boolean,
+    initial: String?,
+    onProfileClick: () -> Unit,
     onNew: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -919,6 +961,8 @@ private fun OverviewHeader(
                 Text("Collections", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.SemiBold)
             }
             GlassIconButton(R.drawable.rounded_add_24, "New collection", dark, onNew)
+            Spacer(Modifier.width(10.dp))
+            ProfileAvatar(isSignedIn, initial, 44.dp, onProfileClick)
         }
     }
 }
@@ -927,15 +971,24 @@ private fun OverviewHeader(
 
 /**
  * Shown from the very first frame while the photos are being read, so the screen is never blank.
- * It follows the real overview layout (same paddings, spacing and card sizes) so nothing jumps when the data
- * arrives: the real header, then Collections / Albums / Places as a title + subtitle over a row of 112dp cards,
- * then Smart lists as a title over two-column tiles.
+ *
+ * It is built to line up with the real overview, so that when the data arrives the real cards fade in right on top of
+ * these blocks and nothing moves: same paddings and spacing, same 112dp cards, and every title / name / count bar takes the
+ * height of one real line of text in the same style (see [SkeletonLine]), so it also follows the person's font size.
  *
  * One soft highlight sweeps across all the blocks together (drawn only where a block is, see SrcAtop below).
  */
 @Composable
-private fun OverviewSkeleton(hazeState: HazeState, dark: Boolean, bottomInset: Dp) {
-    var headerPx by remember { mutableIntStateOf(0) }
+private fun OverviewSkeleton(
+    hazeState: HazeState,
+    dark: Boolean,
+    bottomInset: Dp,
+    isSignedIn: Boolean,
+    initial: String?,
+    onProfileClick: () -> Unit,
+) {
+    val headerEstimate = rememberHeaderEstimatePx()
+    var headerPx by remember { mutableIntStateOf(headerEstimate) }
     val headerHeight = with(LocalDensity.current) { headerPx.toDp() }
     val sweep by rememberInfiniteTransition(label = "skeleton").animateFloat(
         initialValue = 0f,
@@ -948,54 +1001,101 @@ private fun OverviewSkeleton(hazeState: HazeState, dark: Boolean, bottomInset: D
     val block = lerp(background, Mint, if (dark) 0.20f else 0.22f)
     val tile = lerp(background, Mint, if (dark) 0.11f else 0.12f)    // tiles sit a little lighter than what's inside them
     val glint = if (dark) Mint.copy(alpha = 0.30f) else Color.White.copy(alpha = 0.65f)
+    val type = MaterialTheme.typography
+    val cardShape = RoundedCornerShape(18.dp)
 
+    // Title + subtitle, with the same line boxes as SeeAllHeader (bottom = 2dp) / SectionHeader (bottom = 0dp)
     @Composable
-    fun Bar(width: Dp, height: Dp, vPad: Dp = 0.dp) =
-        Box(Modifier.padding(vertical = vPad).width(width).height(height).clip(RoundedCornerShape(6.dp)).background(block))
-
-    // Title + subtitle, with the same line heights as SeeAllHeader / SectionHeader
-    @Composable
-    fun Heading(title: Dp, subtitle: Dp) = Column(Modifier.padding(top = 8.dp, bottom = 2.dp)) {
-        Bar(title, 18.dp, vPad = 5.dp)
-        Bar(subtitle, 10.dp, vPad = 3.dp)
+    fun Heading(title: Dp, subtitle: Dp, bottom: Dp = 2.dp) = Column(Modifier.padding(top = 8.dp, bottom = bottom)) {
+        SkeletonLine(type.titleLarge, title, 18.dp, block)
+        SkeletonLine(type.bodySmall, subtitle, 10.dp, block)
     }
 
     // A row of cards that runs off the right edge, like the real LazyRow
     @Composable
-    fun CardRow(count: Int, card: @Composable () -> Unit) = LazyRow(
+    fun CardRow(content: LazyListScope.() -> Unit) = LazyRow(
         modifier = Modifier.bleed(16.dp),
         contentPadding = PaddingValues(horizontal = 16.dp),
         horizontalArrangement = Arrangement.spacedBy(10.dp),
         userScrollEnabled = false,
-    ) { items(count) { card() } }
+        content = content,
+    )
 
-    // Collections: square cover with a name and a count underneath
+    // One of the two faint cards that peek out above a collection's cover
+    @Composable
+    fun StackPeek(scale: Float, lift: Dp, alpha: Float) = Box(
+        Modifier
+            .fillMaxSize()
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+                translationY = -lift.toPx()
+            }
+            .clip(cardShape)
+            .background(block.copy(alpha = alpha)),
+    )
+
+    // Collections: a stacked cover with a name and a count underneath (CollectionStackCard)
     @Composable
     fun LabelledCard() = Column(Modifier.width(112.dp)) {
-        Box(Modifier.padding(top = 10.dp).fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(18.dp)).background(block))
+        Box(Modifier.padding(top = 10.dp).fillMaxWidth().aspectRatio(1f)) {
+            StackPeek(0.86f, 14.dp, 0.35f)
+            StackPeek(0.93f, 7.dp, 0.6f)
+            Box(Modifier.fillMaxSize().clip(cardShape).background(block))
+        }
         Spacer(Modifier.height(6.dp))
-        Bar(72.dp, 12.dp, vPad = 4.dp)
-        Bar(48.dp, 9.dp, vPad = 3.dp)
+        SkeletonLine(type.labelLarge, 72.dp, 12.dp, block)
+        SkeletonLine(type.labelSmall, 48.dp, 9.dp, block)
+    }
+
+    // The "New" tile that ends the Collections row (NewCollectionTile)
+    @Composable
+    fun NewTile() = Column(Modifier.width(112.dp)) {
+        Box(
+            Modifier
+                .padding(top = 10.dp)
+                .fillMaxWidth()
+                .aspectRatio(1f)
+                .clip(cardShape)
+                .background(tile)
+                .border(1.5.dp, block, cardShape),
+        )
     }
 
     // Albums / Places: a plain square (the name sits inside the card)
     @Composable
-    fun SquareCard() =
-        Box(Modifier.width(112.dp).aspectRatio(1f).clip(RoundedCornerShape(18.dp)).background(block))
+    fun SquareCard() = Box(Modifier.width(112.dp).aspectRatio(1f).clip(cardShape).background(block))
 
+    // SmartTile: at least 76dp tall, content at the top-left, 12dp padding
     @Composable
-    fun SmartTilePlaceholder(modifier: Modifier) = Box(modifier.height(76.dp).clip(RoundedCornerShape(22.dp)).background(tile)) {
-        Row(Modifier.padding(12.dp).align(Alignment.CenterStart), verticalAlignment = Alignment.CenterVertically) {
+    fun SmartTilePlaceholder(modifier: Modifier) = Box(modifier.heightIn(min = 76.dp).clip(RoundedCornerShape(22.dp)).background(tile)) {
+        Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.size(40.dp).clip(CircleShape).background(block))
             Spacer(Modifier.width(10.dp))
-            Column {
-                Bar(70.dp, 12.dp, vPad = 4.dp)
-                Bar(28.dp, 10.dp, vPad = 3.dp)
+            Column(Modifier.weight(1f)) {
+                SkeletonLine(type.labelLarge.copy(lineHeight = 17.sp), 70.dp, 12.dp, block)
+                SkeletonLine(type.bodySmall, 28.dp, 10.dp, block)
             }
         }
     }
 
-    Box(Modifier.fillMaxSize()) {
+    // QuietCard: Hidden + Recently Deleted, two rows with a divider between
+    @Composable
+    fun QuietPlaceholder() = Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(tile)) {
+        repeat(2) { i ->
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(Modifier.size(22.dp).clip(CircleShape).background(block))
+                Spacer(Modifier.width(14.dp))
+                SkeletonLine(type.bodyLarge, 120.dp, 12.dp, block)
+            }
+            if (i == 0) Box(Modifier.padding(start = 52.dp).fillMaxWidth().height(1.dp).background(block.copy(alpha = 0.5f)))
+        }
+    }
+
+    Box(Modifier.fillMaxSize().clearAndSetSemantics { }) {
         HazeBackdrop(hazeState, dark) {
             Box(
                 Modifier
@@ -1018,45 +1118,80 @@ private fun OverviewSkeleton(hazeState: HazeState, dark: Boolean, bottomInset: D
                         )
                     },
             ) {
-                // Same padding and spacing as the real grid's contentPadding / arrangement
+                // Same padding and spacing as the real grid's contentPadding / arrangement.
+                // The skeleton is taller than the screen, so it is laid out in a (switched off) scroll container: a plain
+                // Column would squeeze whatever does not fit down to nothing and the lower blocks would pile up on top
+                // of each other at the bottom edge.
                 Column(
                     Modifier
                         .fillMaxSize()
+                        .verticalScroll(rememberScrollState(), enabled = false)
                         .padding(start = 16.dp, end = 16.dp, top = headerHeight + 4.dp, bottom = bottomInset + 24.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     Column(Modifier.padding(top = 6.dp)) {           // My collections
                         Heading(120.dp, 190.dp)
                         Spacer(Modifier.height(6.dp))
-                        CardRow(3) { LabelledCard() }
+                        CardRow {
+                            items(2) { LabelledCard() }
+                            item { NewTile() }
+                        }
                     }
                     Column(Modifier.padding(top = 6.dp)) {           // Albums
                         Heading(64.dp, 170.dp)
                         Spacer(Modifier.height(6.dp))
-                        CardRow(4) { SquareCard() }
+                        CardRow { items(4) { SquareCard() } }
                     }
                     Column(Modifier.padding(top = 6.dp)) {           // Places
                         Heading(60.dp, 210.dp)
                         Spacer(Modifier.height(6.dp))
-                        CardRow(4) { SquareCard() }
+                        CardRow { items(4) { SquareCard() } }
                     }
-                    Box(Modifier.padding(top = 10.dp)) { Heading(96.dp, 150.dp) }   // Smart lists
+                    Box(Modifier.padding(top = 10.dp)) { Heading(96.dp, 150.dp, bottom = 0.dp) }   // Smart lists
                     repeat(3) {
                         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                             SmartTilePlaceholder(Modifier.weight(1f))
                             SmartTilePlaceholder(Modifier.weight(1f))
                         }
                     }
+                    Box(Modifier.padding(top = 10.dp)) { QuietPlaceholder() }
                 }
             }
         }
         OverviewHeader(
             hazeState = hazeState,
             dark = dark,
+            isSignedIn = isSignedIn,
+            initial = initial,
+            onProfileClick = onProfileClick,
             onNew = {},
             modifier = Modifier.align(Alignment.TopCenter).onSizeChanged { headerPx = it.height },
         )
     }
+}
+
+/**
+ * A placeholder bar that is exactly as tall as one line of real text in [style]: an invisible one-line Text gives the
+ * line box, and the bar is drawn centred in it. Because it uses the real text style, it lines up with the real text
+ * whatever the font size setting is.
+ */
+@Composable
+private fun SkeletonLine(style: TextStyle, width: Dp, bar: Dp, color: Color) {
+    Text(
+        text = "\u00A0",
+        style = style,
+        color = Color.Transparent,
+        maxLines = 1,
+        modifier = Modifier.width(width).drawBehind {
+            val h = minOf(bar.toPx(), size.height)
+            drawRoundRect(
+                color = color,
+                topLeft = Offset(0f, (size.height - h) / 2f),
+                size = Size(size.width, h),
+                cornerRadius = CornerRadius(minOf(6.dp.toPx(), h / 2f)),
+            )
+        },
+    )
 }
 
 // ───────────────────────────── "See all" screen ─────────────────────────────
@@ -1786,10 +1921,14 @@ private fun QuietCard(items: List<AlbumUi>, onOpen: (Long) -> Unit) {
         Column {
             items.forEachIndexed { i, album ->
                 val u = album.utility ?: return@forEachIndexed
+                val lockTaps = remember { mutableIntStateOf(0) }   // the Hidden row's lock swings open on tap
                 Row(
                     Modifier
                         .fillMaxWidth()
-                        .clickable { onOpen(album.id) }
+                        .clickable {
+                            if (u == Utility.Hidden) lockTaps.intValue++
+                            onOpen(album.id)
+                        }
                         .padding(horizontal = 16.dp, vertical = 14.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
@@ -1797,9 +1936,11 @@ private fun QuietCard(items: List<AlbumUi>, onOpen: (Long) -> Unit) {
                     Spacer(Modifier.width(14.dp))
                     Text(u.title, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
                     if (u == Utility.Hidden) {
-                        Icon(
-                            painterResource(R.drawable.rounded_lock_24), "Locked",
-                            Modifier.size(18.dp),
+                        ChangeAnimatedIcon(
+                            avd = R.drawable.avd_lock,
+                            trigger = lockTaps.intValue,
+                            contentDescription = "Locked",
+                            modifier = Modifier.size(18.dp),
                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     } else {
@@ -1893,6 +2034,8 @@ private fun AlbumDetail(
     val utility = album.utility
     val inTrash = album.isTrash
     val inFavorites = utility == Utility.Favorites
+    HideBottomBarWhile(selecting)   // the selection bar takes the tab bar's place
+    val menuContext = androidx.compose.ui.platform.LocalContext.current
 
     var showPicker by remember { mutableStateOf(false) }
     var pickerIds by remember { mutableStateOf<Set<Long>?>(null) }   // set when the picker was opened from the viewer
@@ -1920,6 +2063,15 @@ private fun AlbumDetail(
                 confirmLabel = "Hide",
                 destructive = true,
                 onConfirm = { close(); onHide(ids) },
+                onDismiss = close,
+            )
+            DetailAction.Delete -> ConfirmDialog(
+                iconRes = R.drawable.rounded_delete_24,
+                title = "Delete $what?",
+                message = "They will move to Recently Deleted. You can recover them for $TRASH_RETENTION_DAYS days.",
+                confirmLabel = "Delete",
+                destructive = true,
+                onConfirm = { close(); onTrash(ids) },
                 onDismiss = close,
             )
         }
@@ -2116,6 +2268,28 @@ private fun AlbumDetail(
                         Text(if (allSelected) "Clear" else "Select all", style = MaterialTheme.typography.labelLarge)
                     }
                 }
+                if (selecting && !inHiddenAlbum && !inTrash) {
+                    Spacer(Modifier.width(8.dp))
+                    val chosen = remember(detail.photos, detail.selectedIds) { detail.photos.filter { it.id in detail.selectedIds } }
+                    SelectionMenu(
+                        photos = chosen,
+                        isDark = dark,
+                        onMessage = { android.widget.Toast.makeText(menuContext, it, android.widget.Toast.LENGTH_SHORT).show() },
+                        onAddTo = { showPicker = true },
+                        onHide = { confirm = DetailAction.Hide to detail.selectedIds },
+                        onMetadataDone = onClear,
+                        extra = { close ->
+                            if (isCustom) DropdownMenuItem(
+                                text = { Text("Remove from collection") },
+                                onClick = { close(); onRemoveFromCollection(detail.selectedIds) },
+                            )
+                            if (inFavorites) DropdownMenuItem(
+                                text = { Text("Unfavorite") },
+                                onClick = { close(); onUnfavorite(detail.selectedIds) },
+                            )
+                        },
+                    )
+                }
                 if (album.pinnable && !selecting) {
                     Spacer(Modifier.width(8.dp))
                     Box {
@@ -2144,73 +2318,30 @@ private fun AlbumDetail(
             }
         }
 
-        // "✕ N selected", just under the header (same as Home)
-        AnimatedVisibility(
-            visible = selecting,
-            modifier = Modifier
-                .align(Alignment.TopCenter)
-                .padding(top = headerHeight + 8.dp),
-            enter = fadeIn() + slideInVertically { -it },
-            exit = fadeOut() + slideOutVertically { -it },
-        ) {
-            SelectionCountPill(
-                hazeState = hazeState,
-                count = detail.selectedIds.size,
-                isDark = dark,
-                onClose = onClear,
-            )
-        }
-
-        // One continuous glass bar: everything for this list lives inside it
-        SelectionActionBar(
+        // Replaces the tab bar:  [Share]  [✕ N selected]  [Delete]
+        val colors = MaterialTheme.colorScheme
+        val ids = detail.selectedIds
+        SelectionBottomBar(
             hazeState = hazeState,
             visible = selecting,
             isDark = dark,
             bottomInset = bottomInset,
-            fillWidth = false,
+            count = ids.size,
+            onClear = onClear,
             modifier = Modifier.align(Alignment.BottomCenter),
-        ) {
-            val ids = detail.selectedIds
-            when {
-                inHiddenAlbum -> BarAction(
-                    R.drawable.rounded_visibility_24, "Unhide",
-                    onClick = { onUnhide(ids) },
-                )
-
-                inTrash -> {
-                    BarAction(R.drawable.ic_restore_24, "Recover", onClick = { onRecover(ids) })
-                    BarAction(
-                        R.drawable.rounded_delete_24, "Delete forever",
-                        tint = MaterialTheme.colorScheme.error,
-                        onClick = { onDeleteForever(ids) },
-                    )
+            leading = {
+                when {
+                    inHiddenAlbum -> BarCircle(R.drawable.rounded_visibility_24, "Unhide", colors.onSurface, hazeState, dark) { onUnhide(ids) }
+                    inTrash -> BarCircle(R.drawable.ic_restore_24, "Recover", colors.onSurface, hazeState, dark) { onRecover(ids) }
+                    else -> BarCircle(R.drawable.rounded_share_24, "Share", colors.onSurface, hazeState, dark) { onShare(ids) }
                 }
-
-                isCustom -> {
-                    BarAction(R.drawable.rounded_share_24, "Share", onClick = { onShare(ids) })
-                    BarAction(R.drawable.rounded_close_24, "Remove", onClick = { onRemoveFromCollection(ids) })
-                }
-
-                inFavorites -> {
-                    BarAction(R.drawable.rounded_share_24, "Share", onClick = { onShare(ids) })
-                    BarAction(R.drawable.rounded_add_24, "Add", onClick = { showPicker = true })
-                    BarAction(R.drawable.rounded_favorite_24, "Unfavorite", onClick = { onUnfavorite(ids) })
-                    BarAction(
-                        R.drawable.rounded_visibility_off_24, "Hide",
-                        onClick = { confirm = DetailAction.Hide to ids },
-                    )
-                }
-
-                else -> {
-                    BarAction(R.drawable.rounded_share_24, "Share", onClick = { onShare(ids) })
-                    BarAction(R.drawable.rounded_add_24, "Add", onClick = { showPicker = true })
-                    BarAction(
-                        R.drawable.rounded_visibility_off_24, "Hide",
-                        onClick = { confirm = DetailAction.Hide to ids },
-                    )
-                }
-            }
-        }
+            },
+            trailing = when {
+                inHiddenAlbum -> null
+                inTrash -> ({ BarCircle(R.drawable.rounded_delete_24, "Delete forever", colors.error, hazeState, dark) { onDeleteForever(ids) } })
+                else -> ({ BarCircle(R.drawable.rounded_delete_24, "Delete", colors.error, hazeState, dark) { confirm = DetailAction.Delete to ids } })
+            },
+        )
     }
 
     viewerIndex?.let { index ->
@@ -2317,7 +2448,7 @@ private fun buildPhotoBlocks(photos: List<MediaImage>, widthDp: Float, gapDp: Fl
     return blocks
 }
 
-private enum class DetailAction { Hide }
+private enum class DetailAction { Hide, Delete }
 
 @Composable
 private fun InfoCard(
@@ -2440,7 +2571,7 @@ private fun PhotoCell(
                 longestPx <= ThumbTier.Medium -> ThumbTier.Medium
                 else -> ThumbTier.Large
             }
-            MediaThumbnail(photo.uri, Modifier.fillMaxSize(), photo.name, sizePx = tier)
+            MediaThumbnail(photo.uri, Modifier.fillMaxSize(), photo.name, sizePx = tier, hero = 0.dp)
         }
         // Selected: the photo just dims (no shrinking); the circle in the corner shows the selection
         if (dim > 0f) Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = dim)))
@@ -2468,6 +2599,7 @@ private fun PhotoCell(
                 Icon(painterResource(R.drawable.rounded_check_24), "Uploaded", Modifier.size(12.dp), tint = OnNavyButtonText)
             }
         }
-        if (selecting) SelectionBadge(selected, Modifier.align(Alignment.TopStart).padding(6.dp))
+        // Fades in / out with selection mode (shared by every tile), instead of popping
+        if (selecting || SelectionBadges.fading) SelectionBadge(selected, Modifier.align(Alignment.TopStart).padding(6.dp), shared = true)
     }
 }

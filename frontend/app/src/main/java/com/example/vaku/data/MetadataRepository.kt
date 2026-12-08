@@ -44,6 +44,8 @@ data class MetaEdit(
     val newBaseName: String? = null,
     val location: LocationChange? = null,
     val strip: StripOptions? = null,
+    /** New date taken (epoch milliseconds). The gallery moves the photo; JPEG photos also get it written into the file. */
+    val takenAt: Long? = null,
 )
 
 /** What the edit dialog needs to know about a photo. */
@@ -151,8 +153,17 @@ class MetadataRepository @Inject constructor(
 
     private suspend fun applyOne(image: MediaImage, edit: MetaEdit): Outcome {
         var changed = false
-        if (edit.location != null || edit.strip != null) {
-            when (val result = editBytes(image, edit)) {
+        val newTaken = edit.takenAt?.let { it / 1000 * 1000 }   // EXIF keeps whole seconds; keep both in step
+        val dateInFile = newTaken != null && image.name.substringAfterLast('.', "").lowercase().let { ".$it" in JPEG_EXTENSIONS }
+        if (edit.location != null || edit.strip != null || dateInFile) {
+            when (val result = editBytes(image, edit.copy(takenAt = newTaken))) {
+                is Outcome.Failed -> return result
+                Outcome.Changed -> changed = true
+                Outcome.Unchanged -> Unit
+            }
+        }
+        if (newTaken != null) {
+            when (val result = setTakenAt(image, newTaken)) {
                 is Outcome.Failed -> return result
                 Outcome.Changed -> changed = true
                 Outcome.Unchanged -> Unit
@@ -196,21 +207,26 @@ class MetadataRepository @Inject constructor(
             val format = ImageMetadata.detectFormat(original)
             val strip = edit.strip
             val location = edit.location
+            val newTaken = edit.takenAt
             when {
                 strip != null -> when (format) {
                     ImageFormat.JPEG -> ImageMetadata.stripJpeg(original, work, strip.keepDate)
                     ImageFormat.PNG -> ImageMetadata.stripPng(original, work)
                     ImageFormat.OTHER -> return@withContext Outcome.Failed("Only JPEG and PNG photos can be cleaned")
                 }
-                location != null -> {
+                location != null || newTaken != null -> {
                     if (format != ImageFormat.JPEG) {
+                        // Only the date was asked for: the gallery date is changed separately, the file stays as it is
+                        if (location == null) return@withContext Outcome.Unchanged
                         return@withContext Outcome.Failed("A location can only be added to JPEG photos")
                     }
                     original.copyTo(work, overwrite = true)
                     when (location) {
                         is LocationChange.Set -> ImageMetadata.setLocation(work, location.latitude, location.longitude)
                         LocationChange.Clear -> ImageMetadata.clearLocation(work)
+                        null -> Unit
                     }
+                    if (newTaken != null) ImageMetadata.setDateTaken(work, newTaken)
                 }
                 else -> return@withContext Outcome.Unchanged
             }
@@ -227,7 +243,11 @@ class MetadataRepository @Inject constructor(
 
             // 3-5. Write it, tell the server, store the new hash. Must not be cut in half.
             withContext(NonCancellable) {
-                commit(image, originalSha, workSha, original, work, keepDate = strip?.keepDate == true)
+                commit(
+                    image, originalSha, workSha, original, work,
+                    // The date the gallery should show once the file is written (0 = leave it to Android)
+                    takenAtAfter = newTaken ?: if (strip?.keepDate == true) image.takenAt else 0L,
+                )
             }
         } catch (e: CancellationException) {
             throw e
@@ -249,7 +269,7 @@ class MetadataRepository @Inject constructor(
         workSha: String,
         original: File,
         work: File,
-        keepDate: Boolean,
+        takenAtAfter: Long,
     ): Outcome {
         // The hash the indexer computed (and the server knows) is the one of the bytes as Android serves them
         val oldSha = FileHasher.sha256(resolver, image.uri)
@@ -263,7 +283,7 @@ class MetadataRepository @Inject constructor(
             newRawSha = workSha,
             oldViewSha = oldSha,
             onServer = onServer,
-            takenAt = if (keepDate) image.takenAt else 0L,
+            takenAt = takenAtAfter,
         )
         saveJournal(journal)
 
@@ -457,6 +477,19 @@ class MetadataRepository @Inject constructor(
         journalFile.delete()
         File(workDir, "orig_${j.mediaId}").delete()
         File(workDir, "new_${j.mediaId}").delete()
+    }
+
+    // ───────────────────────────── date taken ─────────────────────────────
+
+    /** The date the gallery sorts and groups by. Works for every photo type, the file itself is not touched here. */
+    private suspend fun setTakenAt(image: MediaImage, takenAt: Long): Outcome = withContext(Dispatchers.IO) {
+        val current = resolver.query(
+            image.uri, arrayOf(MediaStore.Images.Media.DATE_TAKEN), null, null, null,
+        )?.use { c -> if (c.moveToFirst() && !c.isNull(0)) c.getLong(0) else null }
+        if (current == takenAt) return@withContext Outcome.Unchanged
+        val values = ContentValues().apply { put(MediaStore.Images.Media.DATE_TAKEN, takenAt) }
+        val rows = resolver.update(image.uri, values, null, null)
+        if (rows < 1) Outcome.Failed("Couldn't change the date of the photo") else Outcome.Changed
     }
 
     // ───────────────────────────── rename ─────────────────────────────

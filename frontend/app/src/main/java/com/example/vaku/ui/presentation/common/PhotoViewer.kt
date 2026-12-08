@@ -10,7 +10,11 @@ import android.provider.MediaStore
 import android.text.format.Formatter
 import androidx.annotation.DrawableRes
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animate
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -66,8 +70,16 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.coroutineScope
+import coil.request.ImageRequest
+import androidx.compose.ui.input.pointer.util.VelocityTracker
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -182,24 +194,104 @@ private fun SetRatingMenuItem(
         onClick = onToggle,
     )
     AnimatedVisibility(visible = expanded, enter = expandVertically() + fadeIn(), exit = shrinkVertically() + fadeOut()) {
-        Row(
-            Modifier.fillMaxWidth().padding(horizontal = 12.dp),
-            horizontalArrangement = Arrangement.Center,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            for (star in 1..5) {
-                IconButton(onClick = { onRate(star) }, modifier = Modifier.size(36.dp)) {
-                    Icon(
-                        painterResource(R.drawable.rounded_star_24),
-                        contentDescription = if (star == 1) "Rate 1 star" else "Rate $star stars",
-                        modifier = Modifier.size(24.dp),
-                        tint = if (star <= rating) StarGold else Color.White.copy(alpha = 0.3f),
-                    )
+        RatingStars(rating = rating, onRate = onRate)
+    }
+}
+
+/**
+ * Five stars. Tapping star n fills stars 1..n one after another, each with a small pop, like the iPhone.
+ * The caller closes the menu a moment after onRate so the animation can be seen.
+ */
+@Composable
+private fun RatingStars(rating: Int, onRate: (Int) -> Unit) {
+    var shown by remember { mutableIntStateOf(rating) }
+    val scope = rememberCoroutineScope()
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = 12.dp),
+        horizontalArrangement = Arrangement.Center,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        for (star in 1..5) {
+            val filled = star <= shown
+            val pop = remember { Animatable(1f) }
+            var first by remember { mutableStateOf(true) }
+            LaunchedEffect(filled) {
+                if (first) { first = false; return@LaunchedEffect }
+                if (filled) {
+                    pop.animateTo(1.4f, tween(90))
+                    pop.animateTo(1f, spring(dampingRatio = Spring.DampingRatioMediumBouncy))
                 }
+            }
+            val tint by animateColorAsState(
+                if (filled) StarGold else Color.White.copy(alpha = 0.3f),
+                tween(120),
+                label = "starTint",
+            )
+            IconButton(
+                onClick = {
+                    scope.launch {
+                        if (star > shown) {
+                            for (i in shown + 1..star) { shown = i; delay(60) }
+                        } else shown = star
+                    }
+                    onRate(star)
+                },
+                modifier = Modifier.size(36.dp),
+            ) {
+                Icon(
+                    painterResource(R.drawable.rounded_star_24),
+                    contentDescription = if (star == 1) "Rate 1 star" else "Rate $star stars",
+                    modifier = Modifier.size(24.dp).graphicsLayer { scaleX = pop.value; scaleY = pop.value },
+                    tint = tint,
+                )
             }
         }
     }
 }
+
+/** "Edit info >" that opens in the menu itself with Rename / Date & Time / Location, like the rating item. */
+@Composable
+private fun EditInfoMenuItem(
+    expanded: Boolean,
+    onToggle: () -> Unit,
+    onPick: (EditInfoSection) -> Unit,
+) {
+    val arrow by animateFloatAsState(if (expanded) 90f else 0f, tween(200), label = "editArrow")
+    DropdownMenuItem(
+        modifier = Modifier.padding(horizontal = 12.dp),
+        text = { Text("Edit info", color = Color.White, style = MaterialTheme.typography.bodyLarge) },
+        leadingIcon = {
+            Icon(painterResource(R.drawable.rounded_edit_24), null, Modifier.size(20.dp), tint = Color.White.copy(alpha = 0.85f))
+        },
+        trailingIcon = {
+            Icon(
+                painterResource(R.drawable.outline_chevron_right_24),
+                if (expanded) "Hide edit options" else "Show edit options",
+                Modifier.size(20.dp).rotate(arrow),
+                tint = Color.White.copy(alpha = 0.85f),
+            )
+        },
+        onClick = onToggle,
+    )
+    AnimatedVisibility(visible = expanded, enter = expandVertically() + fadeIn(), exit = shrinkVertically() + fadeOut()) {
+        Column {
+            EditInfoSection.entries.forEach { section ->
+                DropdownMenuItem(
+                    modifier = Modifier.padding(start = 28.dp, end = 12.dp),
+                    text = { Text(section.title, color = Color.White, style = MaterialTheme.typography.bodyLarge) },
+                    leadingIcon = {
+                        Icon(painterResource(editSectionIcon(section)), null, Modifier.size(20.dp), tint = Color.White.copy(alpha = 0.85f))
+                    },
+                    onClick = { onPick(section) },
+                )
+            }
+        }
+    }
+}
+
+private val HeroEasing = CubicBezierEasing(0.2f, 0f, 0f, 1f)
+private const val HERO_OPEN_MS = 420
+private const val HERO_CLOSE_MS = 340
 
 /**
  * Full-screen viewer: pinch / double-tap zoom, tap to hide the controls, swipe up (or tap the info icon) for details.
@@ -235,16 +327,18 @@ fun PhotoViewer(
     val context = LocalContext.current
     val pagerState = rememberPagerState(initialPage = startIndex.coerceIn(0, photos.lastIndex)) { photos.size }
     val hazeState = rememberHazeState()
+    val viewerScope = rememberCoroutineScope()
 
     var controlsVisible by remember { mutableStateOf(true) }
     var zoomed by remember { mutableStateOf(false) }
     var showInfo by remember { mutableStateOf(false) }
     var menuOpen by remember { mutableStateOf(false) }
     var ratingOpen by remember { mutableStateOf(false) }
-    LaunchedEffect(menuOpen) { if (!menuOpen) ratingOpen = false }
+    var editOpen by remember { mutableStateOf(false) }                    // "Edit info >" expanded in the menu
+    LaunchedEffect(menuOpen) { if (!menuOpen) { ratingOpen = false; editOpen = false } }
     var showWallpaper by remember { mutableStateOf(false) }
     var pendingAction by remember { mutableStateOf<ViewerAction?>(null) }
-    var showEditInfo by remember { mutableStateOf(false) }
+    var editSection by remember { mutableStateOf<EditInfoSection?>(null) }  // the Edit info dialog that is open
 
     var toast by remember { mutableStateOf<String?>(null) }
     var toastTick by remember { mutableIntStateOf(0) }
@@ -287,9 +381,62 @@ fun PhotoViewer(
     // How far the photo has moved up to make room for the info panel (0..1)
     val infoProgress by animateFloatAsState(if (showInfo) 1f else 0f, tween(320), label = "infoProgress")
 
+    // ── Opening and closing ──
+    // The photo grows out of its tile in the grid and shrinks back into it. Swiping down drags it away with the finger,
+    // the black backdrop fading as it goes; let go far enough (or fling) and it flies back to its tile, otherwise it springs back.
+    val density = LocalDensity.current
+    val heroRegistry = LocalHeroRegistry.current
+    val screenHeightPx = with(density) { LocalConfiguration.current.screenHeightDp.dp.toPx() }
+    val syntheticCornerPx = with(density) { 28.dp.toPx() }
+    val reveal = remember { Animatable(0f) }                 // 0 = sitting in its tile, 1 = full screen
+    var drag by remember { mutableStateOf(Offset.Zero) }     // how far the finger has pulled the photo
+    var closing by remember { mutableStateOf(false) }
+    // The tile the photo grows out of / shrinks into. null = that tile is not on screen: the photo fades from the middle
+    var heroTarget by remember {
+        mutableStateOf(heroRegistry.spot(photos[startIndex.coerceIn(0, photos.lastIndex)].uri, density))
+    }
+    val dragJob = remember { arrayOfNulls<Job>(1) }
+
+    LaunchedEffect(Unit) { reveal.animateTo(1f, tween(HERO_OPEN_MS, easing = HeroEasing)) }
+
+    fun requestClose() {
+        if (closing) return
+        closing = true
+        // Land in the tile of the photo that is showing now (the person may have swiped to another one)
+        heroTarget = if (zoomed) null else heroRegistry.spot(current.uri, density)
+        viewerScope.launch {
+            dragJob[0]?.cancel()
+            val from = drag
+            coroutineScope {
+                launch {
+                    animate(0f, 1f, animationSpec = tween(HERO_CLOSE_MS, easing = HeroEasing)) { f, _ ->
+                        drag = lerpOffset(from, Offset.Zero, f)
+                    }
+                }
+                reveal.animateTo(0f, tween(HERO_CLOSE_MS, easing = HeroEasing))
+            }
+            onDismiss()
+        }
+    }
+
+    fun endDrag(velocityY: Float) {
+        if (closing) return
+        if (drag.y > screenHeightPx * 0.18f || velocityY > with(density) { 700.dp.toPx() }) {
+            requestClose()
+        } else {
+            dragJob[0]?.cancel()
+            dragJob[0] = viewerScope.launch {
+                val from = drag
+                animate(0f, 1f, animationSpec = spring(dampingRatio = 0.75f, stiffness = Spring.StiffnessMediumLow)) { f, _ ->
+                    drag = lerpOffset(from, Offset.Zero, f)
+                }
+            }
+        }
+    }
+
     Dialog(
         // Back closes the info panel first, then the viewer
-        onDismissRequest = { if (showInfo) showInfo = false else onDismiss() },
+        onDismissRequest = { if (showInfo) showInfo = false else requestClose() },
         properties = DialogProperties(
             usePlatformDefaultWidth = false,
             decorFitsSystemWindows = false,
@@ -309,6 +456,11 @@ fun PhotoViewer(
                 WindowCompat.setDecorFitsSystemWindows(w, false)
                 w.statusBarColor = android.graphics.Color.TRANSPARENT
                 w.navigationBarColor = android.graphics.Color.TRANSPARENT
+                // The black backdrop is drawn (and faded) by the viewer itself: no system dim behind the window
+                w.clearFlags(android.view.WindowManager.LayoutParams.FLAG_DIM_BEHIND)
+                // ...and none of the system's own open / close animation either (a small fade + scale): it would play
+                // on top of the photo's grow / shrink and make it drift right as it lands in its tile
+                w.setWindowAnimations(android.R.style.Animation)
                 if (Build.VERSION.SDK_INT >= 28) {
                     w.attributes = w.attributes.also {
                         it.layoutInDisplayCutoutMode =
@@ -323,9 +475,41 @@ fun PhotoViewer(
             }
         }
 
-        Box(Modifier.fillMaxSize().background(Color.Black)) {
+        Box(Modifier.fillMaxSize()) {
+            // Black backdrop: fades in while the photo grows out of its tile, and fades out as it is dragged away
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .graphicsLayer {
+                        val pulled = (drag.y / size.height).coerceIn(0f, 1f)
+                        alpha = reveal.value * (1f - pulled * 2.2f).coerceIn(0f, 1f)
+                    }
+                    .background(Color.Black),
+            )
             // The photo is the blur source for the glass bars (background drawn inside the source)
-            Box(Modifier.fillMaxSize().hazeSource(state = hazeState).background(Color.Black)) {
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .graphicsLayer {
+                        val t = reveal.value
+                        val page = photos[pagerState.currentPage.coerceIn(0, photos.lastIndex)]
+                        val frame = heroFrame(
+                            t, size.width, size.height,
+                            fitRect(page.width, page.height, size.width, size.height),
+                            heroTarget, drag, syntheticCornerPx,
+                        )
+                        scaleX = frame.scale
+                        scaleY = frame.scale
+                        translationX = frame.translationX
+                        translationY = frame.translationY
+                        clip = t < 0.999f
+                        shape = HeroClipShape(frame.clip, frame.clipCorner)
+                        // No tile to land in: fade instead of leaving a card in the middle of the screen
+                        alpha = if (heroTarget == null) (t * 1.6f).coerceAtMost(1f) else 1f
+                    }
+                    .hazeSource(state = hazeState)
+                    .background(Color.Black),
+            ) {
                 HorizontalPager(
                     state = pagerState,
                     modifier = Modifier
@@ -341,297 +525,342 @@ fun PhotoViewer(
                     pageSpacing = 12.dp,
                     key = { photos[it].id },
                 ) { page ->
-                    ZoomableImage(
-                        model = photos[page].uri,
-                        contentDescription = photos[page].name,
-                        onTap = { controlsVisible = !controlsVisible },
-                        onSwipeUp = {
-                            if (page == pagerState.currentPage) {
-                                controlsVisible = true
-                                showInfo = true
-                            }
+                    // Parallax: the photo trails its page a little, so it seems to sit deeper than the frame sliding past;
+                    // neighbours also shrink and fade a touch while they are off to the side
+                    Box(
+                        Modifier.fillMaxSize().graphicsLayer {
+                            val off = pagerState.layoutInfo.visiblePagesInfo.firstOrNull { it.index == page }?.offset ?: 0
+                            translationX = -off * 0.18f
+                            val away = (kotlin.math.abs(off) / size.width.coerceAtLeast(1f)).coerceIn(0f, 1f)
+                            val sc = 1f - 0.06f * away
+                            scaleX = sc
+                            scaleY = sc
+                            alpha = 1f - 0.35f * away
                         },
-                        onSwipeDown = {
-                            if (page == pagerState.currentPage && !showInfo) onDismiss()
-                        },
-                        onZoomChanged = { z ->
-                            if (page == pagerState.currentPage) {
-                                zoomed = z
-                                if (z) controlsVisible = false
-                            }
-                        },
-                    )
+                    ) {
+                        ZoomableImage(
+                            model = photos[page].uri,
+                            contentDescription = photos[page].name,
+                            onTap = { controlsVisible = !controlsVisible },
+                            onSwipeUp = {
+                                if (page == pagerState.currentPage) {
+                                    controlsVisible = true
+                                    showInfo = true
+                                }
+                            },
+                            canDrag = { page == pagerState.currentPage && !showInfo && !closing },
+                            onDrag = { total ->
+                                if (!closing) {
+                                    dragJob[0]?.cancel()
+                                    drag = total
+                                }
+                            },
+                            onDragEnd = { velocityY -> endDrag(velocityY) },
+                            placeholderKey = heroRegistry.thumbKey(photos[page].uri),
+                            onZoomChanged = { z ->
+                                if (page == pagerState.currentPage) {
+                                    zoomed = z
+                                    if (z) controlsVisible = false
+                                }
+                            },
+                        )
+                    }
                 }
             }
 
-            // ── Back (hides with the controls; swipe down or the system back gesture still close the viewer) ──
-            AnimatedVisibility(
-                visible = controlsVisible,
-                modifier = Modifier
-                    .align(Alignment.TopStart)
-                    .statusBarsPadding()
-                    .padding(start = 16.dp, top = 8.dp),
-                enter = fadeIn(),
-                exit = fadeOut(),
+            // Everything that is not the photo: fades in once the photo has grown, and out as soon as it is pulled away
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .graphicsLayer {
+                        val pulled = (drag.y / size.height).coerceIn(0f, 1f)
+                        alpha = ((reveal.value - 0.55f) / 0.45f).coerceIn(0f, 1f) * (1f - pulled / 0.1f).coerceIn(0f, 1f)
+                    },
             ) {
-                ViewerRoundButton(
-                    iconRes = R.drawable.rounded_arrow_back_ios_24,
-                    description = "Back",
-                    onClick = onDismiss,
-                    iconNudge = 3.dp,
-                )
-            }
+                // ── Back (hides with the controls; swipe down or the system back gesture still close the viewer) ──
+                AnimatedVisibility(
+                    visible = controlsVisible,
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .statusBarsPadding()
+                        .padding(start = 16.dp, top = 8.dp),
+                    enter = fadeIn(tween(180)) + slideInVertically(tween(220, easing = Motion.Emphasized)) { -it / 2 },
+                    exit = fadeOut(tween(140)) + slideOutVertically(tween(180)) { -it / 2 },
+                ) {
+                    ViewerRoundButton(
+                        iconRes = R.drawable.rounded_arrow_back_ios_24,
+                        description = "Back",
+                        onClick = { requestClose() },
+                        iconNudge = 3.dp,
+                    )
+                }
 
-            // ── Counter (hides with the controls) ──
-            AnimatedVisibility(
-                visible = controlsVisible,
-                modifier = Modifier
-                    .align(Alignment.TopStart)
-                    .statusBarsPadding()
-                    .padding(start = 72.dp, top = 8.dp),
-                enter = fadeIn(),
-                exit = fadeOut(),
-            ) {
-                Box(Modifier.height(44.dp), contentAlignment = Alignment.CenterStart) {
+                // ── Counter (hides with the controls) ──
+                AnimatedVisibility(
+                    visible = controlsVisible,
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .statusBarsPadding()
+                        .padding(start = 72.dp, top = 8.dp),
+                    enter = fadeIn(tween(180, delayMillis = 30)) + slideInVertically(tween(220, delayMillis = 30, easing = Motion.Emphasized)) { -it / 2 },
+                    exit = fadeOut(tween(140)) + slideOutVertically(tween(180)) { -it / 2 },
+                ) {
+                    Box(Modifier.height(44.dp), contentAlignment = Alignment.CenterStart) {
+                        Text(
+                            "${pagerState.currentPage + 1} of ${photos.size}",
+                            color = Color.White,
+                            style = MaterialTheme.typography.labelLarge,
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .background(Color.Black.copy(alpha = 0.5f))
+                                .border(1.dp, Color.White.copy(alpha = 0.28f), CircleShape)
+                                .padding(horizontal = 14.dp, vertical = 8.dp),
+                        )
+                    }
+                }
+
+                // ── Top right: 3-dot menu (Add to / Copy / Hide) ──
+                AnimatedVisibility(
+                    visible = controlsVisible,
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .statusBarsPadding()
+                        .padding(end = 16.dp, top = 8.dp),
+                    enter = fadeIn(tween(180, delayMillis = 60)) + slideInVertically(tween(220, delayMillis = 60, easing = Motion.Emphasized)) { -it / 2 },
+                    exit = fadeOut(tween(140)) + slideOutVertically(tween(180)) { -it / 2 },
+                ) {
+                    Box {
+                        ViewerRoundButton(
+                            iconRes = R.drawable.rounded_more_vert_24,
+                            description = "More",
+                            onClick = { menuOpen = true },
+                        )
+                        DropdownMenu(
+                            expanded = menuOpen,
+                            onDismissRequest = { menuOpen = false },
+                            offset = DpOffset(0.dp, 8.dp),
+                            shape = RoundedCornerShape(18.dp),
+                            containerColor = PanelColor,
+                            tonalElevation = 0.dp,
+                            shadowElevation = 12.dp,
+                            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.12f)),
+                        ) {
+                            if (onAddToCollection != null) {
+                                ViewerMenuItem("Add to…", R.drawable.rounded_add_24) {
+                                    menuOpen = false
+                                    onAddToCollection(current)
+                                }
+                            }
+                            ViewerMenuItem("Copy", R.drawable.rounded_content_copy_24) {
+                                menuOpen = false
+                                val ok = copyPhoto(context, current)
+                                showToast(if (ok) "Photo copied" else "Couldn't copy this photo")
+                            }
+                            ViewerMenuItem("Set as wallpaper", R.drawable.rounded_wallpaper_24) {
+                                menuOpen = false
+                                showWallpaper = true
+                            }
+                            EditInfoMenuItem(
+                                expanded = editOpen,
+                                onToggle = { editOpen = !editOpen },
+                                onPick = { section ->
+                                    menuOpen = false
+                                    editSection = section
+                                },
+                            )
+                            // Only while switched on in Profile > Metadata removal
+                            if (metadata.removalEnabled) {
+                                ViewerMenuItem("Remove metadata", R.drawable.rounded_shield_24) {
+                                    menuOpen = false
+                                    pendingAction = ViewerAction.Strip
+                                }
+                            }
+                            // Only while switched on in Profile > Star ratings
+                            if (ratingsEnabled) {
+                                SetRatingMenuItem(
+                                    expanded = ratingOpen,
+                                    rating = ratings[current.id] ?: 0,
+                                    onToggle = { ratingOpen = !ratingOpen },
+                                    onRate = { stars ->
+                                        ratingViewModel.rate(current.id, stars)
+                                        // leave the menu open a moment so the stars finish filling
+                                        viewerScope.launch { delay(520); menuOpen = false }
+                                    },
+                                )
+                            }
+                            if (onHide != null) {
+                                ViewerMenuItem("Hide", R.drawable.rounded_visibility_off_24) {
+                                    menuOpen = false
+                                    pendingAction = ViewerAction.Hide
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // ── Toast ──
+                AnimatedVisibility(
+                    visible = toast != null,
+                    modifier = Modifier.align(Alignment.Center),
+                    enter = fadeIn(),
+                    exit = fadeOut(),
+                ) {
                     Text(
-                        "${pagerState.currentPage + 1} of ${photos.size}",
+                        toast.orEmpty(),
                         color = Color.White,
                         style = MaterialTheme.typography.labelLarge,
                         modifier = Modifier
-                            .clip(CircleShape)
-                            .background(Color.Black.copy(alpha = 0.5f))
-                            .border(1.dp, Color.White.copy(alpha = 0.28f), CircleShape)
-                            .padding(horizontal = 14.dp, vertical = 8.dp),
+                            .padding(horizontal = 32.dp)
+                            .clip(RoundedCornerShape(20.dp))
+                            .background(Color.Black.copy(alpha = 0.6f))
+                            .padding(horizontal = 16.dp, vertical = 10.dp),
                     )
                 }
-            }
 
-            // ── Top right: 3-dot menu (Add to / Copy / Hide) ──
-            AnimatedVisibility(
-                visible = controlsVisible,
-                modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .statusBarsPadding()
-                    .padding(end = 16.dp, top = 8.dp),
-                enter = fadeIn(),
-                exit = fadeOut(),
-            ) {
-                Box {
-                    ViewerRoundButton(
-                        iconRes = R.drawable.rounded_more_vert_24,
-                        description = "More",
-                        onClick = { menuOpen = true },
-                    )
-                    DropdownMenu(
-                        expanded = menuOpen,
-                        onDismissRequest = { menuOpen = false },
-                        offset = DpOffset(0.dp, 8.dp),
-                        shape = RoundedCornerShape(18.dp),
-                        containerColor = PanelColor,
-                        tonalElevation = 0.dp,
-                        shadowElevation = 12.dp,
-                        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.12f)),
-                    ) {
-                        if (onAddToCollection != null) {
-                            ViewerMenuItem("Add to…", R.drawable.rounded_add_24) {
-                                menuOpen = false
-                                onAddToCollection(current)
-                            }
-                        }
-                        ViewerMenuItem("Copy", R.drawable.rounded_content_copy_24) {
-                            menuOpen = false
-                            val ok = copyPhoto(context, current)
-                            showToast(if (ok) "Photo copied" else "Couldn't copy this photo")
-                        }
-                        ViewerMenuItem("Set as wallpaper", R.drawable.rounded_wallpaper_24) {
-                            menuOpen = false
-                            showWallpaper = true
-                        }
-                        ViewerMenuItem("Edit info", R.drawable.rounded_edit_24) {
-                            menuOpen = false
-                            showEditInfo = true
-                        }
-                        // Only while switched on in Profile > Metadata removal
-                        if (metadata.removalEnabled) {
-                            ViewerMenuItem("Remove metadata", R.drawable.rounded_shield_24) {
-                                menuOpen = false
-                                pendingAction = ViewerAction.Strip
-                            }
-                        }
-                        // Only while switched on in Profile > Star ratings
-                        if (ratingsEnabled) {
-                            SetRatingMenuItem(
-                                expanded = ratingOpen,
-                                rating = ratings[current.id] ?: 0,
-                                onToggle = { ratingOpen = !ratingOpen },
-                                onRate = { ratingViewModel.rate(current.id, it) },
-                            )
-                        }
-                        if (onHide != null) {
-                            ViewerMenuItem("Hide", R.drawable.rounded_visibility_off_24) {
-                                menuOpen = false
-                                pendingAction = ViewerAction.Hide
-                            }
-                        }
-                    }
-                }
-            }
-
-            // ── Toast ──
-            AnimatedVisibility(
-                visible = toast != null,
-                modifier = Modifier.align(Alignment.Center),
-                enter = fadeIn(),
-                exit = fadeOut(),
-            ) {
-                Text(
-                    toast.orEmpty(),
-                    color = Color.White,
-                    style = MaterialTheme.typography.labelLarge,
-                    modifier = Modifier
-                        .padding(horizontal = 32.dp)
-                        .clip(RoundedCornerShape(20.dp))
-                        .background(Color.Black.copy(alpha = 0.6f))
-                        .padding(horizontal = 16.dp, vertical = 10.dp),
-                )
-            }
-
-            // ── Bottom: date + the 1-3-1 action row ──
-            AnimatedVisibility(
-                visible = controlsVisible && !showInfo,
-                modifier = Modifier.align(Alignment.BottomStart),
-                enter = fadeIn() + slideInVertically { it },
-                exit = fadeOut() + slideOutVertically { it },
-            ) {
-                Column(
-                    Modifier
-                        .fillMaxWidth()
-                        .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.55f))))
-                        .navigationBarsPadding()
-                        .padding(start = 16.dp, end = 16.dp, top = 28.dp, bottom = 12.dp),
+                // ── Bottom: date + the 1-3-1 action row ──
+                AnimatedVisibility(
+                    visible = controlsVisible && !showInfo,
+                    modifier = Modifier.align(Alignment.BottomStart),
+                    enter = fadeIn(tween(200)) + slideInVertically(tween(260, easing = Motion.Emphasized)) { it / 2 },
+                    exit = fadeOut(tween(140)) + slideOutVertically(tween(200)) { it / 2 },
                 ) {
-                    Column(Modifier.padding(horizontal = 8.dp).padding(bottom = 12.dp)) {
-                        Text(
-                            formatFullDate(current.takenAt),
-                            color = Color.White,
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.SemiBold,
-                        )
-                        Text(
-                            "${current.albumName} • ${current.name}",
-                            color = Color.White.copy(alpha = 0.7f),
-                            style = MaterialTheme.typography.bodySmall,
-                            maxLines = 1,
-                        )
-                        if (current.id in inFlightIds) {
-                            Row(Modifier.padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                                CircularProgressIndicator(Modifier.size(12.dp), color = Color.White, strokeWidth = 1.5.dp)
-                                Spacer(Modifier.width(6.dp))
-                                Text("Uploading…", color = Mint, style = MaterialTheme.typography.labelMedium)
-                            }
-                        }
-                    }
-                    Row(
-                        Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
+                    Column(
+                        Modifier
+                            .fillMaxWidth()
+                            .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.55f))))
+                            .navigationBarsPadding()
+                            .padding(start = 16.dp, end = 16.dp, top = 28.dp, bottom = 12.dp),
                     ) {
-                        // 1: Share (standalone circle)
-                        if (onShare != null) {
-                            ViewerRoundButton(
-                                iconRes = R.drawable.rounded_share_24,
-                                description = "Share",
-                                onClick = { onShare(current) },
-                                size = BottomControlSize,
-                                iconSize = 24.dp,
+                        Column(Modifier.padding(horizontal = 8.dp).padding(bottom = 12.dp)) {
+                            Text(
+                                formatFullDate(current.takenAt),
+                                color = Color.White,
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.SemiBold,
                             )
-                        } else {
-                            Spacer(Modifier.size(BottomControlSize))
-                        }
-
-                        // 3: Favorite | Info | Upload
-                        Row(
-                            Modifier
-                                .weight(1f)
-                                .height(BottomControlSize)
-                                .hazeGlass(hazeState, CircleShape, true),
-                            horizontalArrangement = Arrangement.SpaceEvenly,
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            if (onToggleFavorite != null) {
-                                IconButton(onClick = { onToggleFavorite(current) }) {
-                                    Icon(
-                                        painterResource(R.drawable.rounded_favorite_24), "Favorite",
-                                        tint = if (current.id in favoriteIds) Color(0xFFFF5A6E) else Color.White,
-                                    )
+                            Text(
+                                "${current.albumName} • ${current.name}",
+                                color = Color.White.copy(alpha = 0.7f),
+                                style = MaterialTheme.typography.bodySmall,
+                                maxLines = 1,
+                            )
+                            if (current.id in inFlightIds) {
+                                Row(Modifier.padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    CircularProgressIndicator(Modifier.size(12.dp), color = Color.White, strokeWidth = 1.5.dp)
+                                    Spacer(Modifier.width(6.dp))
+                                    Text("Uploading…", color = Mint, style = MaterialTheme.typography.labelMedium)
                                 }
                             }
-                            IconButton(onClick = { showInfo = true }) {
-                                Icon(painterResource(R.drawable.rounded_info_24), "Info", tint = Color.White)
+                        }
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            // 1: Share (standalone circle)
+                            if (onShare != null) {
+                                ViewerRoundButton(
+                                    iconRes = R.drawable.rounded_share_24,
+                                    animatedIconRes = R.drawable.avd_share,
+                                    description = "Share",
+                                    onClick = { onShare(current) },
+                                    size = BottomControlSize,
+                                    iconSize = 24.dp,
+                                )
+                            } else {
+                                Spacer(Modifier.size(BottomControlSize))
                             }
-                            if (onUpload != null) {
-                                val synced = current.id in syncedIds
-                                val inFlight = current.id in inFlightIds
-                                IconButton(onClick = {
-                                    when {
-                                        synced || inFlight -> Unit
-                                        uploadLocked -> showToast("Still checking your photos…")
-                                        else -> pendingAction = ViewerAction.Upload
-                                    }
-                                }) {
-                                    when {
-                                        synced -> Icon(painterResource(R.drawable.rounded_check_24), "Uploaded", tint = Mint)
-                                        inFlight -> CircularProgressIndicator(Modifier.size(20.dp), color = Color.White, strokeWidth = 2.dp)
-                                        else -> Icon(
-                                            painterResource(R.drawable.rounded_cloud_upload_24), "Upload",
-                                            tint = Color.White.copy(alpha = if (uploadLocked) 0.35f else 1f),
+
+                            // 3: Favorite | Info | Upload
+                            Row(
+                                Modifier
+                                    .weight(1f)
+                                    .height(BottomControlSize)
+                                    .hazeGlass(hazeState, CircleShape, true),
+                                horizontalArrangement = Arrangement.SpaceEvenly,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                if (onToggleFavorite != null) {
+                                    // key(photo id): swiping to another photo resets the heart's state, so a photo that
+                                    // is already liked shows its filled heart without playing the like animation.
+                                    key(current.id) {
+                                        FavoriteButton(
+                                            liked = current.id in favoriteIds,
+                                            onClick = { onToggleFavorite(current) },
                                         )
                                     }
                                 }
+                                IconButton(onClick = { showInfo = true }) {
+                                    Icon(painterResource(R.drawable.rounded_info_24), "Info", tint = Color.White)
+                                }
+                                if (onUpload != null) {
+                                    // key(photo id): swiping to an already uploaded photo shows the check without animating
+                                    key(current.id) {
+                                        val synced = current.id in syncedIds
+                                        val inFlight = current.id in inFlightIds
+                                        IconButton(onClick = {
+                                            when {
+                                                synced || inFlight -> Unit
+                                                uploadLocked -> showToast("Still checking your photos…")
+                                                else -> pendingAction = ViewerAction.Upload
+                                            }
+                                        }) {
+                                            Box(contentAlignment = Alignment.Center) {
+                                                // Stays in the tree during the upload (hidden behind the spinner) so the
+                                                // cloud -> check animation can play when the upload finishes.
+                                                UploadStateIcon(synced = synced, dimmed = uploadLocked, hidden = inFlight)
+                                                if (inFlight) {
+                                                    CircularProgressIndicator(Modifier.size(20.dp), color = Color.White, strokeWidth = 2.dp)
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
                             }
-                        }
 
-                        // 1: Delete (standalone circle)
-                        if (onDelete != null) {
-                            ViewerRoundButton(
-                                iconRes = R.drawable.rounded_delete_24,
-                                description = "Move to Recently Deleted",
-                                onClick = { pendingAction = ViewerAction.Delete },
-                                size = BottomControlSize,
-                                iconSize = 24.dp,
-                            )
-                        } else {
-                            Spacer(Modifier.size(BottomControlSize))
+                            // 1: Delete (standalone circle)
+                            if (onDelete != null) {
+                                ViewerRoundButton(
+                                    iconRes = R.drawable.rounded_delete_24,
+                                    animatedIconRes = R.drawable.avd_delete,
+                                    description = "Move to Recently Deleted",
+                                    onClick = { pendingAction = ViewerAction.Delete },
+                                    size = BottomControlSize,
+                                    iconSize = 24.dp,
+                                )
+                            } else {
+                                Spacer(Modifier.size(BottomControlSize))
+                            }
                         }
                     }
                 }
-            }
 
-            // ── Info panel: dimmed backdrop + sheet that slides up ──
-            AnimatedVisibility(visible = showInfo, enter = fadeIn(), exit = fadeOut()) {
-                Box(
-                    Modifier
-                        .fillMaxSize()
-                        .background(Color.Black.copy(alpha = 0.4f))
-                        .pointerInput(Unit) { detectTapGestures { showInfo = false } },
-                )
-            }
-            AnimatedVisibility(
-                visible = showInfo,
-                modifier = Modifier.align(Alignment.BottomCenter),
-                enter = slideInVertically(tween(320)) { it } + fadeIn(),
-                exit = slideOutVertically(tween(260)) { it } + fadeOut(),
-            ) {
-                InfoPanel(
-                    photo = current,
-                    details = details,
-                    tagsEnabled = tagsEnabled,
-                    tags = allTagsByPhoto[current.id].orEmpty(),
-                    tagSuggestions = tagSuggestions,
-                    onSaveTags = { ratingViewModel.setTags(current.id, it) },
-                    onClose = { showInfo = false },
-                )
-            }
+                // ── Info panel: dimmed backdrop + sheet that slides up ──
+                AnimatedVisibility(visible = showInfo, enter = fadeIn(), exit = fadeOut()) {
+                    Box(
+                        Modifier
+                            .fillMaxSize()
+                            .background(Color.Black.copy(alpha = 0.4f))
+                            .pointerInput(Unit) { detectTapGestures { showInfo = false } },
+                    )
+                }
+                AnimatedVisibility(
+                    visible = showInfo,
+                    modifier = Modifier.align(Alignment.BottomCenter),
+                    enter = slideInVertically(tween(320)) { it } + fadeIn(),
+                    exit = slideOutVertically(tween(260)) { it } + fadeOut(),
+                ) {
+                    InfoPanel(
+                        photo = current,
+                        details = details,
+                        tagsEnabled = tagsEnabled,
+                        tags = allTagsByPhoto[current.id].orEmpty(),
+                        tagSuggestions = tagSuggestions,
+                        onSaveTags = { ratingViewModel.setTags(current.id, it) },
+                        onClose = { showInfo = false },
+                    )
+                }
+            }   // fading controls
         }
     }
 
@@ -643,12 +872,13 @@ fun PhotoViewer(
         )
     }
 
-    if (showEditInfo) {
+    editSection?.let { section ->
         EditInfoDialog(
             photo = current,
             editor = metadata,
+            section = section,
             onSave = { metadata.run(listOf(current), it) },
-            onDismiss = { showEditInfo = false },
+            onDismiss = { editSection = null },
         )
     }
 
@@ -818,22 +1048,38 @@ private fun ViewerRoundButton(
     iconSize: Dp = 22.dp,
     iconNudge: Dp = 0.dp,
     tint: Color = Color.White,
+    /** Optional animated vector (ends where it starts) that plays on every tap instead of the static icon. */
+    @DrawableRes animatedIconRes: Int? = null,
 ) {
+    var taps by remember { mutableIntStateOf(0) }
     Box(
         modifier
             .size(size)
             .clip(CircleShape)
             .background(Color.Black.copy(alpha = 0.5f))
             .border(1.dp, Color.White.copy(alpha = 0.28f), CircleShape)
-            .clickable(onClick = onClick),
+            .clickable {
+                taps++
+                onClick()
+            },
         contentAlignment = Alignment.Center,
     ) {
         // The back chevron sits slightly to the left of its box, so it can be nudged to look centred
-        Icon(
-            painterResource(iconRes), description,
-            Modifier.padding(start = iconNudge).size(iconSize),
-            tint = tint,
-        )
+        if (animatedIconRes != null) {
+            TapAnimatedIcon(
+                avd = animatedIconRes,
+                contentDescription = description,
+                taps = taps,
+                modifier = Modifier.padding(start = iconNudge).size(iconSize),
+                tint = tint,
+            )
+        } else {
+            Icon(
+                painterResource(iconRes), description,
+                Modifier.padding(start = iconNudge).size(iconSize),
+                tint = tint,
+            )
+        }
     }
 }
 
@@ -1174,8 +1420,17 @@ private fun TagsCard(tags: List<String>, onEdit: () -> Unit) {
 
 @Composable
 private fun TagChip(text: String, onRemove: (() -> Unit)? = null, onClick: (() -> Unit)? = null) {
+    val appear = remember { Animatable(0f) }
+    LaunchedEffect(Unit) { appear.animateTo(1f, Motion.bouncy()) }
     Row(
         Modifier
+            .graphicsLayer {
+                val a = appear.value
+                val sc = 0.6f + 0.4f * a
+                scaleX = sc
+                scaleY = sc
+                alpha = a.coerceIn(0f, 1f)
+            }
             .clip(CircleShape)
             .background(Color.White.copy(alpha = 0.14f))
             .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
@@ -1329,9 +1584,23 @@ private fun ZoomableImage(
     contentDescription: String?,
     onTap: () -> Unit,
     onSwipeUp: () -> Unit,
-    onSwipeDown: () -> Unit,
+    /** Whether a downward pull may start dragging the photo away (not while the details are open or it is closing). */
+    canDrag: () -> Boolean,
+    /** Called with how far the finger has pulled the photo since the drag began. */
+    onDrag: (Offset) -> Unit,
+    /** The finger let go: the downward speed in px/s. */
+    onDragEnd: (Float) -> Unit,
     onZoomChanged: (Boolean) -> Unit,
+    /** Thumbnail from the grid that is shown right away while the full photo loads. */
+    placeholderKey: String? = null,
 ) {
+    val context = LocalContext.current
+    val request = remember(model, placeholderKey) {
+        ImageRequest.Builder(context)
+            .data(model)
+            .apply { if (placeholderKey != null) placeholderMemoryCacheKey(placeholderKey) }
+            .build()
+    }
     var scale by remember { mutableFloatStateOf(1f) }
     var offset by remember { mutableStateOf(Offset.Zero) }
     val scope = rememberCoroutineScope()
@@ -1348,25 +1617,37 @@ private fun ZoomableImage(
     Box(
         Modifier
             .fillMaxSize()
-            // Swipe up (single finger, not zoomed) -> details, swipe down -> close. Only vertical movement is consumed,
-            // so the pager's horizontal swipe is untouched.
+            // Swipe up (single finger, not zoomed) -> details. Pull down -> the photo follows the finger and is let go
+            // to close (or springs back). Only vertical movement is consumed, so the pager's horizontal swipe is untouched.
             .pointerInput(Unit) {
                 val threshold = 56.dp.toPx()
+                val slop = viewConfiguration.touchSlop
                 awaitEachGesture {
                     awaitFirstDown(requireUnconsumed = false)
+                    val tracker = VelocityTracker()
                     var total = Offset.Zero
-                    var fired = false
+                    var swipedUp = false
+                    var dragging = false
+                    var dragStart = Offset.Zero
                     do {
                         val event = awaitPointerEvent()
                         if (event.changes.size > 1 || scale > 1.01f || event.changes.any { it.isConsumed }) break
                         val change = event.changes.first()
+                        tracker.addPosition(change.uptimeMillis, change.position)
                         total += change.positionChange()
-                        if (!fired && abs(total.y) > threshold && abs(total.y) > abs(total.x) * 1.5f) {
-                            fired = true
-                            if (total.y < 0f) onSwipeUp() else onSwipeDown()
+                        if (!dragging && !swipedUp && abs(total.y) > slop && abs(total.y) > abs(total.x) * 1.5f) {
+                            if (total.y > 0f && canDrag()) {
+                                dragging = true
+                                dragStart = total
+                            } else if (total.y < -threshold) {
+                                swipedUp = true
+                                onSwipeUp()
+                            }
                         }
-                        if (fired) change.consume()
+                        if (dragging) onDrag(total - dragStart)
+                        if (dragging || swipedUp) change.consume()
                     } while (event.changes.any { it.pressed })
+                    if (dragging) onDragEnd(tracker.calculateVelocity().y)
                 }
             }
             // Taps: single tap toggles the controls, double tap zooms in / out
@@ -1384,7 +1665,7 @@ private fun ZoomableImage(
                             val toOffset =
                                 if (toScale == 1f) Offset.Zero
                                 else clamp((center - tapAt) * (toScale - 1f), toScale, w, h)
-                            animate(0f, 1f, animationSpec = tween(260)) { f, _ ->
+                            animate(0f, 1f, animationSpec = spring(dampingRatio = 0.8f, stiffness = 300f)) { f, _ ->
                                 scale = lerp(fromScale, toScale, f)
                                 offset = lerpOffset(fromOffset, toOffset, f)
                             }
@@ -1413,7 +1694,7 @@ private fun ZoomableImage(
             },
     ) {
         AsyncImage(
-            model = model,
+            model = request,
             contentDescription = contentDescription,
             contentScale = ContentScale.Fit,
             modifier = Modifier

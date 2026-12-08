@@ -23,6 +23,7 @@ import com.example.vaku.data.UploadState
 import com.example.vaku.data.toAlbums
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Dispatchers
+import com.example.vaku.data.pref.VakuPref
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -271,6 +272,7 @@ class CollectionsViewModel @Inject constructor(
     private val activity: ActivityRepository,
     private val uploads: UploadManager,
     private val placeRepo: PlaceRepository,
+    pref: VakuPref,
     hashes: PhotoHashRepository,
     indexer: PhotoHashIndexer,
 ) : ViewModel() {
@@ -278,6 +280,10 @@ class CollectionsViewModel @Inject constructor(
     private val local = MutableStateFlow(LocalState())
 
     val scrollMemory = ScrollMemory()
+
+    /** Saved email of the signed-in user (null when nothing is saved); its first letter is the profile avatar. */
+    val userEmail: StateFlow<String?> = pref.observeUserEmail()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
     private val baseSnapshot = combine(
         media.images,

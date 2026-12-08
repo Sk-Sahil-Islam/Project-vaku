@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Lock: the shackle swings open around its right leg and snaps back. Plays on tap / when shown. -->
+<animated-vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt">
+    <aapt:attr name="android:drawable">
+        <vector android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">
+            <group android:name="shackle" android:pivotX="15.7" android:pivotY="10.6">
+                <path android:pathData="M8.3,10.6V8A3.7,3.7 0 0 1 15.7,8V10.6" android:strokeColor="#FF000000" android:strokeWidth="1.8" android:strokeLineCap="round" android:strokeLineJoin="round"/>
+            </group>
+            <path android:pathData="M8.2,10.4H15.8A3.4,3.4 0 0 1 19.2,13.8V17A3.4,3.4 0 0 1 15.8,20.4H8.2A3.4,3.4 0 0 1 4.8,17V13.8A3.4,3.4 0 0 1 8.2,10.4Z" android:fillColor="#FF000000" android:fillAlpha="0.28" android:strokeColor="#FF000000" android:strokeWidth="1.8" android:strokeLineCap="round" android:strokeLineJoin="round"/>
+            <path android:pathData="M10.8,14.9a1.2,1.2 0 1 0 2.4,0a1.2,1.2 0 1 0 -2.4,0Z" android:fillColor="#FF000000"/>
+            <path android:pathData="M12,15.4V17.4" android:strokeColor="#FF000000" android:strokeWidth="1.8" android:strokeLineCap="round" android:strokeLineJoin="round"/>
+        </vector>
+    </aapt:attr>
+    <target android:name="shackle">
+        <aapt:attr name="android:animation">
+            <objectAnimator android:duration="520" android:valueType="floatType">
+                <propertyValuesHolder android:propertyName="rotation">
+                    <keyframe android:fraction="0" android:value="0" />
+                    <keyframe android:fraction="0.35" android:value="18" />
+                    <keyframe android:fraction="0.7" android:value="-3" />
+                    <keyframe android:fraction="1" android:value="0" />
+                </propertyValuesHolder>
+            </objectAnimator>
+        </aapt:attr>
+    </target>
+</animated-vector>

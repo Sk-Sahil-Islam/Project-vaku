@@ -1,0 +1,57 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Collections tab: the back photo slides out like a shuffled card while the front one dips and settles. -->
+<animated-vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt">
+    <aapt:attr name="android:drawable">
+        <vector android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">
+            <group android:name="back">
+                <path android:pathData="M7.5,4.2H17Q20.2,4.2 20.2,7.4V16.8" android:strokeColor="#FF000000" android:strokeWidth="1.8" android:strokeLineCap="round" android:strokeLineJoin="round"/>
+            </group>
+            <group android:name="front" android:pivotX="10.6" android:pivotY="14.1">
+                <path android:pathData="M6.8,7.6H14.4A3.4,3.4 0 0 1 17.8,11V17.2A3.4,3.4 0 0 1 14.4,20.6H6.8A3.4,3.4 0 0 1 3.4,17.2V11A3.4,3.4 0 0 1 6.8,7.6Z" android:fillColor="#FF000000" android:fillAlpha="0.28" android:strokeColor="#FF000000" android:strokeWidth="1.8" android:strokeLineCap="round" android:strokeLineJoin="round"/>
+                <path android:pathData="M6.4,17.6L9.9,13.6Q10.8,12.6 11.7,13.6L13,15L14.2,13.8Q15,13 15.8,13.8L17,15.4" android:strokeColor="#FF000000" android:strokeWidth="1.8" android:strokeLineCap="round" android:strokeLineJoin="round"/>
+                <path android:pathData="M13.55,11.4a1.05,1.05 0 1 0 2.1,0a1.05,1.05 0 1 0 -2.1,0Z" android:fillColor="#FF000000"/>
+            </group>
+        </vector>
+    </aapt:attr>
+    <target android:name="back">
+        <aapt:attr name="android:animation">
+            <objectAnimator android:duration="520" android:valueType="floatType">
+                <propertyValuesHolder android:propertyName="translateX">
+                    <keyframe android:fraction="0" android:value="0" />
+                    <keyframe android:fraction="0.4" android:value="1.6" />
+                    <keyframe android:fraction="1" android:value="0" />
+                </propertyValuesHolder>
+                <propertyValuesHolder android:propertyName="translateY">
+                    <keyframe android:fraction="0" android:value="0" />
+                    <keyframe android:fraction="0.4" android:value="-1.6" />
+                    <keyframe android:fraction="1" android:value="0" />
+                </propertyValuesHolder>
+            </objectAnimator>
+        </aapt:attr>
+    </target>
+    <target android:name="front">
+        <aapt:attr name="android:animation">
+            <objectAnimator android:duration="520" android:valueType="floatType">
+                <propertyValuesHolder android:propertyName="scaleX">
+                    <keyframe android:fraction="0" android:value="1" />
+                    <keyframe android:fraction="0.35" android:value="0.9" />
+                    <keyframe android:fraction="0.7" android:value="1.05" />
+                    <keyframe android:fraction="1" android:value="1" />
+                </propertyValuesHolder>
+                <propertyValuesHolder android:propertyName="scaleY">
+                    <keyframe android:fraction="0" android:value="1" />
+                    <keyframe android:fraction="0.35" android:value="0.9" />
+                    <keyframe android:fraction="0.7" android:value="1.05" />
+                    <keyframe android:fraction="1" android:value="1" />
+                </propertyValuesHolder>
+                <propertyValuesHolder android:propertyName="rotation">
+                    <keyframe android:fraction="0" android:value="0" />
+                    <keyframe android:fraction="0.35" android:value="-5" />
+                    <keyframe android:fraction="0.7" android:value="2" />
+                    <keyframe android:fraction="1" android:value="0" />
+                </propertyValuesHolder>
+            </objectAnimator>
+        </aapt:attr>
+    </target>
+</animated-vector>

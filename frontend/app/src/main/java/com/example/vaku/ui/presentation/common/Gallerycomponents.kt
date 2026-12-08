@@ -17,6 +17,10 @@ import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -79,8 +83,16 @@ fun MediaThumbnail(
     asThumbnail: Boolean = true,
     sizePx: Int = 0,
     fallbackPx: Int = 0,
+    /** Corner radius of this tile when it is one the photo viewer should grow out of (and shrink back into); null = not one. */
+    hero: Dp? = null,
 ) {
     val context = LocalContext.current
+    // Tells the photo viewer where this tile is, so opening a photo starts from here
+    val registry = LocalHeroRegistry.current
+    val heroCoords = remember(uri) { arrayOfNulls<LayoutCoordinates>(1) }
+    if (hero != null) {
+        DisposableEffect(uri) { onDispose { registry.release(uri, heroCoords[0]) } }
+    }
     val request = remember(uri, asThumbnail, sizePx, fallbackPx) {
         if (sizePx > 0) {
             thumbnailRequest(context, uri, sizePx, fallbackPx)
@@ -96,7 +108,15 @@ fun MediaThumbnail(
         model = request,
         contentDescription = contentDescription,
         contentScale = contentScale,
-        modifier = modifier.background(MaterialTheme.colorScheme.surfaceVariant),
+        modifier = modifier
+            .background(MaterialTheme.colorScheme.surfaceVariant)
+            .then(
+                if (hero == null) Modifier
+                else Modifier.onGloballyPositioned {
+                    heroCoords[0] = it
+                    registry.register(uri, it, hero, if (sizePx > 0) thumbKey(uri, sizePx) else null)
+                },
+            ),
     )
 }
 

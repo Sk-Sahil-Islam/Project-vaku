@@ -1,34 +1,15 @@
 package com.example.vaku
 
-import androidx.compose.ui.draw.alpha
+import com.example.vaku.ui.presentation.common.VakuSnackbarHost
 import androidx.activity.compose.BackHandler
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import com.example.vaku.data.startup.AppStartup
 import com.example.vaku.ui.splash.SplashPhase
 import com.example.vaku.ui.splash.VakuSplash
-import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.CubicBezierEasing
-import androidx.compose.foundation.interaction.collectIsPressedAsState
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.runtime.DisposableEffect
-import androidx.compose.foundation.layout.fillMaxHeight
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.wrapContentWidth
-import androidx.compose.ui.draw.clipToBounds
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.text.rememberTextMeasurer
-import androidx.compose.ui.unit.Dp
-import androidx.compose.foundation.layout.widthIn
-import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.fadeIn
-import androidx.compose.animation.expandHorizontally
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.animateContentSize
-import androidx.compose.animation.ExperimentalAnimationApi
 import androidx.compose.animation.AnimatedVisibility
-import android.app.Activity
 import android.Manifest
 import android.content.pm.PackageManager
 import android.os.Build
@@ -41,49 +22,19 @@ import androidx.activity.compose.setContent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.enableEdgeToEdge
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.core.spring
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
-import androidx.compose.foundation.layout.offset
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.Text
-import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.painter.Painter
-import androidx.compose.ui.platform.LocalView
-import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
 import androidx.core.content.ContextCompat
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -100,13 +51,19 @@ import com.example.vaku.ui.presentation.auth_screens.SignInScreen
 import com.example.vaku.ui.presentation.auth_screens.SignUpScreen
 import com.example.vaku.ui.presentation.auth_screens.WelcomeScreen
 import com.example.vaku.ui.presentation.auth_screens.ForgotPasswordScreen
-import com.example.vaku.ui.presentation.common.glass
-import com.example.vaku.ui.presentation.common.hazeGlass
+import com.example.vaku.ui.presentation.common.NavTab
+import com.example.vaku.ui.presentation.common.VakuBottomBar
 import com.example.vaku.ui.presentation.home_screen.HomeScreen
 import com.example.vaku.ui.presentation.collections_screen.CollectionsScreen
 import com.example.vaku.ui.presentation.collections_screen.UploadScreen
 import com.example.vaku.ui.presentation.profile_screen.ProfileScreen
 import com.example.vaku.ui.presentation.search_screen.SearchScreen
+import com.example.vaku.ui.navigation.vakuEnter
+import com.example.vaku.ui.navigation.vakuExit
+import com.example.vaku.ui.navigation.vakuPopEnter
+import com.example.vaku.ui.navigation.vakuPopExit
+import com.example.vaku.ui.presentation.common.SelectionBadgeDriver
+import com.example.vaku.ui.presentation.common.ThemeRevealHost
 import com.example.vaku.ui.theme.VakuTheme
 import dagger.Lazy
 import dagger.hilt.android.AndroidEntryPoint
@@ -115,7 +72,6 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.withContext
 import androidx.compose.runtime.withFrameNanos
 import com.example.vaku.data.startup.StartupState
-import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.rememberHazeState
 import kotlinx.coroutines.flow.filter
 import javax.inject.Inject
@@ -284,9 +240,9 @@ class MainActivity : FragmentActivity() {
 
                 // Bottom bar only on the three main screens
                 val tabs = listOf(
-                    Triple(Screen.HomeScreen, "Home", painterResource(R.drawable.rounded_home_24)),
-                    Triple(Screen.PrivacyScreen, "Collections", painterResource(R.drawable.rounded_photo_library_24)),
-                    Triple(Screen.UploadScreen, "Upload", painterResource(R.drawable.rounded_cloud_upload_24)),
+                    NavTab(Screen.HomeScreen, "Home", R.drawable.avd_nav_home),
+                    NavTab(Screen.PrivacyScreen, "Collections", R.drawable.avd_nav_collections),
+                    NavTab(Screen.UploadScreen, "Upload", R.drawable.avd_nav_upload),
                 )
                 val showBottomBar = tabs.any { (screen, _, _) ->
                     destination?.hierarchy?.any { it.hasRoute(screen::class) } == true
@@ -301,12 +257,32 @@ class MainActivity : FragmentActivity() {
                     }
                 }
 
-                Box(Modifier.fillMaxSize()) {
+                // One fade for every selection badge on screen; Home and Collections both hide the tab bar while selecting
+                SelectionBadgeDriver(selecting = com.example.vaku.ui.presentation.common.BottomBarVisibility.hidden)
+
+                // Hosts the circular dark/light reveal started by the toggle on the Profile screen
+                ThemeRevealHost(Modifier.fillMaxSize()) {
                     if (appVisible) Scaffold(
                         modifier = Modifier.fillMaxSize(),
-                        snackbarHost = { SnackbarHost(snackbarHostState) },
+                        snackbarHost = { VakuSnackbarHost(snackbarHostState) },
                         bottomBar = {
-                            if (showBottomBar) {
+                            // Slides away while photos are selected: the selection bar takes its place
+                            androidx.compose.animation.AnimatedVisibility(
+                                visible = showBottomBar && !com.example.vaku.ui.presentation.common.BottomBarVisibility.hidden,
+                                // Drops away quickly when the selection bar takes over, and comes back once it has left
+                                enter = androidx.compose.animation.slideInVertically(
+                                    androidx.compose.animation.core.tween(
+                                        320, delayMillis = 90,
+                                        easing = androidx.compose.animation.core.FastOutSlowInEasing,
+                                    ),
+                                ) { it } + fadeIn(androidx.compose.animation.core.tween(220, delayMillis = 90)),
+                                exit = androidx.compose.animation.slideOutVertically(
+                                    androidx.compose.animation.core.tween(
+                                        150,
+                                        easing = androidx.compose.animation.core.FastOutSlowInEasing,
+                                    ),
+                                ) { it } + fadeOut(androidx.compose.animation.core.tween(100)),
+                            ) {
                                 VakuBottomBar(
                                     hazeState = hazeState,
                                     items = tabs,
@@ -336,7 +312,11 @@ class MainActivity : FragmentActivity() {
                         NavHost(
                             navController = navController,
                             startDestination = start,
-                            modifier = Modifier.fillMaxSize()
+                            modifier = Modifier.fillMaxSize(),
+                            enterTransition = { vakuEnter() },
+                            exitTransition = { vakuExit() },
+                            popEnterTransition = { vakuPopEnter() },
+                            popExitTransition = { vakuPopExit() },
                         ) {
                             // ========== Onboarding + Auth ==========
 
@@ -423,9 +403,6 @@ class MainActivity : FragmentActivity() {
                                     dark = dark,
                                     isSignedIn = isAuthenticated,
                                     contentPadding = innerPadding,
-                                    onProfileClick = {
-                                        navController.navigate(Screen.ProfileScreen) { launchSingleTop = true }
-                                    },
                                     onSearchClick = { navController.navigate(Screen.SearchScreen) },
                                 )
                             }
@@ -444,6 +421,9 @@ class MainActivity : FragmentActivity() {
                                     contentPadding = innerPadding,
                                     dark = dark,
                                     isSignedIn = isAuthenticated,
+                                    onProfileClick = {
+                                        navController.navigate(Screen.ProfileScreen) { launchSingleTop = true }
+                                    },
                                 )
                             }
 
@@ -487,173 +467,7 @@ class MainActivity : FragmentActivity() {
                         // Back must not leave the app (or reach the screen behind) while the splash is up
                         BackHandler(enabled = true) { }
                     }
-                }   // Box
-            }
-        }
-    }
-}
-
-/**
- * Floating frosted-glass pill. The selected tab shows its icon with the label to the right; the others show only
- * their icon.
- *
- * One glass lens sits behind the tabs and glides to the selected tab. Every tab has a progress value (0 = icon
- * only, 1 = icon + label) animated with the same spring. The tab widths, the label reveal and the lens position
- * and size are all calculated from those same values, so they always move together and can never drift apart.
- */
-@Composable
-private fun VakuBottomBar(
-    hazeState: HazeState,
-    items: List<Triple<Screen, String, Painter>>,
-    isSelected: (Screen) -> Boolean,
-    onClick: (Screen) -> Unit,
-    isDark: Boolean,
-) {
-    val tabHeight = 48.dp
-    val tabPadding = 16.dp     // left and right of the icon
-    val iconSize = 24.dp
-    val labelGap = 8.dp        // between the icon and the label
-    val tabSpacing = 4.dp
-
-    val density = LocalDensity.current
-    val textMeasurer = rememberTextMeasurer()
-    val labelStyle = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold)
-
-    // The label's real width, so a tab can grow to exactly fit it (no wrapping, no jumping at the end)
-    val labelWidths: List<Dp> = items.map { (_, label, _) ->
-        remember(label, labelStyle, density) {
-            with(density) {
-                textMeasurer.measure(label, labelStyle, maxLines = 1, softWrap = false).size.width.toDp()
-            }
-        }
-    }
-
-    // 0f..1f per tab. A calm spring with no bounce: it can't overshoot and squash the label.
-    val progress: List<Float> = items.map { (screen, _, _) ->
-        animateFloatAsState(
-            targetValue = if (isSelected(screen)) 1f else 0f,
-            animationSpec = spring(dampingRatio = 1f, stiffness = 260f),
-            label = "tabProgress",
-        ).value.coerceIn(0f, 1f)
-    }
-
-    // Tab geometry for the current progress values
-    val widths = items.indices.map { i ->
-        tabPadding * 2 + iconSize + (labelGap + labelWidths[i]) * progress[i]
-    }
-    val lefts = items.indices.map { i ->
-        var x = 0.dp
-        for (j in 0 until i) x += widths[j] + tabSpacing
-        x
-    }
-    // The lens is the average of the tab rectangles, weighted by progress: while one tab grows and the next
-    // shrinks, it slides and resizes from one to the other in a single smooth motion.
-    val total = progress.sum().coerceAtLeast(0.001f)
-    var lensLeft = 0.dp
-    var lensWidth = 0.dp
-    items.indices.forEach { i ->
-        val weight = progress[i] / total
-        lensLeft += lefts[i] * weight
-        lensWidth += widths[i] * weight
-    }
-
-    // The lens is a little more opaque than the bar, so the selected tab stands out on the blur
-    val lensFill = Brush.verticalGradient(
-        if (isDark) listOf(Color.Black.copy(alpha = 0.50f), Color.Black.copy(alpha = 0.35f))
-        else listOf(Color.White.copy(alpha = 0.95f), Color.White.copy(alpha = 0.70f))
-    )
-    val rim = if (isDark) Color.White.copy(alpha = 0.06f)
-    else Color.Black.copy(alpha = 0.14f)
-
-    Box(
-        Modifier
-            .fillMaxWidth()
-            .navigationBarsPadding()
-            .padding(horizontal = 24.dp, vertical = 12.dp),
-        contentAlignment = Alignment.Center,
-    ) {
-        Box(
-            Modifier
-                .hazeGlass(hazeState, CircleShape, isDark, blurRadius = 16.dp)
-                .padding(6.dp),
-        ) {
-            // The one glass lens behind all tabs
-            Box(
-                Modifier
-                    .offset(x = lensLeft)
-                    .width(lensWidth)
-                    .height(tabHeight)
-                    .clip(CircleShape)
-                    .glass(CircleShape, isDark, elevation = 10.dp, fill = lensFill, rim = rim)
-                    .border(0.8.dp, Color.White.copy(alpha = if (isDark) 0.35f else 0.9f), CircleShape),
-            )
-
-            Row(horizontalArrangement = Arrangement.spacedBy(tabSpacing)) {
-                items.forEachIndexed { i, (screen, label, icon) ->
-                    val p = progress[i]
-                    val fg by animateColorAsState(
-                        targetValue = if (isSelected(screen)) MaterialTheme.colorScheme.primary
-                        else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.72f),
-                        animationSpec = tween(380, easing = CubicBezierEasing(0.25f, 0.1f, 0.25f, 1f)),
-                        label = "tabColor",
-                    )
-                    val interaction = remember { MutableInteractionSource() }
-                    val pressed by interaction.collectIsPressedAsState()
-                    val pressScale by animateFloatAsState(
-                        targetValue = if (pressed) 0.96f else 1f,
-                        animationSpec = spring(dampingRatio = 1f, stiffness = 700f),
-                        label = "tabPress",
-                    )
-
-                    Box(
-                        Modifier
-                            .width(widths[i])
-                            .height(tabHeight)
-                            .graphicsLayer { scaleX = pressScale; scaleY = pressScale }
-                            .clip(CircleShape)
-                            .clickable(
-                                interactionSource = interaction,
-                                indication = null,
-                            ) { onClick(screen) },
-                    ) {
-                        Row(
-                            Modifier
-                                .fillMaxHeight()
-                                .padding(start = tabPadding),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Icon(
-                                icon, contentDescription = label, tint = fg,
-                                modifier = Modifier
-                                    .size(iconSize)
-                                    .graphicsLayer {
-                                        val s = 1f + 0.06f * p
-                                        scaleX = s
-                                        scaleY = s
-                                    },
-                            )
-                            // The label is revealed by the tab's width; it fades in only once there is room for it
-                            Box(
-                                Modifier
-                                    .width((labelGap + labelWidths[i]) * p)
-                                    .clipToBounds(),
-                            ) {
-                                Text(
-                                    label,
-                                    color = fg,
-                                    style = labelStyle,
-                                    maxLines = 1,
-                                    softWrap = false,
-                                    modifier = Modifier
-                                        .wrapContentWidth(Alignment.Start, unbounded = true)
-                                        .padding(start = labelGap)
-                                        .graphicsLayer { translationX = -6.dp.toPx() * (1f - p) }
-                                        .alpha(((p - 0.35f) / 0.65f).coerceIn(0f, 1f)),
-                                )
-                            }
-                        }
-                    }
-                }
+                }   // ThemeRevealHost
             }
         }
     }
