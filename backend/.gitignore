@@ -6,3 +6,4 @@ auth.db
 
 content/
 storage/
+.vercel

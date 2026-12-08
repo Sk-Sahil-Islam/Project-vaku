@@ -10,7 +10,20 @@ class Settings(BaseSettings):
 
     QDRANT_URL: str
     QDRANT_API_KEY: str
-    QDRANT_COLLECTION: str = "gallery_images"
+    QDRANT_COLLECTION: str = "gallery_images_jina"
+
+    # Hosted CLIP embeddings (https://jina.ai/embeddings). Left empty by default so the app and the tests can
+    # import without a key; the first upload / search fails with a clear error if it is missing.
+    JINA_API_KEY: str = ""
+    JINA_API_URL: str = "https://api.jina.ai/v1/embeddings"
+    JINA_MODEL: str = "jina-clip-v2"
+    # jina-clip-v2 natively returns 1024 numbers; Matryoshka truncation to 512 keeps the Qdrant vector size
+    # (and storage) as before at a very small quality cost. Changing this means a NEW Qdrant collection.
+    EMBEDDING_DIMENSIONS: int = 512
+    EMBEDDING_TIMEOUT_SECONDS: float = 30.0
+    EMBEDDING_MAX_RETRIES: int = 3
+    # Images per API request (an upload chunk is at most 16 files).
+    EMBEDDING_BATCH_SIZE: int = 16
 
     PASSWORD_RESET_CODE_EXPIRE_MINUTES: int = 10
     PASSWORD_RESET_TOKEN_EXPIRE_MINUTES: int = 10
@@ -29,8 +42,9 @@ class Settings(BaseSettings):
     REFRESH_REUSE_GRACE_SECONDS: int = 60
 
     # POST /images/search only returns photos whose CLIP similarity is at least this. Without it every query returns
-    # `limit` photos, even for nonsense. Starting point for clip-vit-base-patch32; tune it with the `score` that the
-    # search response already contains (0 or less = no cutoff).
+    # `limit` photos, even for nonsense. Scores depend on the model: the old clip-vit-base-patch32 value is only a
+    # starting point for jina-clip-v2, so tune it with the `score` that the search response already contains
+    # (0 or less = no cutoff).
     SEARCH_MIN_SCORE: float = 0.2
 
     # Throttling of login, register and the password-reset routes (in memory, per server process).

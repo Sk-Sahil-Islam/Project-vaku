@@ -62,10 +62,10 @@ Image.MAX_IMAGE_PIXELS = MAX_IMAGE_PIXELS
 
 # --- Performance / concurrency tuning ---------------------------------------
 
-# Files handled per pipeline pass: they are decoded in parallel, encoded by
-# CLIP in one forward pass, and written to Qdrant in one request. Smaller
-# chunks let simultaneous uploads interleave on the single CLIP thread
-# instead of one user waiting behind another user's long encode.
+# Files handled per pipeline pass: they are decoded in parallel,
+# embedded in one API request, and written to Qdrant in one request. Smaller
+# chunks let simultaneous uploads interleave instead of one user waiting
+# behind another user's long batch.
 CHUNK_SIZE = 16
 
 # The Android client sends 8 files per request. Anything above this is
@@ -107,8 +107,9 @@ def _user_release(user_id: str) -> None:
     else:
         _user_active[user_id] = remaining
 
-# CLIP ViT-B/32 looks at 224x224, so there is no point decoding more pixels.
-CLIP_INPUT_SIZE = 224
+# jina-clip-v2 looks at 512x512, so there is no point sending more pixels. This is also the cost/quality knob: a
+# smaller value means smaller requests (and fewer API tokens) but blurrier input for the model.
+CLIP_INPUT_SIZE = 512
 # JPEG "draft" mode decodes at 1/2, 1/4 or 1/8 scale directly. Ask for at
 # least 2x the target so the final resize still has real data to work from.
 DRAFT_SIZE = (CLIP_INPUT_SIZE * 2, CLIP_INPUT_SIZE * 2)
@@ -119,15 +120,14 @@ DECODE_POOL = ThreadPoolExecutor(
     thread_name_prefix="decode",
 )
 
-# One thread for CLIP: torch already uses all cores for a single forward
-# pass, so concurrent passes would only fight each other. This also queues
-# encodes (images AND search text) from simultaneous requests instead of
-# overloading the machine.
-CLIP_POOL = ThreadPoolExecutor(max_workers=1, thread_name_prefix="clip")
+# Threads for embedding calls. They only wait on the embedding API (no local CPU work), so a few can run at once,
+# which keeps a search from queueing behind someone else's long upload. Raise it carefully: more threads means more
+# simultaneous requests against the API's rate limit.
+CLIP_POOL = ThreadPoolExecutor(max_workers=4, thread_name_prefix="clip")
 
 
 def _encode_images(images: list[Image.Image]) -> list[list[float]]:
-    # Runs on CLIP_POOL, so the model is loaded there on first use and never blocks the event loop
+    # Runs on CLIP_POOL: the blocking HTTP call never blocks the event loop
     return get_clip_service().encode_images(images)
 
 
@@ -252,7 +252,7 @@ async def _process_chunk(
     if not to_encode:
         return
 
-    # 3. One CLIP forward pass for the whole batch.
+    # 3. One embedding API request for the whole batch.
     try:
         embeddings = await loop.run_in_executor(
             CLIP_POOL,
@@ -260,7 +260,7 @@ async def _process_chunk(
             [image for _, image in to_encode],
         )
     except Exception:
-        logger.exception("CLIP batch encoding failed")
+        logger.exception("Image embedding failed")
         for item, _ in to_encode:
             item.fail(GENERIC_ERROR)
         return
@@ -467,8 +467,7 @@ async def search_images(
 
     loop = asyncio.get_running_loop()
 
-    # Same single CLIP thread as uploads: a search waits behind at most the
-    # chunks already queued, and never fights them for CPU.
+    # Same pool as uploads, so the blocking API call stays off the event loop.
     text_embedding = await loop.run_in_executor(
         CLIP_POOL,
         _encode_text,

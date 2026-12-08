@@ -9,8 +9,8 @@ from app.api.auth import router as auth_router
 from app.api.image_meta import router as image_meta_router
 from app.api.images import MAX_FILE_SIZE, MAX_FILES_PER_REQUEST, router as images_router
 from app.core.upload_limit import UploadSizeLimitMiddleware
+from app.core.config import settings
 from app.db.database import Base, engine
-from app.services.clip_service import get_clip_service
 from app.services.qdrant_service import ensure_collection
 from app.services.token_cleanup import refresh_token_cleanup_loop
 
@@ -36,8 +36,9 @@ async def lifespan(app: FastAPI):
     except Exception:
         logger.exception("Qdrant is not reachable yet; the collection will be created on first use")
 
-    # Load the CLIP model now so the first upload / search doesn't pay for it.
-    await run_in_threadpool(get_clip_service)
+    # Embeddings come from a hosted API now, so there is no model to load. Just warn early about a missing key.
+    if not settings.JINA_API_KEY:
+        logger.warning("JINA_API_KEY is not set: image uploads and search will fail until it is configured")
 
     # Periodically delete expired refresh tokens.
     cleanup_task = asyncio.create_task(refresh_token_cleanup_loop())

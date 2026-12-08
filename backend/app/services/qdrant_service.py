@@ -4,7 +4,7 @@ from qdrant_client import QdrantClient, models
 
 from app.core.config import settings
 
-VECTOR_SIZE = 512
+VECTOR_SIZE = settings.EMBEDDING_DIMENSIONS
 
 client = QdrantClient(
     url=settings.QDRANT_URL,
