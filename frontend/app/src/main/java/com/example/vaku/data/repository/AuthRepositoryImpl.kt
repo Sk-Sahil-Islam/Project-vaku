@@ -1,8 +1,8 @@
 package com.example.vaku.data.repository
 
 import android.util.Log
-import com.example.vaku.common.Resource
-import com.example.vaku.common.Validation
+import com.example.vaku.core.common.Resource
+import com.example.vaku.core.common.Validation
 import com.example.vaku.data.pref.VakuPref
 import com.example.vaku.data.remote.AuthApi
 import com.example.vaku.data.remote.dto.auth.AuthResponse

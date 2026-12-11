@@ -9,8 +9,8 @@ import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.preferencesDataStoreFile
-import com.example.vaku.common.Constants
-import com.example.vaku.common.Constants.BASE_URL
+import com.example.vaku.core.common.Constants
+import com.example.vaku.core.common.Constants.BASE_URL
 import com.example.vaku.data.pref.VakuPref
 import com.example.vaku.data.pref.VakuPrefImpl
 import com.example.vaku.data.remote.AuthApi

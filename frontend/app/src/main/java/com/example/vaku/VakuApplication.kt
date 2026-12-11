@@ -8,7 +8,7 @@ import androidx.work.Configuration
 import coil.ImageLoader
 import coil.ImageLoaderFactory
 import coil.memory.MemoryCache
-import com.example.vaku.ui.presentation.common.MediaStoreThumbnailFetcher
+import com.example.vaku.core.media.MediaStoreThumbnailFetcher
 import dagger.hilt.android.HiltAndroidApp
 import javax.inject.Inject
 
@@ -27,7 +27,7 @@ class VakuApplication : Application(), ImageLoaderFactory, Configuration.Provide
     override fun newImageLoader(): ImageLoader =
         ImageLoader.Builder(this)
             .components { add(MediaStoreThumbnailFetcher.Factory()) }
-            .memoryCache { MemoryCache.Builder(this).maxSizePercent(0.25).build() }
+            .memoryCache { MemoryCache.Builder(this).maxSizePercent(0.4).build() }
             .crossfade(false)
             .build()
 }

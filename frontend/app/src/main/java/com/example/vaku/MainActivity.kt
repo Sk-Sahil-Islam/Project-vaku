@@ -1,11 +1,11 @@
 package com.example.vaku
 
-import com.example.vaku.ui.presentation.common.VakuSnackbarHost
+import com.example.vaku.ui.components.VakuSnackbarHost
 import androidx.activity.compose.BackHandler
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
-import com.example.vaku.data.startup.AppStartup
-import com.example.vaku.ui.splash.SplashPhase
-import com.example.vaku.ui.splash.VakuSplash
+import com.example.vaku.app.startup.AppStartup
+import com.example.vaku.feature.splash.SplashPhase
+import com.example.vaku.feature.splash.VakuSplash
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.fadeIn
@@ -45,25 +45,27 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
-import com.example.vaku.data.PhotoHashIndexer
-import com.example.vaku.ui.navigation.Screen
-import com.example.vaku.ui.presentation.auth_screens.SignInScreen
-import com.example.vaku.ui.presentation.auth_screens.SignUpScreen
-import com.example.vaku.ui.presentation.auth_screens.WelcomeScreen
-import com.example.vaku.ui.presentation.auth_screens.ForgotPasswordScreen
-import com.example.vaku.ui.presentation.common.NavTab
-import com.example.vaku.ui.presentation.common.VakuBottomBar
-import com.example.vaku.ui.presentation.home_screen.HomeScreen
-import com.example.vaku.ui.presentation.collections_screen.CollectionsScreen
-import com.example.vaku.ui.presentation.collections_screen.UploadScreen
-import com.example.vaku.ui.presentation.profile_screen.ProfileScreen
-import com.example.vaku.ui.presentation.search_screen.SearchScreen
-import com.example.vaku.ui.navigation.vakuEnter
-import com.example.vaku.ui.navigation.vakuExit
-import com.example.vaku.ui.navigation.vakuPopEnter
-import com.example.vaku.ui.navigation.vakuPopExit
-import com.example.vaku.ui.presentation.common.SelectionBadgeDriver
-import com.example.vaku.ui.presentation.common.ThemeRevealHost
+import com.example.vaku.feature.hashing.PhotoHashIndexer
+import com.example.vaku.app.navigation.Screen
+import com.example.vaku.feature.auth.SignInScreen
+import com.example.vaku.feature.auth.SignUpScreen
+import com.example.vaku.feature.auth.WelcomeScreen
+import com.example.vaku.feature.auth.ForgotPasswordScreen
+import com.example.vaku.ui.components.NavTab
+import com.example.vaku.ui.components.VakuBottomBar
+import com.example.vaku.feature.upload.rememberUploadTabStatus
+import com.example.vaku.feature.upload.JobStatus
+import com.example.vaku.feature.home.HomeScreen
+import com.example.vaku.feature.collections.CollectionsScreen
+import com.example.vaku.feature.upload.UploadScreen
+import com.example.vaku.feature.profile.ProfileScreen
+import com.example.vaku.feature.search.SearchScreen
+import com.example.vaku.app.navigation.vakuEnter
+import com.example.vaku.app.navigation.vakuExit
+import com.example.vaku.app.navigation.vakuPopEnter
+import com.example.vaku.app.navigation.vakuPopExit
+import com.example.vaku.ui.selection.SelectionBadgeDriver
+import com.example.vaku.ui.components.ThemeRevealHost
 import com.example.vaku.ui.theme.VakuTheme
 import dagger.Lazy
 import dagger.hilt.android.AndroidEntryPoint
@@ -71,7 +73,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.withContext
 import androidx.compose.runtime.withFrameNanos
-import com.example.vaku.data.startup.StartupState
+import com.example.vaku.app.startup.StartupState
 import dev.chrisbanes.haze.rememberHazeState
 import kotlinx.coroutines.flow.filter
 import javax.inject.Inject
@@ -248,6 +250,11 @@ class MainActivity : FragmentActivity() {
                     destination?.hierarchy?.any { it.hasRoute(screen::class) } == true
                 }
 
+                // The Upload tab shows the upload (liquid orb); while photos are checked it is dimmed (uploads are locked)
+                val uploadState by mainViewModel.uploadState.collectAsStateWithLifecycle()
+                val checkingPhotos by mainViewModel.checkingPhotos.collectAsStateWithLifecycle()
+                val uploadTabStatus = rememberUploadTabStatus(uploadState)
+
                 val snackbarHostState = remember { SnackbarHostState() }
 
                 LaunchedEffect(Unit) {
@@ -258,7 +265,7 @@ class MainActivity : FragmentActivity() {
                 }
 
                 // One fade for every selection badge on screen; Home and Collections both hide the tab bar while selecting
-                SelectionBadgeDriver(selecting = com.example.vaku.ui.presentation.common.BottomBarVisibility.hidden)
+                SelectionBadgeDriver(selecting = com.example.vaku.ui.selection.BottomBarVisibility.hidden)
 
                 // Hosts the circular dark/light reveal started by the toggle on the Profile screen
                 ThemeRevealHost(Modifier.fillMaxSize()) {
@@ -268,7 +275,7 @@ class MainActivity : FragmentActivity() {
                         bottomBar = {
                             // Slides away while photos are selected: the selection bar takes its place
                             androidx.compose.animation.AnimatedVisibility(
-                                visible = showBottomBar && !com.example.vaku.ui.presentation.common.BottomBarVisibility.hidden,
+                                visible = showBottomBar && !com.example.vaku.ui.selection.BottomBarVisibility.hidden,
                                 // Drops away quickly when the selection bar takes over, and comes back once it has left
                                 enter = androidx.compose.animation.slideInVertically(
                                     androidx.compose.animation.core.tween(
@@ -297,6 +304,17 @@ class MainActivity : FragmentActivity() {
                                         }
                                     },
                                     isDark = dark,
+                                    uploadStatus = uploadTabStatus,
+                                    uploadDimmed = checkingPhotos && isAuthenticated,
+                                    onUploadPauseResume = {
+                                        uploadState.active?.let { job ->
+                                            if (job.status == JobStatus.Paused) mainViewModel.resumeUpload(job.id)
+                                            else mainViewModel.pauseUpload(job.id)
+                                        }
+                                    },
+                                    onUploadCancel = {
+                                        uploadState.active?.let { mainViewModel.cancelUpload(it.id) }
+                                    },
                                 )
                             }
                         },
@@ -411,7 +429,9 @@ class MainActivity : FragmentActivity() {
                                 SearchScreen(
                                     hazeState = hazeState,
                                     dark = dark,
-                                    onBack = { navController.popBackStack() }
+                                    onBack = { navController.popBackStack() },
+                                    // This block's receiver is the screen's AnimatedContentScope: Search animates itself with it
+                                    transition = transition,
                                 )
                             }
 

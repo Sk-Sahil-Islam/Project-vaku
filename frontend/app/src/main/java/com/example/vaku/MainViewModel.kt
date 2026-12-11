@@ -3,9 +3,11 @@ package com.example.vaku
 import androidx.compose.runtime.Immutable
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.example.vaku.common.Resource
-import com.example.vaku.data.PrivacyRepository
-import com.example.vaku.data.UploadManager
+import com.example.vaku.core.common.Resource
+import com.example.vaku.feature.hashing.PhotoHashIndexer
+import com.example.vaku.domain.repository.PrivacyRepository
+import com.example.vaku.feature.upload.UploadManager
+import com.example.vaku.feature.upload.UploadState
 import com.example.vaku.data.pref.VakuPref
 import com.example.vaku.di.AuthState
 import com.example.vaku.di.AuthStateManager
@@ -32,6 +34,7 @@ class MainViewModel @Inject constructor(
     private val authRepository: AuthRepository,
     private val uploads: UploadManager,
     private val privacy: PrivacyRepository,
+    indexer: PhotoHashIndexer,
 ) : ViewModel() {
 
     private val ready = MutableStateFlow(false)
@@ -64,6 +67,20 @@ class MainViewModel @Inject constructor(
         .map { it.running }
         .distinctUntilChanged()
         .stateIn(viewModelScope, SharingStarted.Eagerly, false)
+
+    /** The upload queue. The bottom bar's Upload tab shows it (liquid orb). */
+    val uploadState: StateFlow<UploadState> = uploads.state
+
+    /** True while photos are being hashed / checked with the server. Uploading is locked then. */
+    val checkingPhotos: StateFlow<Boolean> = indexer.progress
+        .map { it.running }
+        .distinctUntilChanged()
+        .stateIn(viewModelScope, SharingStarted.Eagerly, false)
+
+    // Pause / resume / cancel the active upload from the Upload tab (long-press)
+    fun pauseUpload(jobId: Long) = uploads.pause(jobId)
+    fun resumeUpload(jobId: Long) = uploads.resume(jobId)
+    fun cancelUpload(jobId: Long) = uploads.cancel(jobId)
 
     init {
         // A sign-out that couldn't reach the server earlier: finish it now

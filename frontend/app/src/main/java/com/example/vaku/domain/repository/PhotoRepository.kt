@@ -1,6 +1,6 @@
 package com.example.vaku.domain.repository
 
-import com.example.vaku.common.Resource
+import com.example.vaku.core.common.Resource
 import com.example.vaku.data.remote.dto.image.ImageEncodeResponse
 import com.example.vaku.data.remote.dto.image.SearchImagesResponse
 import kotlinx.coroutines.flow.Flow
