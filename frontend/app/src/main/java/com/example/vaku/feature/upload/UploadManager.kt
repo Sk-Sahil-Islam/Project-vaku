@@ -1,10 +1,8 @@
 package com.example.vaku.feature.upload
 
-import android.content.ContentResolver
 import android.content.Context
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
-import android.net.Uri
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
@@ -45,11 +43,8 @@ import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.MediaType.Companion.toMediaTypeOrNull
 import okhttp3.MultipartBody
-import okhttp3.RequestBody
 import okhttp3.RequestBody.Companion.toRequestBody
-import okio.BufferedSink
 import okio.source
-import java.io.IOException
 import java.util.Collections
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
@@ -265,9 +260,9 @@ class UploadManager @Inject constructor(
 
     /** Adds one job. Photos that are already queued / uploading are skipped. */
     fun enqueue(label: String, images: List<MediaImage>) {
-        if (images.isEmpty()) { announce("Nothing to upload"); return }
+        if (images.isEmpty()) { announce("Nothing to add"); return }
         if (authStateManager.authState.value !is AuthState.Authenticated) {
-            announce("Log in to upload your photos"); return
+            announce("Log in to use Vaku Search"); return
         }
         val distinct = images.distinctBy { it.id }
         val startsWaiting = !networkLooksOk()
@@ -289,7 +284,7 @@ class UploadManager @Inject constructor(
         }
         val data = created
         val skipped = distinct.size - (data?.pending?.size ?: 0)
-        if (skipped > 0) announce("Skipped $skipped already uploading")
+        if (skipped > 0) announce("Skipped $skipped already in progress")
         if (data != null) {
             // Saved first, so a kill right after the tap still keeps the job
             persist {
@@ -324,10 +319,10 @@ class UploadManager @Inject constructor(
         } ?: return
         persist { queueDao.deleteJob(jobId) }
         schedulePrune()
-        announce("Upload cancelled · ${count(removed.job.done)} uploaded")
+        announce("Cancelled · ${count(removed.job.done)} ready")
     }
 
-    fun cancelAll() = clearAll("Uploads cancelled")
+    fun cancelAll() = clearAll("Vaku Search cancelled")
 
     /**
      * The user hid or deleted these photos: they must not be uploaded any more.
@@ -645,7 +640,7 @@ class UploadManager @Inject constructor(
         } catch (e: CancellationException) {
             throw e   // cancel() / clearAll() already removed the job; a stopped worker keeps it saved
         } catch (e: Exception) {
-            errorRef.compareAndSet(null, e.message ?: "Upload failed")
+            errorRef.compareAndSet(null, e.message ?: "Couldn't add the photo")
         }
 
         val error = errorRef.get()
@@ -655,7 +650,7 @@ class UploadManager @Inject constructor(
         if (error == null && transientRef.get() && last.pending.isNotEmpty()) {
             if (!waitingAnnounced) {
                 waitingAnnounced = true
-                announce("Can't reach the server right now. Uploads will continue automatically.")
+                announce("Can't reach the server right now. Vaku Search will continue automatically.")
             }
             return JobResult.Waiting
         }
@@ -671,9 +666,9 @@ class UploadManager @Inject constructor(
         val job = last.job
         announce(
             when {
-                error != null -> "Uploaded ${job.done} of ${job.total} · $error"
-                failures.isEmpty() -> "Uploaded ${count(job.done)}"
-                else -> "Uploaded ${count(job.done)} · ${failures.size} failed"
+                error != null -> "${job.done} of ${job.total} ready · $error"
+                failures.isEmpty() -> "${count(job.done)} ready to search"
+                else -> "${count(job.done)} ready · ${failures.size} failed"
             }
         )
         if (failures.isNotEmpty()) showFailureToast(failures.toList())
@@ -728,7 +723,7 @@ class UploadManager @Inject constructor(
                 val sendable = ArrayList<Pair<MediaImage, String>>(prepared.size)
                 val fileParts = ArrayList<MultipartBody.Part>(prepared.size)
                 for ((img, hash, part) in prepared) {
-                    if (part == null) failures += Failure(img.name, "Unsupported format or too large to upload")
+                    if (part == null) failures += Failure(img.name, "Couldn't read this photo")
                     else { sendable += img to hash; fileParts += part }
                 }
 
@@ -765,7 +760,7 @@ class UploadManager @Inject constructor(
                             }
                             else -> {
                                 Log.w(TAG, "Server said '${r.status}' for ${img.name}: ${r.message}")
-                                failures += Failure(img.name, r.message?.takeIf { it.isNotBlank() } ?: "Upload failed")
+                                failures += Failure(img.name, r.message?.takeIf { it.isNotBlank() } ?: "Couldn't add the photo")
                             }
                         }
                     }
@@ -882,7 +877,7 @@ class UploadManager @Inject constructor(
             val error = failure ?: return SendOutcome.Ok(results.orEmpty())
 
             attempt++
-            val message = error.message ?: "Upload failed"
+            val message = error.message ?: "Couldn't add the photo"
             if (!error.isRetryable) return SendOutcome.Failed(message, retryable = false)
             if (attempt >= MAX_ATTEMPTS) return SendOutcome.Failed(message, retryable = true)
 
@@ -903,36 +898,22 @@ class UploadManager @Inject constructor(
     private fun showFailureToast(failures: List<Failure>) {
         val lines = failures.take(MAX_TOAST_LINES).joinToString("\n") { "• ${it.name}: ${it.reason}" }
         val more = if (failures.size > MAX_TOAST_LINES) "\n…and ${failures.size - MAX_TOAST_LINES} more" else ""
-        val text = "Couldn't upload ${count(failures.size)}:\n$lines$more"
+        val text = "Couldn't add ${count(failures.size)}:\n$lines$more"
         Handler(Looper.getMainLooper()).post { Toast.makeText(context, text, Toast.LENGTH_LONG).show() }
     }
 
     /**
-     * Uploads a small JPEG copy. The hash sent with it is still the ORIGINAL file's hash.
-     * Null = the photo can't be sent: it couldn't be shrunk and the original is something the server refuses.
+     * Sends only a small JPEG copy, never the original file (which can carry location data).
+     * The hash sent with it is still the ORIGINAL file's hash. Null = the photo couldn't be shrunk, so it is skipped.
      */
     private fun toFilePart(image: MediaImage): MultipartBody.Part? {
-        val resolver = context.contentResolver
-        val small = ImageDownscaler.toJpeg(resolver, image.uri)
+        val small = ImageDownscaler.toJpeg(context.contentResolver, image.uri) ?: return null
+        // The copy is a JPEG, so the name must say so for the server. The "<id>_" prefix is kept.
         val extension = image.name.substringAfterLast('.', "").lowercase()
-
-        val body: RequestBody = if (small != null) {
-            small.toRequestBody("image/jpeg".toMediaType())
-        } else {
-            // Couldn't decode on the phone: the original bytes are only worth sending if the server accepts them
-            if (extension !in SERVER_EXTENSIONS || image.size > MAX_SERVER_FILE_BYTES) return null
-            UriRequestBody(resolver, image.uri, resolver.getType(image.uri) ?: "image/jpeg")
-        }
-
-        // The server only accepts jpg/jpeg/png/webp/bmp names, so a downscaled HEIC
-        // (for example) must be renamed. The "<id>_" prefix is kept.
-        val name = if (small != null && extension !in SERVER_EXTENSIONS) {
-            "${image.name.substringBeforeLast('.')}.jpg"
-        } else {
-            image.name
-        }
-
-        return MultipartBody.Part.createFormData(FILE_FIELD, "${image.id}_$name", body)
+        val name = if (extension in SERVER_EXTENSIONS) image.name else "${image.name.substringBeforeLast('.')}.jpg"
+        return MultipartBody.Part.createFormData(
+            FILE_FIELD, "${image.id}_$name", small.toRequestBody("image/jpeg".toMediaType()),
+        )
     }
 
     private fun toHashPart(sha256: String): MultipartBody.Part =
@@ -971,26 +952,5 @@ class UploadManager @Inject constructor(
         private const val HASH_FIELD = "hashes"
         private val SERVER_EXTENSIONS = setOf("jpg", "jpeg", "png", "webp", "bmp")
 
-        /** The server's per-file limit (MAX_FILE_SIZE in images.py). */
-        private const val MAX_SERVER_FILE_BYTES = 10L * 1024 * 1024
-    }
-}
-
-private class UriRequestBody(
-    private val resolver: ContentResolver,
-    private val uri: Uri,
-    private val mime: String,
-) : RequestBody() {
-    override fun contentType() = mime.toMediaTypeOrNull()
-
-    private val size: Long = runCatching {
-        resolver.openAssetFileDescriptor(uri, "r")?.use { it.length }
-    }.getOrNull()?.takeIf { it >= 0 } ?: -1L
-
-    override fun contentLength() = size
-
-    override fun writeTo(sink: BufferedSink) {
-        val input = resolver.openInputStream(uri) ?: throw IOException("Can't open $uri")
-        input.use { sink.writeAll(it.source()) }
     }
 }

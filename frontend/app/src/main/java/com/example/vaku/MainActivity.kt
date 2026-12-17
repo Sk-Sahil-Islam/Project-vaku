@@ -1,5 +1,8 @@
 package com.example.vaku
 
+import kotlinx.coroutines.flow.first
+import androidx.lifecycle.compose.LifecycleEventEffect
+import androidx.lifecycle.Lifecycle
 import com.example.vaku.ui.components.VakuSnackbarHost
 import androidx.activity.compose.BackHandler
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
@@ -60,6 +63,7 @@ import com.example.vaku.feature.collections.CollectionsScreen
 import com.example.vaku.feature.upload.UploadScreen
 import com.example.vaku.feature.profile.ProfileScreen
 import com.example.vaku.feature.search.SearchScreen
+import com.example.vaku.feature.vakusearch.VakuSearchScreen
 import com.example.vaku.app.navigation.vakuEnter
 import com.example.vaku.app.navigation.vakuExit
 import com.example.vaku.app.navigation.vakuPopEnter
@@ -216,11 +220,15 @@ class MainActivity : FragmentActivity() {
                     }
                 }
 
+                LifecycleEventEffect(Lifecycle.Event.ON_START) { mainViewModel.verifySession() }
+
                 // Signed out (or token expired) after being logged in -> back to Log in
                 var wasAuthenticated by remember { mutableStateOf<Boolean?>(null) }
                 LaunchedEffect(session?.isAuthenticated) {
                     val now = session?.isAuthenticated ?: return@LaunchedEffect
                     if (wasAuthenticated == true && !now) {
+                        // The startup check can finish while the splash is still up: wait until the screens exist
+                        navController.currentBackStackEntryFlow.first()
                         navController.navigate(Screen.LoginScreen) {
                             popUpTo(0) { inclusive = true }
                             launchSingleTop = true
@@ -244,7 +252,7 @@ class MainActivity : FragmentActivity() {
                 val tabs = listOf(
                     NavTab(Screen.HomeScreen, "Home", R.drawable.avd_nav_home),
                     NavTab(Screen.PrivacyScreen, "Collections", R.drawable.avd_nav_collections),
-                    NavTab(Screen.UploadScreen, "Upload", R.drawable.avd_nav_upload),
+                    NavTab(Screen.UploadScreen, "Vaku", R.drawable.avd_nav_vaku_search),
                 )
                 val showBottomBar = tabs.any { (screen, _, _) ->
                     destination?.hierarchy?.any { it.hasRoute(screen::class) } == true
@@ -455,6 +463,18 @@ class MainActivity : FragmentActivity() {
                                     contentPadding = innerPadding,
                                     onLogin = goToLogin,
                                     onSignUp = goToSignUp,
+                                    onSearchClick = {
+                                        navController.navigate(Screen.VakuSearchScreen) { launchSingleTop = true }
+                                    },
+                                )
+                            }
+
+                            composable<Screen.VakuSearchScreen> {
+                                VakuSearchScreen(
+                                    hazeState = hazeState,
+                                    dark = dark,
+                                    onBack = { navController.popBackStack() },
+                                    onLogin = goToLogin,
                                 )
                             }
 

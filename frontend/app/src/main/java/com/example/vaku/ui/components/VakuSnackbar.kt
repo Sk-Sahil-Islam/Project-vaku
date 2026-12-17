@@ -51,7 +51,7 @@ private enum class Tone { Success, Error, Info }
 private fun toneOf(message: String): Tone {
     val m = message.lowercase().replace('’', '\'')
     val bad = listOf("couldn't", "can't", "isn't", "wasn't", "failed", "error", "unable", "not available", "went wrong", "denied", "needs ")
-    val good = listOf("uploaded", "saved", "added", "moved", "copied", "restored", "created", "deleted", "removed", "hidden", "updated", "renamed", "done", "pinned", "shared", "signed in", "finished")
+    val good = listOf(" ready", "saved", "added", "moved", "copied", "restored", "created", "deleted", "removed", "hidden", "updated", "renamed", "done", "pinned", "shared", "signed in", "finished")
     return when {
         bad.any { it in m } -> Tone.Error
         good.any { it in m } -> Tone.Success

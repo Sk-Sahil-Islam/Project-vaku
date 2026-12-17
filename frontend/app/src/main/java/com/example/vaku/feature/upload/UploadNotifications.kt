@@ -55,7 +55,7 @@ class UploadNotifications @Inject constructor(
                 }
             )
             append("$processed of ${s.total}")
-            if (s.jobs.size > 1) append(" · ${s.jobs.size} uploads")
+            if (s.jobs.size > 1) append(" · ${s.jobs.size} batches")
         }
         val open = context.packageManager.getLaunchIntentForPackage(context.packageName)?.let {
             PendingIntent.getActivity(context, 0, it, PendingIntent.FLAG_IMMUTABLE)
@@ -66,8 +66,8 @@ class UploadNotifications @Inject constructor(
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
         return NotificationCompat.Builder(context, CHANNEL_ID)
-            .setSmallIcon(R.drawable.rounded_cloud_upload_24)
-            .setContentTitle("Uploading photos")
+            .setSmallIcon(R.drawable.rounded_vaku_search_24)
+            .setContentTitle("Getting photos ready")
             .setContentText(text)
             .setOnlyAlertOnce(true)
             .setOngoing(true)

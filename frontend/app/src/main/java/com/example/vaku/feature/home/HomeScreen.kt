@@ -680,20 +680,20 @@ fun HomeScreen(
             SelectionAction.Strip -> RemoveMetadataDialog(
                 count = ids.size,
                 dark = false,
-                onConfirm = { keepDate ->
+                onConfirm = {
                     close()
                     val chosen = state.photos.filter { it.id in ids }
                     viewModel.clearSelection()
-                    metadata.run(chosen, MetaEdit(strip = StripOptions(keepDate)))
+                    metadata.run(chosen, MetaEdit(strip = StripOptions()))
                 },
                 onDismiss = close,
             )
             SelectionAction.Upload -> ConfirmDialog(
-                iconRes = R.drawable.rounded_cloud_upload_24,
-                title = "Upload $what?",
-                message = "They will be sent to your Vaku account.",
-                note = "Hidden photos, photos in albums you left out, and ones already uploaded or uploading are skipped.",
-                confirmLabel = "Upload",
+                iconRes = R.drawable.rounded_vaku_search_24,
+                title = "Add $what to Vaku Search?",
+                message = "Find them just by describing them. Works online, and Vaku never saves your photos.",
+                note = "Hidden photos, photos in albums you left out, and ones already added or in progress are skipped.",
+                confirmLabel = "Add",
                 onConfirm = { close(); uploadSelected(ids) },
                 onDismiss = close,
             )
@@ -709,7 +709,7 @@ fun HomeScreen(
             SelectionAction.Hide -> ConfirmDialog(
                 iconRes = R.drawable.rounded_visibility_off_24,
                 title = "Hide $what?",
-                message = if (isSignedIn) "They will disappear from your gallery and search, and won't be uploaded."
+                message = if (isSignedIn) "They will disappear from your gallery and search, and won't be added to Vaku Search."
                 else "They will disappear from your gallery.",
                 note = "To unhide them later, open Collections → Hidden (you'll unlock it with your fingerprint, face or screen lock), select them and tap Unhide.",
                 confirmLabel = "Hide",
@@ -957,6 +957,7 @@ fun HomeScreen(
                 val chosen = remember(state.photos, state.selectedIds) { state.photos.filter { it.id in state.selectedIds } }
                 SelectionMenu(
                     photos = chosen,
+                    metadata = metadata,
                     isDark = dark,
                     size = menuSize,
                     onMessage = { notify(it) },

@@ -1,5 +1,6 @@
 package com.example.vaku.feature.upload
 
+import com.example.vaku.feature.vakusearch.PendingVakuQuery
 import com.example.vaku.ui.components.VakuSnackbarHost
 import androidx.activity.compose.BackHandler
 import androidx.annotation.DrawableRes
@@ -53,10 +54,13 @@ import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
@@ -75,6 +79,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -82,8 +87,12 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onSizeChanged
@@ -109,8 +118,8 @@ import com.example.vaku.ui.components.MediaThumbnail
 import com.example.vaku.ui.components.NameDialog
 import com.example.vaku.feature.upload.UploadingOverlay
 import com.example.vaku.ui.selection.rememberMediaDeleter
-import com.example.vaku.ui.theme.Mint
-import com.example.vaku.ui.theme.Sky
+import com.example.vaku.ui.theme.onSuccess
+import com.example.vaku.ui.theme.success
 import android.content.Intent
 import android.provider.Settings
 import android.view.WindowManager
@@ -136,11 +145,10 @@ import dev.chrisbanes.haze.hazeSource
 import kotlinx.coroutines.launch
 import com.example.vaku.feature.collections.AlbumDetailUi
 import com.example.vaku.feature.collections.AlbumTile
+import com.example.vaku.feature.collections.AlbumUi
 import com.example.vaku.feature.collections.CollectionsViewModel
-import com.example.vaku.feature.collections.GuestSearchCard
 import com.example.vaku.feature.collections.HazeBackdrop
 import com.example.vaku.feature.collections.HeaderContainer
-import com.example.vaku.feature.collections.OnNavyButtonText
 import com.example.vaku.feature.collections.Reveal
 import com.example.vaku.feature.collections.SectionHeader
 import com.example.vaku.feature.collections.SummaryCard
@@ -159,6 +167,7 @@ fun UploadScreen(
     contentPadding: PaddingValues,
     onLogin: () -> Unit,
     onSignUp: () -> Unit,
+    onSearchClick: () -> Unit = {},
     viewModel: CollectionsViewModel = hiltViewModel(),
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -180,14 +189,18 @@ fun UploadScreen(
     LaunchedEffect(Unit) { viewModel.uploadEvents.collect { notify(it) } }
 
     val detail = state.detail
+    // The album list has its own screen, so the main one stays uncluttered
+    var albumsOpen by rememberSaveable { mutableStateOf(false) }
+    var aboutOpen by rememberSaveable { mutableStateOf(false) }
     val context = LocalContext.current
 
-    // Back: clear the chosen photos first, then leave the album, then leave album-selection mode
-    BackHandler(enabled = detail != null || state.albumSelectionMode) {
+    // Back: clear the chosen photos, leave the album, leave album selection, then leave the album list
+    BackHandler(enabled = detail != null || state.albumSelectionMode || albumsOpen) {
         when {
             detail != null && detail.selectedIds.isNotEmpty() -> viewModel.clearPhotoSelection()
             detail != null -> viewModel.closeAlbum()
-            else -> viewModel.clearAlbumSelection()
+            state.albumSelectionMode -> viewModel.clearAlbumSelection()
+            else -> albumsOpen = false
         }
     }
     DisposableEffect(Unit) {
@@ -243,82 +256,49 @@ fun UploadScreen(
                 Modifier.align(Alignment.BottomCenter).padding(bottom = bottomInset).padding(16.dp),
             )
         }
-    } else Box(Modifier.fillMaxSize()) {
+    } else if (albumsOpen && isSignedIn) Box(Modifier.fillMaxSize()) {
         HazeBackdrop(hazeState, dark) {
             LazyVerticalGrid(
-                state = scrollMemory.grid("upload"),
-                columns = GridCells.Fixed(2),
+                state = scrollMemory.grid("upload_albums"),
+                columns = GridCells.Fixed(1),
                 modifier = Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(
-                    start = 16.dp,
-                    end = 16.dp,
-                    top = headerHeight + 4.dp,
+                    start = 20.dp,
+                    end = 20.dp,
+                    top = headerHeight + 8.dp,
                     bottom = bottomInset + 24.dp + if (selected.isNotEmpty()) 130.dp else 0.dp,
                 ),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                item(key = "summary", span = { GridItemSpan(maxLineSpan) }) {
-                    Reveal(shown, 0) {
-                        if (isSignedIn) {
-                            SummaryCard(
-                                modifier = Modifier.padding(top = 4.dp),
-                                state = state,
-                                onUploadPending = viewModel::uploadPending,
-                            )
-                        } else {
-                            GuestSearchCard(onLogin = onLogin, onSignUp = onSignUp, modifier = Modifier.padding(top = 4.dp))
-                        }
-                    }
+                item(key = "hint") {
+                    Text(
+                        if (selecting) "Tap albums to select them" else "Press and hold to select whole albums",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                 }
-
-                item(key = "about", span = { GridItemSpan(maxLineSpan) }) { Reveal(shown, 60) { UploadInfoCard() } }
-
-                if (state.upload.jobs.isNotEmpty()) {
-                    item(key = "upload_queue", span = { GridItemSpan(maxLineSpan) }) {
-                        UploadQueueCard(
-                            jobs = state.upload.jobs,
-                            onPause = viewModel::pauseJob,
-                            onResume = viewModel::resumeJob,
-                            onCancel = viewModel::cancelJob,
-                        )
-                    }
-                }
-
-                if (isSignedIn) {
-                    item(key = "albums_title", span = { GridItemSpan(maxLineSpan) }) {
-                        Box(Modifier.padding(top = 10.dp)) {
-                            SectionHeader(
-                                "Albums to include",
-                                if (selecting) "Tap albums to select them"
-                                else "Tap an album to pick photos · press and hold to select the whole album",
-                            )
-                        }
-                    }
-                    items(deviceAlbums, key = { it.id }) { album ->
-                        AlbumTile(
-                            album = album,
-                            selecting = selecting,
-                            selected = album.id in state.selectedAlbumIds,
-                            showSyncUi = true,
-                            // tap: pick single photos inside the album (or toggle it while selecting albums)
-                            onClick = {
-                                if (selecting) viewModel.toggleAlbumSelected(album.id)
-                                else viewModel.openAlbum(album.id)
-                            },
-                            // press and hold: select the whole album
-                            onLongClick = {
-                                if (selecting) viewModel.toggleAlbumSelected(album.id)
-                                else viewModel.startAlbumSelection(album.id)
-                            },
-                            onToggleVisible = { include ->
-                                viewModel.setAlbumsIncluded(setOf(album.id), include)
-                                notify(
-                                    if (include) "“${album.name}” is included again" else "“${album.name}” is not included",
-                                ) { viewModel.setAlbumsIncluded(setOf(album.id), !include) }
-                            },
-                        )
-                    }
+                items(deviceAlbums, key = { it.id }) { album ->
+                    AlbumRow(
+                        album = album,
+                        selecting = selecting,
+                        selected = album.id in state.selectedAlbumIds,
+                        // tap: pick single photos inside the album (or toggle it while selecting albums)
+                        onClick = {
+                            if (selecting) viewModel.toggleAlbumSelected(album.id)
+                            else viewModel.openAlbum(album.id)
+                        },
+                        // press and hold: select the whole album
+                        onLongClick = {
+                            if (selecting) viewModel.toggleAlbumSelected(album.id)
+                            else viewModel.startAlbumSelection(album.id)
+                        },
+                        onInclude = { include ->
+                            viewModel.setAlbumsIncluded(setOf(album.id), include)
+                            notify(
+                                if (include) "“${album.name}” is included again" else "“${album.name}” is not included",
+                            ) { viewModel.setAlbumsIncluded(setOf(album.id), !include) }
+                        },
+                    )
                 }
             }
         }
@@ -341,15 +321,15 @@ fun UploadScreen(
                         Text("Select all", style = MaterialTheme.typography.labelLarge)
                     }
                 } else {
-                    Column(Modifier.weight(1f)) {
-                        Text("Upload", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.SemiBold)
-                        Text(
-                            "Make your photos searchable",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f),
-                        )
-                    }
-                    if (isSignedIn && deviceAlbums.isNotEmpty()) {
+                    GlassIconButton(R.drawable.rounded_arrow_back_ios_24, "Back", dark, { albumsOpen = false })
+                    Spacer(Modifier.width(12.dp))
+                    Text(
+                        "Albums",
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.weight(1f),
+                    )
+                    if (deviceAlbums.isNotEmpty()) {
                         GlassPill(dark, onClick = { viewModel.startAlbumSelection(null) }) {
                             Text("Select", style = MaterialTheme.typography.labelLarge)
                         }
@@ -367,7 +347,7 @@ fun UploadScreen(
             modifier = Modifier.align(Alignment.BottomCenter),
         ) {
             if (toInclude.isNotEmpty()) BarAction(
-                R.drawable.rounded_cloud_add_24, "Include",
+                R.drawable.rounded_vaku_search_add_24, "Include",
                 onClick = {
                     viewModel.setAlbumsIncluded(toInclude, true)
                     viewModel.clearAlbumSelection()
@@ -375,8 +355,8 @@ fun UploadScreen(
                 },
             )
             if (uploadCount > 0) BarAction(
-                R.drawable.rounded_cloud_upload_24,
-                if (locked) "Checking…" else "Upload",
+                R.drawable.rounded_vaku_search_24,
+                if (locked) "Checking…" else "Add",
                 enabled = !locked,
                 onClick = {
                     viewModel.uploadAlbums(toUpload.map { it.id }.toSet())
@@ -384,7 +364,7 @@ fun UploadScreen(
                 },
             )
             if (toExclude.isNotEmpty()) BarAction(
-                R.drawable.rounded_cloud_off_24, "Leave out",
+                R.drawable.rounded_vaku_search_off_24, "Leave out",
                 onClick = {
                     viewModel.setAlbumsIncluded(toExclude, false)
                     viewModel.clearAlbumSelection()
@@ -397,50 +377,184 @@ fun UploadScreen(
             snackbar,
             Modifier.align(Alignment.BottomCenter).padding(bottom = bottomInset).padding(16.dp),
         )
+    } else Box(Modifier.fillMaxSize()) {
+        // Not HazeBackdrop: that one adds the gradient glow. The header still blurs this box.
+        Box(Modifier.fillMaxSize().hazeSource(state = hazeState).background(MaterialTheme.colorScheme.background)) {
+            ContourBackground()
+            LazyVerticalGrid(
+                state = scrollMemory.grid("upload"),
+                columns = GridCells.Fixed(1),
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(
+                    start = 20.dp,
+                    end = 20.dp,
+                    top = headerHeight + 8.dp,
+                    bottom = bottomInset + 24.dp,
+                ),
+                verticalArrangement = Arrangement.spacedBy(24.dp),
+            ) {
+                item(key = "search") {
+                    Reveal(shown, 0) {
+                        VakuSearchStart(isDark = dark, showExamples = isSignedIn) { query ->
+                            PendingVakuQuery.value = query
+                            onSearchClick()
+                        }
+                    }
+                }
+
+                item(key = "summary") {
+                    Reveal(shown, 60) {
+                        if (isSignedIn) CoverageCard(
+                            state = state,
+                            isDark = dark,
+                            showAdd = !selecting && state.uploadablePhotos > 0,
+                            locked = locked,
+                            onAdd = viewModel::uploadPending,
+                        )
+                        else GuestHowItWorks(onLogin = onLogin, onSignUp = onSignUp)
+                    }
+                }
+
+                if (state.upload.jobs.isNotEmpty()) {
+                    item(key = "upload_queue", span = { GridItemSpan(maxLineSpan) }) {
+                        UploadQueueCard(
+                            jobs = state.upload.jobs,
+                            onPause = viewModel::pauseJob,
+                            onResume = viewModel::resumeJob,
+                            onCancel = viewModel::cancelJob,
+                        )
+                    }
+                }
+
+                if (isSignedIn && deviceAlbums.isNotEmpty()) {
+                    item(key = "choose_albums") {
+                        Reveal(shown, 120) {
+                            ChooseAlbumsRow(deviceAlbums) { albumsOpen = true }
+                        }
+                    }
+                }
+            }
+        }
+
+        HeaderContainer(
+            hazeState = hazeState,
+            modifier = Modifier.align(Alignment.TopCenter).onSizeChanged { headerPx = it.height },
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    "Vaku search",
+                    style = MaterialTheme.typography.headlineMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.weight(1f),
+                )
+                if (isSignedIn) {
+                    GlassIconButton(R.drawable.rounded_info_24, "About Vaku search", dark, { aboutOpen = true })
+                }
+            }
+        }
+
+        VakuSnackbarHost(
+            snackbar,
+            Modifier.align(Alignment.BottomCenter).padding(bottom = bottomInset).padding(16.dp),
+        )
+
+        if (aboutOpen) AboutVakuSearchSheet(onDismiss = { aboutOpen = false })
+    }
+}
+
+/** How search works and what happens to your photos, opened from the info button in the header. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun AboutVakuSearchSheet(onDismiss: () -> Unit) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val scope = rememberCoroutineScope()
+    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
+        Column(
+            Modifier.fillMaxWidth().verticalScroll(rememberScrollState())
+                .padding(start = 20.dp, end = 20.dp, bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(18.dp),
+        ) {
+            Text("How it works", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
+            HowStep(1, "Choose your albums", "Include only the ones you want searchable.")
+            HowStep(2, "Add your photos", "Tap Add and wait while they get ready.")
+            HowStep(3, "Describe a photo", "Use your own words, like “sunset at the beach”.")
+            HorizontalDivider()
+            AboutLine("Your photos are never saved", "Vaku search works online.")
+            AboutLine("This isn’t a backup", "Keep your own copy.")
+            Button(
+                onClick = { scope.launch { sheetState.hide() }.invokeOnCompletion { onDismiss() } },
+                shape = CircleShape,
+                modifier = Modifier.fillMaxWidth().height(48.dp),
+            ) { Text("Got it") }
+        }
+    }
+}
+
+@Composable
+private fun AboutLine(title: String, detail: String) {
+    Column {
+        Text(title, style = MaterialTheme.typography.titleSmall)
+        Text(detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+/** Wide curved lines rising from the lower left corner, like a map. They fade out toward the top. */
+@Composable
+private fun ContourBackground() {
+    val color = MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)
+    // Only its alpha matters: it masks the lines
+    val mask = MaterialTheme.colorScheme.scrim
+    // Offscreen, so the fade below only erases the lines and not the screen behind them
+    Canvas(Modifier.fillMaxSize().graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }) {
+        val spacing = 40.dp.toPx()
+        val line = Stroke(1.2.dp.toPx())
+        var radius = spacing
+        while (radius < size.width * 2.5f) {
+            val radiusY = radius * 1.08f
+            drawOval(
+                color,
+                topLeft = Offset(-radius, size.height - radiusY),
+                size = Size(radius * 2, radiusY * 2),
+                style = line,
+            )
+            radius += spacing
+        }
+        drawRect(
+            Brush.verticalGradient(0.45f to mask.copy(alpha = 0f), 1f to mask),
+            blendMode = BlendMode.DstIn,
+        )
+    }
+}
+
+/** One quiet row that opens the album list, with a few covers stacked at the end. */
+@Composable
+private fun ChooseAlbumsRow(albums: List<AlbumUi>, onClick: () -> Unit) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .heightIn(min = 56.dp)
+            .clip(RoundedCornerShape(16.dp))
+            .clickable(onClick = onClick),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text("Choose albums", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+        Row(horizontalArrangement = Arrangement.spacedBy((-10).dp)) {
+            albums.take(3).forEach { album ->
+                Box(
+                    Modifier
+                        .size(40.dp)
+                        .clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.surfaceVariant)
+                        .border(2.dp, MaterialTheme.colorScheme.background, CircleShape),
+                ) {
+                    album.cover?.let { MediaThumbnail(it, Modifier.fillMaxSize().padding(2.dp).clip(CircleShape)) }
+                }
+            }
+        }
     }
 }
 
 /** Says plainly what uploading is for, and what it is not. */
-@Composable
-private fun UploadInfoCard() {
-    val colors = MaterialTheme.colorScheme
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
-            .border(1.dp, colors.onBackground.copy(0.1f), RoundedCornerShape(16.dp))
-            .background(colors.surfaceVariant)
-            .padding(16.dp),
-        verticalAlignment = Alignment.Top,
-    ) {
-        Box(
-            Modifier.size(40.dp).clip(CircleShape).background(colors.primary.copy(alpha = 0.12f)),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(painterResource(R.drawable.rounded_search_24), null, Modifier.size(20.dp), tint = colors.primary)
-        }
-        Spacer(Modifier.width(12.dp))
-        Column(Modifier.weight(1f)) {
-            Text("Upload for smarter search", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-            Spacer(Modifier.height(2.dp))
-            Text(
-                "Vaku isn't a backup service. Uploading only sends the image data that powers advanced search, " +
-                        "so you can find a photo just by describing it. Vaku doesn't read this data. " +
-                        "To keep your photos safe, use a dedicated backup service.",
-                style = MaterialTheme.typography.bodySmall,
-                color = colors.onSurfaceVariant,
-            )
-        }
-    }
-}
-
-// ───────────────────────────── Pick photos from one album ─────────────────────────────
-
-/**
- * Opens when an album is tapped on the Upload screen. Every photo of the album is shown; photos that can
- * still be uploaded carry a selection circle and can be tapped. Photos that are already uploaded, queued /
- * uploading, or in an album that is left out are shown but can't be chosen.
- */
 @Composable
 private fun AlbumPicker(
     hazeState: HazeState,
@@ -504,7 +618,7 @@ private fun AlbumPicker(
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Text(
-                                "This album is left out, so its photos can't be uploaded.",
+                                "This album is left out, so its photos can't be added.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.weight(1f),
@@ -544,9 +658,9 @@ private fun AlbumPicker(
                     )
                     Text(
                         when {
-                            !album.included -> "Left out of upload"
-                            pending.isEmpty() -> "Everything here is uploaded"
-                            else -> "${plural(pending.size, "photo")} waiting to upload"
+                            !album.included -> "Left out of Vaku Search"
+                            pending.isEmpty() -> "Everything here is ready to search"
+                            else -> "${plural(pending.size, "photo")} not added yet"
                         },
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f),
@@ -578,8 +692,8 @@ private fun AlbumPicker(
             modifier = Modifier.align(Alignment.BottomCenter),
         ) {
             BarAction(
-                R.drawable.rounded_cloud_upload_24,
-                if (locked) "Checking…" else "Upload",
+                R.drawable.rounded_vaku_search_24,
+                if (locked) "Checking…" else "Add",
                 enabled = !locked,
                 onClick = { onUpload(chosen) },
             )
@@ -609,14 +723,14 @@ private fun UploadPickCell(
             MediaThumbnail(photo.uri, Modifier.fillMaxSize().alpha(if (unavailable) 0.4f else 1f), photo.name)
         }
         // Selected: the photo just dims (no shrinking); the circle in the corner shows the selection
-        if (dim > 0f) Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = dim)))
+        if (dim > 0f) Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.scrim.copy(alpha = dim)))
         if (uploading) UploadingOverlay()
         if (uploaded) {
             Box(
-                Modifier.align(Alignment.BottomEnd).padding(6.dp).size(18.dp).clip(CircleShape).background(Mint),
+                Modifier.align(Alignment.BottomEnd).padding(6.dp).size(18.dp).clip(CircleShape).background(MaterialTheme.colorScheme.success),
                 contentAlignment = Alignment.Center,
             ) {
-                Icon(painterResource(R.drawable.rounded_check_24), "Uploaded", Modifier.size(12.dp), tint = OnNavyButtonText)
+                Icon(painterResource(R.drawable.rounded_check_24), "Ready to search", Modifier.size(12.dp), tint = MaterialTheme.colorScheme.onSuccess)
             }
         }
         if (selectable) SelectionBadge(selected, Modifier.align(Alignment.TopStart).padding(6.dp))

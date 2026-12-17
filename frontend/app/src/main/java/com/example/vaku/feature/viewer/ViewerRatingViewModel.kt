@@ -7,7 +7,9 @@ import com.example.vaku.data.pref.VakuPref
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import com.example.vaku.core.util.cleanTags
 import com.example.vaku.core.util.allTagsByUse
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -19,7 +21,7 @@ import javax.inject.Inject
  */
 @HiltViewModel
 class ViewerRatingViewModel @Inject constructor(
-    pref: VakuPref,
+    private val pref: VakuPref,
     private val activity: ActivityRepository,
 ) : ViewModel() {
 
@@ -44,8 +46,23 @@ class ViewerRatingViewModel @Inject constructor(
         .map { allTagsByUse(it) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
+    /** Turns the Profile switch for tags on (used when a word is not a label and the user wants it as a tag). */
+    fun enableTags() {
+        viewModelScope.launch { pref.setTagsEnabled(true) }
+    }
+
     fun setTags(id: Long, tags: List<String>) {
         viewModelScope.launch { activity.setTags(id, tags) }
+    }
+
+    /** Adds [added] to every photo in [ids]; each photo keeps the tags it already has. */
+    fun addTags(ids: Collection<Long>, added: List<String>) {
+        val clean = cleanTags(added)
+        if (clean.isEmpty() || ids.isEmpty()) return
+        viewModelScope.launch {
+            val current = activity.tags.first()          // read fresh, so nothing existing is overwritten
+            ids.forEach { id -> activity.setTags(id, (current[id] ?: emptyList()) + clean) }
+        }
     }
 
     /** Tapping the star that is already the rating clears it, like the iPhone. */

@@ -183,7 +183,7 @@ fun UploadTabOrb(
         }
     }
 
-    val cloudIcon = painterResource(R.drawable.rounded_cloud_upload_24)
+    val cloudIcon = painterResource(R.drawable.rounded_vaku_search_24)
     val backWave = remember { Path() }
     val frontWave = remember { Path() }
 

@@ -26,7 +26,7 @@ class PhotoRepositoryImpl(private val api: VakuApi) : PhotoRepository {
         } catch (e: CancellationException) {
             throw e
         } catch (e: HttpException) {
-            emit(e.toError("An error occurred during image upload"))
+            emit(e.toError("Couldn't add your photos"))
         } catch (e: IOException) {
             // Timeout, connection lost, no network: no answer from the server at all
             emit(Resource.Error(message = e.message ?: "Network error", isNetworkError = true))

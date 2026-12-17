@@ -232,14 +232,14 @@ fun SelectionCountPill(
             .hazeGlass(hazeState, CircleShape, isDark, tintAlpha = selectionGlassAlpha(isDark))
             .clip(CircleShape)
             .clickable(onClick = onClose)
-            .padding(start = 12.dp, end = 16.dp, top = 8.dp, bottom = 8.dp),
+            .padding(start = 10.dp, end = 12.dp, top = 6.dp, bottom = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(
             painterResource(R.drawable.rounded_close_24), "Cancel selection",
-            Modifier.size(18.dp), tint = colors.onSurface,
+            Modifier.size(16.dp), tint = colors.onSurface,
         )
-        Spacer(Modifier.width(8.dp))
+        Spacer(Modifier.width(6.dp))
         RollingNumber(count, MaterialTheme.typography.titleSmall, colors.onSurface)
         Text(" selected", style = MaterialTheme.typography.titleSmall, color = colors.onSurface)
     }
@@ -261,6 +261,8 @@ fun SelectionActionBar(
     fillWidth: Boolean = true,
     leading: (@Composable () -> Unit)? = null,
     trailing: (@Composable () -> Unit)? = null,
+    /** A small pill that hugs its content, centred between the side buttons (the "N selected" bar). */
+    compact: Boolean = false,
     actions: @Composable RowScope.() -> Unit,
 ) {
     AnimatedVisibility(
@@ -285,15 +287,25 @@ fun SelectionActionBar(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 leading?.invoke()
-                Row(
-                    (if (fillWidth) Modifier.weight(1f) else Modifier)
-                        .heightIn(min = SelectionBarHeight)
-                        .hazeGlass(hazeState, CircleShape, isDark, tintAlpha = selectionGlassAlpha(isDark))
-                        .then(if (fillWidth) Modifier else Modifier.padding(horizontal = 18.dp)),
-                    horizontalArrangement = if (fillWidth) Arrangement.SpaceEvenly else Arrangement.spacedBy(10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    content = actions,
-                )
+                if (compact) {
+                    Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
+                        Row(
+                            Modifier.hazeGlass(hazeState, CircleShape, isDark, tintAlpha = selectionGlassAlpha(isDark)),
+                            verticalAlignment = Alignment.CenterVertically,
+                            content = actions,
+                        )
+                    }
+                } else {
+                    Row(
+                        (if (fillWidth) Modifier.weight(1f) else Modifier)
+                            .heightIn(min = SelectionBarHeight)
+                            .hazeGlass(hazeState, CircleShape, isDark, tintAlpha = selectionGlassAlpha(isDark))
+                            .then(if (fillWidth) Modifier else Modifier.padding(horizontal = 18.dp)),
+                        horizontalArrangement = if (fillWidth) Arrangement.SpaceEvenly else Arrangement.spacedBy(10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        content = actions,
+                    )
+                }
                 trailing?.invoke()
             }
         }
@@ -392,12 +404,14 @@ fun SelectionBottomBar(
         modifier = modifier,
         leading = leading,
         trailing = trailing,
+        compact = true,
     ) {
         Row(
             Modifier
+                .height(SelectionBarHeight)
                 .clip(CircleShape)
                 .clickable(onClick = onClear)
-                .padding(horizontal = 16.dp, vertical = 10.dp),
+                .padding(start = 18.dp, end = 22.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Icon(painterResource(R.drawable.rounded_close_24), "Cancel selection", Modifier.size(20.dp), tint = colors.onSurface)

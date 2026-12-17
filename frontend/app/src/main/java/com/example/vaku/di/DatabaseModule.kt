@@ -4,6 +4,9 @@ import android.content.Context
 import androidx.room.Room
 import com.example.vaku.data.local.MIGRATION_1_2
 import com.example.vaku.data.local.PhotoHashDao
+import com.example.vaku.data.local.PHOTO_LABEL_MIGRATION_2_3
+import com.example.vaku.data.local.PhotoLabelDao
+import com.example.vaku.data.local.PhotoLabelDatabase
 import com.example.vaku.data.local.PlaceDao
 import com.example.vaku.data.local.PlaceDatabase
 import com.example.vaku.data.local.UploadQueueDao
@@ -43,4 +46,17 @@ object DatabaseModule {
 
     @Provides
     fun providePlaceDao(db: PlaceDatabase): PlaceDao = db.placeDao()
+
+    // What the on-device image labeler sees in each photo ("beach", "dog"), plus the user's corrections. The labels
+    // can be rebuilt, the corrections cannot: every new version needs a migration.
+    @Provides
+    @Singleton
+    fun providePhotoLabelDatabase(@ApplicationContext context: Context): PhotoLabelDatabase =
+        Room.databaseBuilder(context, PhotoLabelDatabase::class.java, "labels.db")
+            .addMigrations(PHOTO_LABEL_MIGRATION_2_3)
+            .fallbackToDestructiveMigration(true)
+            .build()
+
+    @Provides
+    fun providePhotoLabelDao(db: PhotoLabelDatabase): PhotoLabelDao = db.labelDao()
 }

@@ -5,6 +5,7 @@ import com.example.vaku.data.repository.GalleryRepositoryImpl
 import com.example.vaku.data.repository.MediaRepositoryImpl
 import com.example.vaku.data.repository.MetadataRepositoryImpl
 import com.example.vaku.data.repository.PhotoHashRepositoryImpl
+import com.example.vaku.data.repository.PhotoLabelRepositoryImpl
 import com.example.vaku.data.repository.PlaceRepositoryImpl
 import com.example.vaku.data.repository.PrivacyRepositoryImpl
 import com.example.vaku.domain.repository.ActivityRepository
@@ -12,6 +13,7 @@ import com.example.vaku.domain.repository.GalleryRepository
 import com.example.vaku.domain.repository.MediaRepository
 import com.example.vaku.domain.repository.MetadataRepository
 import com.example.vaku.domain.repository.PhotoHashRepository
+import com.example.vaku.domain.repository.PhotoLabelRepository
 import com.example.vaku.domain.repository.PlaceRepository
 import com.example.vaku.domain.repository.PrivacyRepository
 import dagger.Binds
@@ -43,4 +45,7 @@ abstract class RepositoryModule {
 
     @Binds
     abstract fun bindPhotoHashRepository(impl: PhotoHashRepositoryImpl): PhotoHashRepository
+
+    @Binds
+    abstract fun bindPhotoLabelRepository(impl: PhotoLabelRepositoryImpl): PhotoLabelRepository
 }

@@ -37,6 +37,7 @@ private fun NavBackStackEntry.kind(): Kind = with(destination) {
         hasRoute(Screen.UploadScreen::class) -> Kind.Upload
         hasRoute(Screen.SearchScreen::class) -> Kind.Search
         hasRoute(Screen.ProfileScreen::class) -> Kind.Profile
+        hasRoute(Screen.VakuSearchScreen::class) -> Kind.Profile // opens on top of a tab, like Profile
         hasRoute(Screen.WelcomeScreen::class) -> Kind.Welcome
         hasRoute(Screen.LoginScreen::class) -> Kind.Login
         hasRoute(Screen.SignUpScreen::class) -> Kind.SignUp

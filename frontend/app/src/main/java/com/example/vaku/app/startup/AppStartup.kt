@@ -9,6 +9,7 @@ import com.example.vaku.domain.repository.GalleryRepository
 import com.example.vaku.domain.model.MediaImage
 import com.example.vaku.domain.repository.MediaRepository
 import com.example.vaku.feature.hashing.PhotoHashIndexer
+import com.example.vaku.domain.repository.PhotoLabelRepository
 import com.example.vaku.domain.repository.PlaceRepository
 import com.example.vaku.data.repository.TagSyncManager
 import com.example.vaku.ui.components.ThumbTier
@@ -94,7 +95,8 @@ data class StartupState(
  *  3. hash new/changed photos (PhotoHashIndexer), the work that used to start only after the UI was up
  *  4. decode the first screenful of thumbnails into Coil's memory cache (and warm Android's thumbnail cache)
  *  5. open the network connection to the server (DNS + TLS) so the first real request doesn't pay for it
- *  6. start the places scan (photo locations) in the background
+ *  6. start the places scan (photo locations) and the photo labeling (what the on-device model sees: "beach", "dog")
+ *     in the background
  *
  * Nothing here blocks the app for long: indexing a big library for the first time can take minutes, so it only gets a
  * head start ([INDEX_BUDGET_MS]). After that the splash opens and the indexer carries on in the background exactly as
@@ -107,6 +109,7 @@ class AppStartup @Inject constructor(
     private val gallery: GalleryRepository,
     private val indexer: PhotoHashIndexer,
     private val places: PlaceRepository,
+    private val photoLabels: PhotoLabelRepository,
     private val okHttp: OkHttpClient,
     private val tagSync: TagSyncManager,
 ) {
@@ -146,7 +149,12 @@ class AppStartup @Inject constructor(
             async { runCatching { precomputeLayout(images) }; _state.update { it.copy(layout = 1f) } },
             async { runCatching { preloadThumbnails(images) }; _state.update { it.copy(thumbnails = 1f) } },
             async { runCatching { awaitIndexing(media.images.value.isNotEmpty()) }; _state.update { it.copy(index = 1f) } },
-            async { runCatching { places.start(media.images) }; _state.update { it.copy(warmUp = 1f) } },
+            async {
+                runCatching { places.start(media.images) }
+                // Hidden photos and albums are not part of visibleImages, so they are never analysed
+                runCatching { photoLabels.start(gallery.visibleImages) }
+                _state.update { it.copy(warmUp = 1f) }
+            },
         )
         tasks.awaitAll()
     }

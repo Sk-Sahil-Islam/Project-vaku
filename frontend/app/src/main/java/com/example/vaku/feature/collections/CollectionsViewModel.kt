@@ -50,7 +50,8 @@ enum class Utility(val id: Long, val title: String) {
     Favorites(Long.MIN_VALUE + 4, "Favorites"),
     RecentlyViewed(Long.MIN_VALUE + 5, "Recently Viewed"),
     RecentlyShared(Long.MIN_VALUE + 6, "Recently Shared"),
-    NotUploaded(Long.MIN_VALUE + 7, "Not Uploaded"),
+    AddedToVaku(Long.MIN_VALUE + 9, "Added to Vaku"),
+    NotUploaded(Long.MIN_VALUE + 7, "Not Added"),
     Hidden(HIDDEN_ALBUM_ID, "Hidden"),
     RecentlyDeleted(Long.MIN_VALUE + 8, "Recently Deleted");
 
@@ -88,6 +89,8 @@ data class AlbumUi(
     val isPlace: Boolean = false,
     /** Photos here that can be uploaded NOW: allowed, not uploaded yet and not queued / uploading. */
     val pendingCount: Int = 0,
+    /** Photos of a device album that are already searchable. */
+    val syncedCount: Int = 0,
     /** Shown in the "Pinned" section at the top of Collections. */
     val pinned: Boolean = false,
 ) {
@@ -361,6 +364,7 @@ class CollectionsViewModel @Inject constructor(
         val hiddenPerAlbum = HashMap<Long, Int>()
         val visibleCover = HashMap<Long, Uri>()
         val pendingPerAlbum = HashMap<Long, Int>()
+        val syncedPerAlbum = HashMap<Long, Int>()
         val visible = ArrayList<MediaImage>(s.images.size)
         var hiddenTotal = 0
         var shareable = 0
@@ -374,6 +378,7 @@ class CollectionsViewModel @Inject constructor(
                 continue
             }
             visible.add(img)
+            if (img.id in s.syncedPhotos) syncedPerAlbum[img.albumId] = (syncedPerAlbum[img.albumId] ?: 0) + 1
             if (img.albumId !in visibleCover) visibleCover[img.albumId] = img.uri
             if (img.albumId !in s.excludedAlbums) {
                 shareable++
@@ -402,6 +407,7 @@ class CollectionsViewModel @Inject constructor(
                 a.id, a.name, remaining,
                 pickedCover(a.id) { it.albumId == a.id } ?: visibleCover[a.id],
                 a.id !in s.excludedAlbums, hiddenIn, pendingCount = pendingPerAlbum[a.id] ?: 0,
+                syncedCount = syncedPerAlbum[a.id] ?: 0,
             )
         }
 
@@ -443,6 +449,7 @@ class CollectionsViewModel @Inject constructor(
             Utility.Favorites to visible.filter { it.id in s.favorites },
             Utility.RecentlyViewed to ordered(s.viewed),
             Utility.RecentlyShared to ordered(s.shared),
+            Utility.AddedToVaku to visible.filter { it.id in s.syncedPhotos },
             Utility.NotUploaded to visible.filter { s.canUpload(it) && it.id !in s.syncedPhotos },
             Utility.Hidden to s.images.filter { it.id in s.hiddenPhotos },
             Utility.RecentlyDeleted to s.trashedImages,
@@ -656,7 +663,7 @@ class CollectionsViewModel @Inject constructor(
         viewModelScope.launch {
             val uploaded = uploads.state.value.uploadedIds
             val list = snapshot.first().pendingImages().filter { it.id !in uploaded }
-            if (list.isEmpty()) uploads.announce("Everything is already uploaded")
+            if (list.isEmpty()) uploads.announce("Everything is already added")
             else uploads.enqueue("All waiting photos", list)
         }
     }
@@ -669,7 +676,7 @@ class CollectionsViewModel @Inject constructor(
             val uploaded = uploads.state.value.uploadedIds
             val toUpload = s.images.filter { it.id in ids && s.canUpload(it) && it.id !in s.syncedPhotos && it.id !in uploaded }
             if (toUpload.isEmpty()) {
-                uploads.announce("Nothing to upload. These photos are already uploaded or not allowed to be sent.")
+                uploads.announce("Nothing to add. These photos are already added or left out.")
                 return@launch
             }
             val from = uiState.value.detail?.album?.name
@@ -688,7 +695,7 @@ class CollectionsViewModel @Inject constructor(
             val uploaded = uploads.state.value.uploadedIds
             val toUpload = s.images.filter { it.albumId in albumIds && s.canUpload(it) && it.id !in s.syncedPhotos && it.id !in uploaded }
             if (toUpload.isEmpty()) {
-                uploads.announce("Everything in the selected albums is already uploaded")
+                uploads.announce("Everything in the selected albums is already added")
                 return@launch
             }
             val names = uiState.value.albums.filter { it.id in albumIds }.map { it.name }

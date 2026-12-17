@@ -78,10 +78,10 @@ object AppModule {
     @Singleton
     @Provides
     fun provideAuthAuthenticator(
-        vakuPref: VakuPref,
-        authStateManager: AuthStateManager
+        authStateManager: AuthStateManager,
+        sessionRefresher: SessionRefresher,
     ): AuthAuthenticator =
-        AuthAuthenticator(vakuPref, authStateManager)
+        AuthAuthenticator(authStateManager, sessionRefresher)
 
     /**
      * BODY level is dangerous here: it copies the whole request into memory to print it, which for photo
@@ -215,8 +215,8 @@ class AuthInterceptor @Inject constructor(
 
 // AuthAuthenticator - runs on a 401: refreshes the token once and retries the request
 class AuthAuthenticator @Inject constructor(
-    private val vakuPref: VakuPref,
-    private val authStateManager: AuthStateManager
+    private val authStateManager: AuthStateManager,
+    private val sessionRefresher: SessionRefresher,
 ) : Authenticator {
 
     companion object {
@@ -232,59 +232,9 @@ class AuthAuthenticator @Inject constructor(
             return null
         }
 
-        return synchronized(this) {
-            val currentToken = runBlocking { vakuPref.getAccessToken() }
-            val requestToken = response.request.header(HEADER_AUTHORIZATION)?.removePrefix("$TOKEN_TYPE ")
-
-            if (!currentToken.isNullOrEmpty() && currentToken != requestToken) {
-                return@synchronized response.request.withToken(currentToken)
-            }
-
-            val refreshToken = runBlocking { vakuPref.getRefreshToken() }
-            if (refreshToken.isNullOrEmpty()) {
-                Log.e(TAG, "No refresh token available, logging out")
-                runBlocking { authStateManager.expireSession() }
-                return@synchronized null
-            }
-
-            val refreshed = refreshTokens(refreshToken) ?: return@synchronized null
-            response.request.withToken(refreshed.tokens.accessToken)
-        }
-    }
-
-    /**
-     * Returns the new tokens, or null. The user is only logged out when the server REJECTS the refresh token.
-     * Being offline (or a 5xx) must not log anyone out: the tokens stay and the call simply fails.
-     */
-    private fun refreshTokens(refreshToken: String): AuthResponse? = runBlocking {
-        try {
-            val result = getNewToken(refreshToken)
-            val body = result.body()
-            when {
-                result.isSuccessful && body != null -> {
-                    vakuPref.saveAccessToken(body.tokens.accessToken)
-                    vakuPref.saveRefreshToken(body.tokens.refreshToken)
-                    Log.d(TAG, "Token refreshed successfully")
-                    body
-                }
-                result.code() == 400 || result.code() == 401 || result.code() == 403 -> {
-                    // The server rejected the refresh token: the login is over. Same path as the other cases, so the
-                    // person sees the "session expired" message instead of being dropped at the login screen silently.
-                    authStateManager.expireSession()
-                    null
-                }
-                else -> {
-                    Log.e(TAG, "Refresh failed with server error ${result.code()}, keeping session")
-                    null
-                }
-            }
-        } catch (e: IOException) {
-            Log.w(TAG, "Offline while refreshing the token, keeping session: ${e.message}")
-            null
-        } catch (e: Exception) {
-            Log.e(TAG, "Unexpected error during token refresh: ${e.message}", e)
-            null
-        }
+        val staleToken = response.request.header(HEADER_AUTHORIZATION)?.removePrefix("$TOKEN_TYPE ")
+        val token = runBlocking { sessionRefresher.freshToken(staleToken) } ?: return null
+        return response.request.withToken(token)
     }
 
     private fun responseCount(response: Response): Int {
@@ -296,30 +246,6 @@ class AuthAuthenticator @Inject constructor(
         }
         return count
     }
-
-    // Separate client with no authenticator, so refreshing can't trigger itself. Built ONCE: a new client (with its own
-    // thread pool and connections) for every refresh was wasteful.
-    private val refreshService: AuthApi by lazy {
-        val loggingInterceptor = HttpLoggingInterceptor().apply {
-            level = HttpLoggingInterceptor.Level.BASIC
-        }
-
-        val okHttpClient = OkHttpClient.Builder()
-            .addInterceptor(loggingInterceptor)
-            .connectTimeout(30, TimeUnit.SECONDS)
-            .readTimeout(120, TimeUnit.SECONDS)
-            .build()
-
-        Retrofit.Builder()
-            .baseUrl(Constants.BASE_URL)
-            .addConverterFactory(GsonConverterFactory.create())
-            .client(okHttpClient)
-            .build()
-            .create(AuthApi::class.java)
-    }
-
-    private suspend fun getNewToken(refreshToken: String): retrofit2.Response<AuthResponse> =
-        refreshService.refreshToken(RefreshTokenRequest(refreshToken))
 }
 
 // AuthStateManager - authentication state for the whole app

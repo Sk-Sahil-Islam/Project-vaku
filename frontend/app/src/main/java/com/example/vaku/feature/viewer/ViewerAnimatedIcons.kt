@@ -53,14 +53,14 @@ fun UploadStateIcon(
     hidden: Boolean,
     modifier: Modifier = Modifier,
 ) {
-    val image = AnimatedImageVector.animatedVectorResource(R.drawable.avd_upload_done)
+    val image = AnimatedImageVector.animatedVectorResource(R.drawable.avd_vaku_search_done)
     val tint by animateColorAsState(
         if (synced) Mint else Color.White.copy(alpha = if (dimmed) 0.35f else 1f),
         label = "uploadTint",
     )
     Icon(
         painter = rememberAnimatedVectorPainter(image, atEnd = synced),
-        contentDescription = if (synced) "Uploaded" else "Upload",
+        contentDescription = if (synced) "Ready to search" else "Add to Vaku Search",
         modifier = modifier.alpha(if (hidden) 0f else 1f),
         tint = tint,
     )

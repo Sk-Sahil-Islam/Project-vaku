@@ -8,6 +8,7 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.location.Geocoder
 import android.net.Uri
 import android.os.Build
 import android.provider.MediaStore
@@ -72,6 +73,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.Button
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import kotlinx.coroutines.Job
@@ -158,6 +160,7 @@ import com.example.vaku.feature.metadata.EditInfoDialog
 import com.example.vaku.feature.metadata.EditInfoSection
 import com.example.vaku.feature.metadata.RemoveMetadataDialog
 import com.example.vaku.feature.metadata.rememberMetadataEditor
+import com.example.vaku.feature.search.SCENES
 import com.example.vaku.ui.components.FavoriteButton
 import com.example.vaku.ui.components.Motion
 import com.example.vaku.ui.components.glass
@@ -336,6 +339,7 @@ fun PhotoViewer(
     /** Shows a strip of small previews of every photo along the bottom: tap one to jump to it (used when a day is opened). */
     filmstrip: Boolean = false,
     ratingViewModel: ViewerRatingViewModel = androidx.hilt.navigation.compose.hiltViewModel(),
+    labelsViewModel: ViewerLabelsViewModel = androidx.hilt.navigation.compose.hiltViewModel(),
 ) {
     if (photos.isEmpty()) {
         LaunchedEffect(Unit) { onDismiss() }
@@ -388,9 +392,12 @@ fun PhotoViewer(
     val allTagsByPhoto by ratingViewModel.tags.collectAsStateWithLifecycle()
     val tagSuggestions by ratingViewModel.allTags.collectAsStateWithLifecycle()
     val ratings by ratingViewModel.ratings.collectAsStateWithLifecycle()
+    val photoLabels by labelsViewModel.labels.collectAsStateWithLifecycle()
+    val correctedIds by labelsViewModel.corrected.collectAsStateWithLifecycle()
+    val labelSuggestions by labelsViewModel.allLabels.collectAsStateWithLifecycle()
 
     // Info is loaded only while the panel is open
-    val details by produceState<PhotoDetails?>(initialValue = null, current.id, showInfo) {
+    val details by produceState<PhotoDetails?>(initialValue = null, current.id, current.dateModified, showInfo) {
         value = null
         if (showInfo) value = loadPhotoDetails(context, current)
     }
@@ -545,7 +552,7 @@ fun PhotoViewer(
                         },
                     userScrollEnabled = !zoomed && !showInfo,
                     pageSpacing = 12.dp,
-                    key = { photos[it].id },
+                    key = { photos.getOrNull(it)?.id ?: it },
                 ) { page ->
                     // Carousel depth: the centred photo is full size; the ones beside it are a little smaller and softer, and
                     // lean in towards the centre so the photos read as cards on one shelf. It eases in (nothing happens at the very
@@ -774,7 +781,7 @@ fun PhotoViewer(
                                 Row(Modifier.padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                                     CircularProgressIndicator(Modifier.size(12.dp), color = Color.White, strokeWidth = 1.5.dp)
                                     Spacer(Modifier.width(6.dp))
-                                    Text("Uploading…", color = Mint, style = MaterialTheme.typography.labelMedium)
+                                    Text("Getting ready…", color = Mint, style = MaterialTheme.typography.labelMedium)
                                 }
                             }
                         }
@@ -896,6 +903,16 @@ fun PhotoViewer(
                         tags = allTagsByPhoto[current.id].orEmpty(),
                         tagSuggestions = tagSuggestions,
                         onSaveTags = { ratingViewModel.setTags(current.id, it) },
+                        labels = photoLabels[current.id].orEmpty(),
+                        labelsEdited = current.id in correctedIds,
+                        labelSuggestions = labelSuggestions,
+                        onSaveLabels = { labelsViewModel.setLabels(current.id, it) },
+                        onAddTagInstead = { word ->
+                            // Not a label: it becomes a tag of this photo (and the Tags switch is turned on if it was off)
+                            if (!tagsEnabled) ratingViewModel.enableTags()
+                            ratingViewModel.addTags(listOf(current.id), listOf(word))
+                        },
+                        onResetLabels = { labelsViewModel.reset(current.id) },
                         onClose = { showInfo = false },
                     )
                 }
@@ -927,17 +944,17 @@ fun PhotoViewer(
             ViewerAction.Strip -> RemoveMetadataDialog(
                 count = 1,
                 dark = true,
-                onConfirm = { keepDate ->
+                onConfirm = {
                     close()
-                    metadata.run(listOf(current), MetaEdit(strip = StripOptions(keepDate)))
+                    metadata.run(listOf(current), MetaEdit(strip = StripOptions()))
                 },
                 onDismiss = close,
             )
             ViewerAction.Upload -> ViewerConfirmDialog(
-                iconRes = R.drawable.rounded_cloud_upload_24,
-                title = "Upload this photo?",
-                message = "It will be sent to your Vaku account.",
-                confirmLabel = "Upload",
+                iconRes = R.drawable.rounded_vaku_search_24,
+                title = "Add to Vaku Search?",
+                message = "Find this photo just by describing it. Works online, and Vaku never saves your photos.",
+                confirmLabel = "Add",
                 confirmColor = Mint,
                 confirmTextColor = Color.Black,
                 onConfirm = { close(); onUpload?.invoke(current) },
@@ -956,7 +973,7 @@ fun PhotoViewer(
             ViewerAction.Hide -> ViewerConfirmDialog(
                 iconRes = R.drawable.rounded_visibility_off_24,
                 title = "Hide this photo?",
-                message = if (onUpload != null) "It will disappear from your gallery and search, and it won't be uploaded."
+                message = if (onUpload != null) "It will disappear from your gallery and search, and it won't be added to Vaku Search."
                 else "It will disappear from your gallery.",
                 note = "To unhide it later, open Collections → Hidden (you'll unlock it with your fingerprint, face or screen lock), select the photo and tap Unhide.",
                 confirmLabel = "Hide Photo",
@@ -1143,6 +1160,8 @@ private data class PhotoDetails(
     val settings: String?,
     val software: String?,
     val location: Pair<Double, Double>?,
+    /** Readable place ("Bandra, Maharashtra, India"). Null when the phone has no geocoder or is offline. */
+    val locationName: String?,
 )
 
 private fun formatDateTime(millis: Long): String =
@@ -1249,6 +1268,9 @@ private suspend fun loadPhotoDetails(context: Context, photo: MediaImage): Photo
 
     val w = width
     val h = height
+    // Turn the GPS position into a readable place name (the coordinates themselves are never shown)
+    val locationName: String? = location?.let { (lat, lon) -> reverseGeocode(context, lat, lon) }
+
     val resolution = if (w != null && h != null && w > 0 && h > 0) {
         val mp = w.toLong() * h / 1_000_000.0
         if (mp >= 0.1) String.format(Locale.US, "%d × %d  ·  %.0f MP", w, h, mp) else "$w × $h"
@@ -1269,8 +1291,22 @@ private suspend fun loadPhotoDetails(context: Context, photo: MediaImage): Photo
         settings = settings,
         software = software,
         location = location,
+        locationName = locationName,
     )
 }
+
+/** "Bandra, Maharashtra, India" for a position, or null if it can't be looked up right now. */
+@Suppress("DEPRECATION")
+private fun reverseGeocode(context: Context, lat: Double, lon: Double): String? = runCatching {
+    if (!Geocoder.isPresent()) return@runCatching null
+    val a = Geocoder(context, Locale.getDefault()).getFromLocation(lat, lon, 1)?.firstOrNull() ?: return@runCatching null
+    listOfNotNull(a.subLocality ?: a.locality, a.adminArea, a.countryName)
+        .map { it.trim() }
+        .filter { it.isNotEmpty() }
+        .distinct()
+        .joinToString(", ")
+        .ifBlank { null }
+}.getOrNull()
 
 @Composable
 private fun InfoPanel(
@@ -1280,9 +1316,28 @@ private fun InfoPanel(
     tags: List<String>,
     tagSuggestions: List<String>,
     onSaveTags: (List<String>) -> Unit,
+    labels: List<String>,
+    labelsEdited: Boolean,
+    labelSuggestions: List<String>,
+    onSaveLabels: (List<String>) -> Unit,
+    onAddTagInstead: (String) -> Unit,
+    onResetLabels: () -> Unit,
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    var editingLabels by remember { mutableStateOf(false) }
+    if (editingLabels) {
+        // Everything the phone can recognise (the labels already in use first), so nothing new can be made up
+        val known = remember(labelSuggestions) { (labelSuggestions + SCENES.keys).distinct() }
+        LabelEditorDialog(
+            initial = labels,
+            known = known,
+            tagsEnabled = tagsEnabled,
+            onSave = onSaveLabels,
+            onAddTagInstead = onAddTagInstead,
+            onDismiss = { editingLabels = false },
+        )
+    }
     var editingTags by remember { mutableStateOf(false) }
     if (editingTags) {
         TagEditorDialog(
@@ -1355,6 +1410,9 @@ private fun InfoPanel(
             // Tags: searchable labels, like the iPhone's keywords
             if (tagsEnabled) TagsCard(tags = tags, onEdit = { editingTags = true })
 
+            // Labels: what the phone sees in the photo. They can be wrong, so the user has the last word
+            LabelsCard(labels = labels, edited = labelsEdited, onEdit = { editingLabels = true }, onReset = onResetLabels)
+
             if (details == null) {
                 Box(Modifier.fillMaxWidth().height(120.dp), contentAlignment = Alignment.Center) {
                     CircularProgressIndicator(Modifier.size(28.dp), color = Color.White, strokeWidth = 2.5.dp)
@@ -1395,11 +1453,7 @@ private fun InfoPanel(
                     val loc = details.location
                     if (loc != null) {
                         val (lat, lon) = loc
-                        val text = String.format(
-                            Locale.US, "%.5f° %s, %.5f° %s",
-                            abs(lat), if (lat >= 0) "N" else "S",
-                            abs(lon), if (lon >= 0) "E" else "W",
-                        )
+                        val text = details.locationName ?: "Place name unavailable"
                         Row(
                             Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
                             verticalAlignment = Alignment.CenterVertically,
@@ -1461,6 +1515,47 @@ private fun TagsCard(tags: List<String>, onEdit: () -> Unit) {
     }
 }
 
+/** What the phone found in the photo ("beach", "dog") as chips; "Fix" is for the ones that are wrong. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun LabelsCard(labels: List<String>, edited: Boolean, onEdit: () -> Unit, onReset: () -> Unit) {
+    DetailCard {
+        if (labels.isEmpty() && !edited) {
+            Row(
+                Modifier.fillMaxWidth().clickable(onClick = onEdit).padding(horizontal = 16.dp, vertical = 14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text("Add a label", color = Color.White, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+                Icon(painterResource(R.drawable.rounded_add_24), null, Modifier.size(20.dp), tint = Color.White.copy(alpha = 0.6f))
+            }
+        } else {
+            Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp, top = 8.dp, bottom = 12.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        if (edited) "Labels · changed by you" else "Labels",
+                        color = Color.White.copy(alpha = 0.6f),
+                        style = MaterialTheme.typography.bodySmall,
+                        modifier = Modifier.weight(1f),
+                    )
+                    if (edited) TextButton(onClick = onReset) { Text("Reset") }
+                    TextButton(onClick = onEdit) { Text("Fix") }
+                }
+                if (labels.isEmpty()) {
+                    Text("No labels", color = Color.White.copy(alpha = 0.85f), style = MaterialTheme.typography.bodyMedium)
+                } else {
+                    FlowRow(
+                        Modifier.padding(end = 12.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        labels.forEach { TagChip(it.replaceFirstChar { c -> c.uppercase() }) }
+                    }
+                }
+            }
+        }
+    }
+}
+
 @Composable
 private fun TagChip(text: String, onRemove: (() -> Unit)? = null, onClick: (() -> Unit)? = null) {
     val appear = remember { Animatable(0f) }
@@ -1498,11 +1593,13 @@ private fun TagChip(text: String, onRemove: (() -> Unit)? = null, onClick: (() -
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun TagEditorDialog(
+internal fun TagEditorDialog(
     initial: List<String>,
     suggestions: List<String>,
     onSave: (List<String>) -> Unit,
     onDismiss: () -> Unit,
+    title: String = "Tags",
+    subtitle: String? = null,
 ) {
     val tags = remember { mutableStateListOf<String>().apply { addAll(initial) } }
     var input by remember { mutableStateOf("") }
@@ -1524,7 +1621,10 @@ private fun TagEditorDialog(
                 .padding(20.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            Text("Tags", color = Color.White, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
+            Text(title, color = Color.White, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
+            if (subtitle != null) {
+                Text(subtitle, color = Color.White.copy(alpha = 0.6f), style = MaterialTheme.typography.bodyMedium)
+            }
 
             OutlinedTextField(
                 value = input,
@@ -1570,6 +1670,118 @@ private fun TagEditorDialog(
                     // Whatever is still in the field counts too
                     val all = cleanTags(tags + splitTagInput(input))
                     onSave(all)
+                    onDismiss()
+                }) { Text("Save", fontWeight = FontWeight.SemiBold) }
+            }
+        }
+    }
+}
+
+/**
+ * Fix the labels of one photo. The x takes a wrong label off, the search finds the right one among everything the phone
+ * can recognise: a label cannot be made up. A word that is not a label can be added as a tag instead.
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun LabelEditorDialog(
+    initial: List<String>,
+    known: List<String>,
+    tagsEnabled: Boolean,
+    onSave: (List<String>) -> Unit,
+    onAddTagInstead: (String) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val labels = remember { mutableStateListOf<String>().apply { addAll(initial) } }
+    var input by remember { mutableStateOf("") }
+    val typed = input.trim().lowercase()
+    fun shown(label: String) = label.replaceFirstChar { it.uppercase() }
+
+    val matches = remember(typed, labels.toList(), known) {
+        val free = known.filter { it !in labels }
+        if (typed.isEmpty()) free.take(12)
+        else free.filter { typed in it }.sortedBy { if (it.startsWith(typed)) 0 else 1 }.take(24)
+    }
+
+    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp)
+                .clip(RoundedCornerShape(28.dp))
+                .background(PanelColor)
+                .padding(20.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            Text("Labels", color = Color.White, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
+            Text(
+                "Wrong label? Tap the x to take it off this photo, then search for the right one. " +
+                        "Leave it empty for no label.",
+                color = Color.White.copy(alpha = 0.6f),
+                style = MaterialTheme.typography.bodyMedium,
+            )
+
+            if (labels.isNotEmpty()) {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    labels.toList().forEach { l -> TagChip(shown(l), onRemove = { labels.remove(l) }) }
+                }
+            }
+
+            OutlinedTextField(
+                value = input,
+                onValueChange = { input = it.take(MAX_TAG_LENGTH) },
+                placeholder = { Text("Search labels", color = Color.White.copy(alpha = 0.45f)) },
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(16.dp),
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedTextColor = Color.White,
+                    unfocusedTextColor = Color.White,
+                    cursorColor = Color.White,
+                    focusedBorderColor = Color.White.copy(alpha = 0.6f),
+                    unfocusedBorderColor = Color.White.copy(alpha = 0.25f),
+                ),
+            )
+
+            if (matches.isNotEmpty()) {
+                Text(
+                    if (typed.isEmpty()) "Labels from your photos" else "Tap a label to add it",
+                    color = Color.White.copy(alpha = 0.6f),
+                    style = MaterialTheme.typography.bodySmall,
+                )
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    matches.forEach { l -> TagChip(shown(l), onClick = { labels.add(l); input = "" }) }
+                }
+            } else if (typed.isNotEmpty()) {
+                // Nothing to pick: say so, and offer a tag (the Profile switch for tags is turned on if it is off)
+                val word = input.trim()
+                Text(
+                    "There is no label for “$word”.",
+                    color = Color.White,
+                    style = MaterialTheme.typography.bodyLarge,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                Text(
+                    if (tagsEnabled) "Labels are what the phone can recognise, so it can't be added. Add it as a tag instead."
+                    else "Labels are what the phone can recognise, so it can't be added. Tags are off in your Profile: " +
+                            "turn them on and add it as a tag instead.",
+                    color = Color.White.copy(alpha = 0.6f),
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+                Button(
+                    onClick = {
+                        onSave(labels.toList())
+                        onAddTagInstead(word)
+                        onDismiss()
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                ) { Text(if (tagsEnabled) "Add “$word” as a tag" else "Turn on Tags and add “$word”") }
+            }
+
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                TextButton(onClick = onDismiss) { Text("Cancel") }
+                TextButton(onClick = {
+                    onSave(labels.toList())
                     onDismiss()
                 }) { Text("Save", fontWeight = FontWeight.SemiBold) }
             }

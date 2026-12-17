@@ -310,11 +310,11 @@ fun VakuBottomBar(
                             val paused = (uploadStatus as? UploadTabStatus.Uploading)?.paused == true
                             DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
                                 DropdownMenuItem(
-                                    text = { Text(if (paused) "Resume upload" else "Pause upload") },
+                                    text = { Text(if (paused) "Resume" else "Pause") },
                                     onClick = { menuOpen = false; onUploadPauseResume() },
                                 )
                                 DropdownMenuItem(
-                                    text = { Text("Cancel upload") },
+                                    text = { Text("Cancel") },
                                     onClick = { menuOpen = false; onUploadCancel() },
                                 )
                             }

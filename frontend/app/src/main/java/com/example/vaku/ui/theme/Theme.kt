@@ -3,6 +3,7 @@ package com.example.vaku.ui.theme
 import android.os.Build
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Shapes
 import androidx.compose.material3.darkColorScheme
@@ -12,6 +13,7 @@ import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -35,6 +37,16 @@ val ErrorColor = Color(0xFFFF3333)
 val NavyGradient = Brush.verticalGradient(listOf(Navy700, Navy900, Navy950))
 val AccentGradient = Brush.linearGradient(listOf(Navy600, Sky))
 
+// Theme colors Material has no slot for
+private val ColorScheme.isDarkScheme: Boolean get() = background.luminance() < 0.5f
+
+/** "Ready to search" mint. Deeper in light mode, where bright mint is too faint. */
+val ColorScheme.success: Color get() = if (isDarkScheme) Mint else Color(0xFF0F8F6F)
+val ColorScheme.onSuccess: Color get() = if (isDarkScheme) Color(0xFF0A1F5C) else Color.White
+
+/** Spinners and icons on top of a dimmed photo. */
+val ColorScheme.onScrim: Color get() = Color.White
+
 private val DarkColorScheme = darkColorScheme(
     primary = Sky,
     onPrimary = Navy950,
@@ -48,7 +60,7 @@ private val DarkColorScheme = darkColorScheme(
     surface = Color(0xFF0A111C),
     onSurface = Color(0xFFE8EEFF),
     surfaceVariant = Color(0xFF0B131C),
-    onSurfaceVariant = Color(0xFF9DAEDA),
+    onSurfaceVariant = Color(0xFFFFFFFF),
     outline = Color(0xFF2A3C75),
     error = Rose,
 
@@ -73,7 +85,7 @@ private val LightColorScheme = lightColorScheme(
     surface = Color.White,
     onSurface = Navy900,
     surfaceVariant = Color(0xFFE6ECFA),
-    onSurfaceVariant = Color(0xFF55658A),
+    onSurfaceVariant = Color(0xFF000000),
     outline = Color(0xFFC3CDE6),
     error = ErrorColor,
 

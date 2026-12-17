@@ -8,6 +8,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -31,8 +32,6 @@ import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.mutableLongStateOf
 import java.util.Calendar
 import java.util.TimeZone
-import androidx.compose.material3.Checkbox
-import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -43,6 +42,9 @@ import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Density
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.ImeAction
@@ -89,18 +91,17 @@ private fun dialogColors(dark: Boolean): DialogColors {
 // ───────────────────────────── Remove metadata ─────────────────────────────
 
 /**
- * Confirms removing the hidden info (location, camera, dates, ...) from [count] photos. The photo files are changed,
+ * Confirms removing the hidden info (location, camera, ...) from [count] photos. The date taken is always kept. The photo files are changed,
  * so this says plainly that it can't be undone.
  */
 @Composable
 fun RemoveMetadataDialog(
     count: Int,
     dark: Boolean,
-    onConfirm: (keepDate: Boolean) -> Unit,
+    onConfirm: () -> Unit,
     onDismiss: () -> Unit,
 ) {
     val colors = dialogColors(dark)
-    var keepDate by remember { mutableStateOf(true) }
     val what = if (count == 1) "this photo" else "$count photos"
 
     Dialog(onDismissRequest = onDismiss) {
@@ -129,43 +130,17 @@ fun RemoveMetadataDialog(
             )
             Spacer(Modifier.height(8.dp))
             Text(
-                "Location, camera details, dates and other hidden info are erased from the file. The picture itself doesn't change.",
+                "Location, camera details and other hidden info are erased from the file. " +
+                        "The date taken is kept, and the picture itself doesn't change.",
                 color = colors.muted,
                 style = MaterialTheme.typography.bodyMedium,
                 textAlign = TextAlign.Center,
             )
-            Spacer(Modifier.height(16.dp))
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(16.dp))
-                    .clickable { keepDate = !keepDate }
-                    .padding(vertical = 4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Checkbox(
-                    checked = keepDate,
-                    onCheckedChange = { keepDate = it },
-                    colors = CheckboxDefaults.colors(
-                        uncheckedColor = colors.muted,
-                        checkedColor = MaterialTheme.colorScheme.primary,
-                        checkmarkColor = MaterialTheme.colorScheme.onPrimary,
-                    ),
-                )
-                Column(Modifier.weight(1f)) {
-                    Text("Keep the date taken", color = colors.text, style = MaterialTheme.typography.bodyLarge)
-                    Text(
-                        "So the photo stays where it is in your gallery",
-                        color = colors.muted,
-                        style = MaterialTheme.typography.bodySmall,
-                    )
-                }
-            }
             Spacer(Modifier.height(12.dp))
             Text(
                 "This changes the original file and can't be undone. The way the photo is turned is kept. " +
                         "A Motion Photo's video and HDR data are removed too. Only JPEG and PNG photos can be cleaned. " +
-                        "Photos already in your Vaku account stay there and stay in sync.",
+                        "Photos already in Vaku Search stay there and stay in sync.",
                 color = colors.muted,
                 style = MaterialTheme.typography.bodySmall,
                 textAlign = TextAlign.Center,
@@ -173,7 +148,7 @@ fun RemoveMetadataDialog(
             Spacer(Modifier.height(24.dp))
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 PillButton("Cancel", colors.chip, colors.text, Modifier.weight(1f), onDismiss)
-                PillButton("Remove", Danger, Color.White, Modifier.weight(1f)) { onConfirm(keepDate) }
+                PillButton("Remove", Danger, Color.White, Modifier.weight(1f)) { onConfirm() }
             }
         }
     }
@@ -338,6 +313,9 @@ fun EditInfoDialog(
         unfocusedSuffixColor = colors.muted,
     )
 
+    // The calendar is wide (seven 48dp columns), so its page gets thinner margins
+    val sidePadding = if (section == EditInfoSection.DateTime) 12.dp else 20.dp
+
     Dialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false),
@@ -345,11 +323,11 @@ fun EditInfoDialog(
         Column(
             Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 20.dp)
+                .padding(horizontal = sidePadding)
                 .clip(RoundedCornerShape(28.dp))
                 .background(colors.panel)
                 .border(BorderStroke(1.dp, colors.rim), RoundedCornerShape(28.dp))
-                .padding(20.dp)
+                .padding(horizontal = sidePadding, vertical = 20.dp)
                 .verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
@@ -563,13 +541,21 @@ private fun DateTimeEditor(colors: DialogColors, takenAt: Long, onChange: (Long)
         shapes = MaterialTheme.shapes,
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            DatePicker(
-                state = dateState,
-                title = null,
-                headline = null,
-                showModeToggle = false,
-                colors = DatePickerDefaults.colors(containerColor = Color.Transparent),
-            )
+            // The calendar needs 360dp for its seven days; in anything narrower the last columns run together.
+            // There it is drawn slightly smaller, so that Sunday to Saturday all fit with even spacing.
+            BoxWithConstraints(Modifier.fillMaxWidth()) {
+                val density = LocalDensity.current
+                val scale = (maxWidth / 360.dp).coerceAtMost(1f)
+                CompositionLocalProvider(LocalDensity provides Density(density.density * scale, density.fontScale)) {
+                    DatePicker(
+                        state = dateState,
+                        title = null,
+                        headline = null,
+                        showModeToggle = false,
+                        colors = DatePickerDefaults.colors(containerColor = Color.Transparent),
+                    )
+                }
+            }
             Text("Time", color = colors.muted, style = MaterialTheme.typography.labelLarge)
             Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { TimeInput(state = timeState) }
         }

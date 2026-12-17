@@ -30,6 +30,10 @@ sealed class Screen {
     @Serializable
     data object ProfileScreen : Screen()
 
+    /** Vaku search (server, "describe the photo"). Opened from the Vaku tab. */
+    @Serializable
+    data object VakuSearchScreen : Screen()
+
     /** Backup progress, upload queue and which albums are uploaded. Opened from Collections. */
     @Serializable
     data object UploadScreen : Screen()

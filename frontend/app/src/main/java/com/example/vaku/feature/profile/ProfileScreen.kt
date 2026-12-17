@@ -185,8 +185,8 @@ fun ProfileScreen(
                         if (isSignedIn) {
                             RowDivider()
                             SettingRow(
-                                R.drawable.rounded_cloud_upload_24, "Sync tags to your account",
-                                subtitle = "Tags of uploaded photos are saved to your account and come back on a new phone",
+                                R.drawable.rounded_tag_24, "Sync tags to your account",
+                                subtitle = "Tags of Vaku Search photos are saved to your account and come back on a new phone",
                                 trailing = { VakuSwitch(state.tagSync, viewModel::setTagSync) },
                             )
                         }
@@ -206,7 +206,7 @@ fun ProfileScreen(
                     if (isSignedIn) {
                         RowDivider()
                         SettingRow(
-                            R.drawable.rounded_wifi_24, "Upload on Wi-Fi only",
+                            R.drawable.rounded_wifi_24, "Use Wi-Fi only for Vaku Search",
                             animatedIconRes = R.drawable.avd_wifi, animateOn = state.wifiOnly,
                             subtitle = "Wait for Wi-Fi instead of using mobile data",
                             trailing = { VakuSwitch(state.wifiOnly, viewModel::setWifiOnly) },
@@ -223,7 +223,7 @@ fun ProfileScreen(
                     SettingsGroup {
                         SettingRow(
                             R.drawable.rounded_delete_24, "Delete my data from Vaku",
-                            subtitle = "Remove everything sent to the server",
+                            subtitle = "Remove everything Vaku saved for search",
                         )
                     }
 
@@ -436,7 +436,7 @@ private fun GuestHero(onSignUp: () -> Unit, onLogin: () -> Unit) {
         Text("Welcome to Vaku", style = MaterialTheme.typography.headlineSmall)
         Spacer(Modifier.height(6.dp))
         Text(
-            "Your gallery works just as it is. Add a free account to upload your photos " +
+            "Your gallery works just as it is. Add a free account to find photos by describing them " +
                     "and find them by describing what's in them.",
             style = MaterialTheme.typography.bodyMedium,
             color = colors.onSurfaceVariant,

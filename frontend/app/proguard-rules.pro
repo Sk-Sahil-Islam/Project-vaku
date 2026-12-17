@@ -32,3 +32,12 @@
 }
 -keep class com.google.gson.reflect.TypeToken { *; }
 -keep class * extends com.google.gson.reflect.TypeToken
+
+# --- ML Kit (image labeling) ---
+# ML Kit finds its components by class name at startup, so R8 must not rename or remove them.
+# Without these, ImageLabeling.getClient() crashes with an NPE in MultiFlavorDetectorCreator.create
+-keep class com.google.mlkit.** { *; }
+-keep class com.google.android.gms.internal.mlkit_** { *; }
+-keep class * implements com.google.firebase.components.ComponentRegistrar { *; }
+-keep class com.google.mlkit.common.internal.MlKitComponentDiscoveryService { *; }
+-dontwarn com.google.mlkit.**

@@ -28,7 +28,10 @@ object ImageDownscaler {
     const val SHORT_SIDE = 448
     private const val JPEG_QUALITY = 90
 
-    /** JPEG bytes, or null if the image can't be decoded (the caller then sends the original). */
+    /** Small copies lose detail and give vague or wrong labels; 512 is clearly better than 256 and still fast. */
+    const val LABEL_SHORT_SIDE = 512
+
+    /** JPEG bytes, or null if the image can't be decoded (the caller then skips the photo). */
     fun toJpeg(resolver: ContentResolver, uri: Uri): ByteArray? {
         return try {
             val decoded = if (Build.VERSION.SDK_INT >= 28) decodeModern(resolver, uri)
@@ -49,33 +52,49 @@ object ImageDownscaler {
         }
     }
 
+    /**
+     * Small upright [Bitmap] for on-device analysis (ML Kit labeling): the same decoding as [toJpeg], but the
+     * pixels go straight to the caller, with no JPEG encode and decode in between. The caller owns the bitmap.
+     */
+    fun toBitmap(resolver: ContentResolver, uri: Uri, shortSide: Int = LABEL_SHORT_SIDE): Bitmap? {
+        return try {
+            val decoded = if (Build.VERSION.SDK_INT >= 28) decodeModern(resolver, uri, shortSide)
+            else decodeLegacy(resolver, uri, shortSide)
+            decoded?.let { scaleToShortSide(it, shortSide) }?.let(::flattenOnWhite)
+        } catch (e: Exception) {
+            null
+        } catch (e: OutOfMemoryError) {
+            null
+        }
+    }
+
     /** Largest power-of-two sample size that still leaves the shortest side >= SHORT_SIDE. */
-    private fun sampleSizeFor(shortest: Int): Int {
+    private fun sampleSizeFor(shortest: Int, shortSide: Int = SHORT_SIDE): Int {
         var sample = 1
-        while (shortest / (sample * 2) >= SHORT_SIDE) sample *= 2
+        while (shortest / (sample * 2) >= shortSide) sample *= 2
         return sample
     }
 
     /** API 28+: ImageDecoder samples while decoding (fast), applies EXIF rotation, supports HEIC. */
-    private fun decodeModern(resolver: ContentResolver, uri: Uri): Bitmap? {
+    private fun decodeModern(resolver: ContentResolver, uri: Uri, shortSide: Int = SHORT_SIDE): Bitmap? {
         val source = ImageDecoder.createSource(resolver, uri)
         return ImageDecoder.decodeBitmap(source) { decoder, info, _ ->
             // compress() can't read hardware bitmaps
             decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
             decoder.setTargetSampleSize(
-                sampleSizeFor(min(info.size.width, info.size.height))
+                sampleSizeFor(min(info.size.width, info.size.height), shortSide)
             )
         }
     }
 
     /** API < 28: BitmapFactory with inSampleSize, then rotate by hand from EXIF. */
-    private fun decodeLegacy(resolver: ContentResolver, uri: Uri): Bitmap? {
+    private fun decodeLegacy(resolver: ContentResolver, uri: Uri, shortSide: Int = SHORT_SIDE): Bitmap? {
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
         if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
 
         val options = BitmapFactory.Options().apply {
-            inSampleSize = sampleSizeFor(min(bounds.outWidth, bounds.outHeight))
+            inSampleSize = sampleSizeFor(min(bounds.outWidth, bounds.outHeight), shortSide)
         }
         val bitmap = resolver.openInputStream(uri)?.use {
             BitmapFactory.decodeStream(it, null, options)
@@ -127,11 +146,11 @@ object ImageDownscaler {
     }
 
     /** Final resize so the shortest side is exactly SHORT_SIDE. Never upscales. */
-    private fun scaleToShortSide(source: Bitmap): Bitmap {
+    private fun scaleToShortSide(source: Bitmap, shortSide: Int = SHORT_SIDE): Bitmap {
         val shortest = min(source.width, source.height)
-        if (shortest <= SHORT_SIDE) return source
+        if (shortest <= shortSide) return source
 
-        val scale = SHORT_SIDE.toFloat() / shortest
+        val scale = shortSide.toFloat() / shortest
         val width = max(1, (source.width * scale).roundToInt())
         val height = max(1, (source.height * scale).roundToInt())
         val scaled = Bitmap.createScaledBitmap(source, width, height, /* filter = */ true)

@@ -422,7 +422,7 @@ class HomeViewModel @Inject constructor(
                 it.id in ids && it.albumId !in excluded && it.id !in synced
             }
             if (toUpload.isEmpty()) {
-                uploads.announce("Already uploaded, or not allowed to be sent.")
+                uploads.announce("Already added, or left out of Vaku Search.")
                 return@launch
             }
             val label = if (toUpload.size == 1) toUpload.first().name else "%,d photos".format(toUpload.size)

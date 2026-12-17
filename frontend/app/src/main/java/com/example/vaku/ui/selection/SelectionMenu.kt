@@ -48,8 +48,8 @@ import com.example.vaku.domain.model.MetaEdit
 import com.example.vaku.domain.model.StripOptions
 import com.example.vaku.feature.metadata.EditInfoDialog
 import com.example.vaku.feature.metadata.EditInfoSection
+import com.example.vaku.feature.metadata.MetadataEditor
 import com.example.vaku.feature.metadata.RemoveMetadataDialog
-import com.example.vaku.feature.metadata.rememberMetadataEditor
 import com.example.vaku.feature.viewer.ViewerRatingViewModel
 import com.example.vaku.feature.viewer.WallpaperEditor
 import com.example.vaku.ui.components.GlassIconButton
@@ -71,6 +71,8 @@ fun SelectionMenu(
     onMessage: (String) -> Unit,
     onAddTo: (() -> Unit)?,
     onHide: (() -> Unit)?,
+    // Created by the SCREEN, not here: this menu disappears when the selection is cleared, but the edit must go on
+    metadata: MetadataEditor,
     modifier: Modifier = Modifier,
     size: Dp = 44.dp,
     onUpload: (() -> Unit)? = null,
@@ -88,7 +90,6 @@ fun SelectionMenu(
     var editSection by remember { mutableStateOf<EditInfoSection?>(null) }  // the Edit info dialog that is open
     var showStrip by remember { mutableStateOf(false) }
 
-    val metadata = rememberMetadataEditor(onMessage = onMessage)
     val ratingsEnabled by ratingViewModel.enabled.collectAsStateWithLifecycle()
     val ratings by ratingViewModel.ratings.collectAsStateWithLifecycle()
 
@@ -114,7 +115,7 @@ fun SelectionMenu(
                 SelMenuItem("Add to…", R.drawable.rounded_add_24) { close(); onAddTo() }
             }
             if (onUpload != null) {
-                SelMenuItem(if (uploadEnabled) "Upload" else "Checking…", R.drawable.rounded_cloud_upload_24, enabled = uploadEnabled) {
+                SelMenuItem(if (uploadEnabled) "Add to Vaku Search" else "Checking…", R.drawable.rounded_vaku_search_24, enabled = uploadEnabled) {
                     close(); onUpload()
                 }
             }
@@ -220,9 +221,9 @@ fun SelectionMenu(
         RemoveMetadataDialog(
             count = photos.size,
             dark = isDark,
-            onConfirm = { keepDate ->
+            onConfirm = {
                 showStrip = false
-                metadata.run(photos, MetaEdit(strip = StripOptions(keepDate)))
+                metadata.run(photos, MetaEdit(strip = StripOptions()))
                 onMetadataDone()
             },
             onDismiss = { showStrip = false },

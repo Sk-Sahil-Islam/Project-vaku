@@ -1335,7 +1335,7 @@ internal fun GuestSearchCard(
                     fontWeight = FontWeight.SemiBold,
                 )
                 Text(
-                    "Upload your photos to a free account and Vaku can make them searchable. " +
+                    "Create a free account to find photos by describing them. " +
                             "Try “beach at sunset” or “birthday cake”.",
                     style = MaterialTheme.typography.bodySmall,
                     color = colors.onSurfaceVariant,
@@ -1386,8 +1386,8 @@ internal fun SummaryCard(
             Column(Modifier.weight(1f)) {
                 Text(
                     when {
-                        uploading -> "Uploading ${state.upload.done + state.upload.failed} of ${state.upload.total}"
-                        state.shareablePhotos == 0 -> "No photos to upload yet"
+                        uploading -> "Getting ready: ${state.upload.done + state.upload.failed} of ${state.upload.total}"
+                        state.shareablePhotos == 0 -> "No photos to add yet"
                         state.pendingPhotos == 0 -> "All photos are searchable"
                         else -> "%,d of %,d searchable".format(state.syncedPhotos, state.shareablePhotos)
                     },
@@ -1416,12 +1416,12 @@ internal fun SummaryCard(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Icon(
-                        painterResource(R.drawable.rounded_cloud_upload_24), null,
+                        painterResource(R.drawable.rounded_vaku_search_24), null,
                         Modifier.size(16.dp), tint = colors.primary,
                     )
                     Spacer(Modifier.width(6.dp))
                     Text(
-                        if (locked) "Checking…" else "Upload %,d".format(state.uploadablePhotos),
+                        if (locked) "Checking…" else "Add %,d".format(state.uploadablePhotos),
                         style = MaterialTheme.typography.labelLarge,
                         color = colors.primary,
                     )
@@ -1460,7 +1460,7 @@ internal fun SummaryCard(
                 )
             } else {
                 Text(
-                    "Checking what is already on your Vaku account…",
+                    "Checking which photos are ready…",
                     style = MaterialTheme.typography.labelMedium,
                     color = colors.onSurfaceVariant,
                 )
@@ -1496,7 +1496,7 @@ internal fun UploadQueueCard(
             .background(colors.surfaceVariant)
             .padding(top = 12.dp, start = 16.dp, end = 8.dp, bottom = 8.dp),
     ) {
-        Text("Upload queue", style = MaterialTheme.typography.labelLarge, color = colors.onSurfaceVariant)
+        Text("Vaku Search queue", style = MaterialTheme.typography.labelLarge, color = colors.onSurfaceVariant)
         jobs.forEachIndexed { index, job ->
             key(job.id) {
                 val progress by animateFloatAsState(job.fraction, tween(400), label = "jobProgress")
@@ -1516,7 +1516,7 @@ internal fun UploadQueueCard(
                             buildString {
                                 append(
                                     when (job.status) {
-                                        JobStatus.Running -> "Uploading $processed of ${job.total}"
+                                        JobStatus.Running -> "Getting ready: $processed of ${job.total}"
                                         JobStatus.Paused -> "Paused · $processed of ${job.total}"
                                         JobStatus.Queued -> "Waiting in the queue"
                                         JobStatus.Waiting -> "Waiting to continue · $processed of ${job.total}"
@@ -1818,7 +1818,7 @@ internal fun AlbumTile(
                     .padding(horizontal = 8.dp, vertical = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Icon(painterResource(R.drawable.rounded_cloud_upload_24), null, Modifier.size(12.dp), tint = OnNavyButtonText)
+                Icon(painterResource(R.drawable.rounded_vaku_search_24), null, Modifier.size(12.dp), tint = OnNavyButtonText)
                 Spacer(Modifier.width(4.dp))
                 Text("%,d".format(album.pendingCount), style = MaterialTheme.typography.labelSmall, color = OnNavyButtonText)
             }
@@ -1862,6 +1862,7 @@ private fun Utility.accent(): Color = when (this) {
     Utility.Favorites -> Rose
     Utility.RecentlyViewed -> Amber
     Utility.RecentlyShared -> Sky
+    Utility.AddedToVaku -> Mint
     Utility.NotUploaded -> Amber
     Utility.Hidden, Utility.RecentlyDeleted -> Color.Gray
 }
@@ -1970,7 +1971,7 @@ private fun Utility.icon(): Int = when (this) {
     Utility.Favorites -> R.drawable.rounded_favorite_24
     Utility.RecentlyViewed -> R.drawable.rounded_history_24
     Utility.RecentlyShared -> R.drawable.rounded_share_24
-    Utility.NotUploaded -> R.drawable.rounded_cloud_upload_24
+    Utility.AddedToVaku, Utility.NotUploaded -> R.drawable.rounded_vaku_search_24
     Utility.Hidden -> R.drawable.rounded_lock_24
     Utility.RecentlyDeleted -> R.drawable.rounded_delete_24
 }
@@ -1982,7 +1983,8 @@ private fun Utility.blurb(): String = when (this) {
     Utility.Favorites -> "Photos you marked with a heart in the viewer."
     Utility.RecentlyViewed -> "The last photos you opened, newest first."
     Utility.RecentlyShared -> "Photos you recently sent through the share sheet."
-    Utility.NotUploaded -> "Photos that may be uploaded but aren't yet."
+    Utility.AddedToVaku -> "Photos you have added to Vaku Search."
+    Utility.NotUploaded -> "Photos you can still add to Vaku Search."
     Utility.Hidden, Utility.RecentlyDeleted -> ""
 }
 
@@ -2036,6 +2038,10 @@ private fun AlbumDetail(
     val inFavorites = utility == Utility.Favorites
     HideBottomBarWhile(selecting)   // the selection bar takes the tab bar's place
     val menuContext = androidx.compose.ui.platform.LocalContext.current
+    // Lives as long as the album page, so it survives the selection (and its menu) being cleared
+    val metadata = com.example.vaku.feature.metadata.rememberMetadataEditor(
+        onMessage = { android.widget.Toast.makeText(menuContext, it, android.widget.Toast.LENGTH_SHORT).show() },
+    )
 
     var showPicker by remember { mutableStateOf(false) }
     var pickerIds by remember { mutableStateOf<Set<Long>?>(null) }   // set when the picker was opened from the viewer
@@ -2057,7 +2063,7 @@ private fun AlbumDetail(
             DetailAction.Hide -> ConfirmDialog(
                 iconRes = R.drawable.rounded_visibility_off_24,
                 title = "Hide $what?",
-                message = if (isSignedIn) "They will disappear from your gallery and search, and won't be uploaded."
+                message = if (isSignedIn) "They will disappear from your gallery and search, and won't be added to Vaku Search."
                 else "They will disappear from your gallery.",
                 note = "To unhide them later, open Collections → Hidden (you'll unlock it with your fingerprint, face or screen lock), select them and tap Unhide.",
                 confirmLabel = "Hide",
@@ -2273,6 +2279,7 @@ private fun AlbumDetail(
                     val chosen = remember(detail.photos, detail.selectedIds) { detail.photos.filter { it.id in detail.selectedIds } }
                     SelectionMenu(
                         photos = chosen,
+                        metadata = metadata,
                         isDark = dark,
                         onMessage = { android.widget.Toast.makeText(menuContext, it, android.widget.Toast.LENGTH_SHORT).show() },
                         onAddTo = { showPicker = true },
@@ -2470,13 +2477,13 @@ private fun InfoCard(
         inHiddenAlbum -> {
             iconRes = R.drawable.rounded_lock_24
             title = "Private to this phone"
-            body = if (isSignedIn) "These photos are never uploaded, searched or shown in your gallery. Locked with your fingerprint, face or screen lock."
+            body = if (isSignedIn) "These photos are never added to search or shown in your gallery. Locked with your fingerprint, face or screen lock."
             else "These photos stay private and don't show in your gallery. Locked with your fingerprint, face or screen lock."
         }
         inTrash -> {
             iconRes = R.drawable.rounded_delete_24
             title = "Kept for $TRASH_RETENTION_DAYS days"
-            body = if (isSignedIn) "Recover photos or delete them for good. Deleted photos are never uploaded."
+            body = if (isSignedIn) "Recover photos or delete them for good. Deleted photos are never added to Vaku Search."
             else "Recover photos or delete them for good."
         }
         utility != null -> {
@@ -2497,7 +2504,7 @@ private fun InfoCard(
         else -> {
             iconRes = null
             title = if (album.included) "Album is included" else "Album is not included"
-            body = if (album.included) "Turn off to keep this album out of Vaku" else "Turn on to upload and manage its photos"
+            body = if (album.included) "Turn off to keep this album out of Vaku" else "Turn on to add and manage its photos"
             switchable = true
         }
     }
@@ -2596,7 +2603,7 @@ private fun PhotoCell(
                 Modifier.align(Alignment.BottomEnd).padding(6.dp).size(18.dp).clip(CircleShape).background(Mint),
                 contentAlignment = Alignment.Center,
             ) {
-                Icon(painterResource(R.drawable.rounded_check_24), "Uploaded", Modifier.size(12.dp), tint = OnNavyButtonText)
+                Icon(painterResource(R.drawable.rounded_check_24), "Ready to search", Modifier.size(12.dp), tint = OnNavyButtonText)
             }
         }
         // Fades in / out with selection mode (shared by every tile), instead of popping

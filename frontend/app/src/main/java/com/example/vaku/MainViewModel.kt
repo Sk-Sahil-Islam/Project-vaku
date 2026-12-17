@@ -11,6 +11,7 @@ import com.example.vaku.feature.upload.UploadState
 import com.example.vaku.data.pref.VakuPref
 import com.example.vaku.di.AuthState
 import com.example.vaku.di.AuthStateManager
+import com.example.vaku.di.SessionRefresher
 import com.example.vaku.domain.repository.AuthRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -30,6 +31,7 @@ data class Session(val isAuthenticated: Boolean, val onboardingDone: Boolean)
 @HiltViewModel
 class MainViewModel @Inject constructor(
     private val authStateManager: AuthStateManager,
+    private val sessionRefresher: SessionRefresher,
     private val pref: VakuPref,
     private val authRepository: AuthRepository,
     private val uploads: UploadManager,
@@ -99,6 +101,8 @@ class MainViewModel @Inject constructor(
             // Bring back an upload queue that was interrupted (app killed, phone restarted)
             uploads.resumeIfNeeded()
             ready.value = true
+            // Not waited for: the app opens at once, and signs out only if the server says the session is over
+            sessionRefresher.verify()
         }
 
         // Session ended while an upload is running: stop it, otherwise every remaining photo 401s
@@ -107,6 +111,11 @@ class MainViewModel @Inject constructor(
                 if (state is AuthState.Unauthenticated && uploads.state.value.running) uploads.cancelAll()
             }
         }
+    }
+
+    /** The app came back to the screen: the session may have ended while it was away. */
+    fun verifySession() {
+        viewModelScope.launch { sessionRefresher.verify() }
     }
 
     fun completeOnboarding() {

@@ -115,4 +115,7 @@ dependencies {
 
     //icons animation
     implementation(libs.androidx.compose.animation.graphics)
+
+    // on-device image labeling (bundled model, works offline): photos get searchable labels like "beach" or "dog"
+    implementation("com.google.mlkit:image-labeling:17.0.9")
 }
