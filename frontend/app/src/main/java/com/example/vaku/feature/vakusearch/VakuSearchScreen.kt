@@ -52,6 +52,7 @@ import com.example.vaku.feature.collections.HazeBackdrop
 import com.example.vaku.feature.collections.HeaderContainer
 import com.example.vaku.feature.viewer.LibraryPhotoViewer
 import com.example.vaku.ui.components.CenteredMessage
+import com.example.vaku.ui.components.EmptyArt
 import com.example.vaku.ui.components.GlassIconButton
 import com.example.vaku.ui.components.MediaThumbnail
 import dev.chrisbanes.haze.HazeState
@@ -102,6 +103,7 @@ fun VakuSearchScreen(
                     CenteredMessage(
                         title = "Search in your own words",
                         body = "Describe the photo, like “a dog playing on the beach at sunset”, then press search.",
+                        art = EmptyArt.AskInWords,
                     )
                 }
 
@@ -111,6 +113,7 @@ fun VakuSearchScreen(
                         body = "Vaku Search finds the photos you have added to Vaku.",
                         actionLabel = "Sign in",
                         onAction = onLogin,
+                        art = EmptyArt.Vault,
                     )
                 }
 
@@ -122,6 +125,7 @@ fun VakuSearchScreen(
                         body = "Check your connection and try again.",
                         actionLabel = "Try again",
                         onAction = ::search,
+                        art = EmptyArt.Offline,
                     )
                 }
 
@@ -130,6 +134,7 @@ fun VakuSearchScreen(
                         CenteredMessage(
                             title = "No matches",
                             body = "Vaku Search only finds photos that were added to Vaku. For the rest, use the search on Home.",
+                            art = EmptyArt.NoResults,
                         )
                     }
                 } else {

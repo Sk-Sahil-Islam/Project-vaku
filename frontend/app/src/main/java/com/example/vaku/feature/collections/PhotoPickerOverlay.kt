@@ -50,6 +50,7 @@ import androidx.compose.ui.unit.dp
 import com.example.vaku.R
 import com.example.vaku.domain.model.MediaImage
 import com.example.vaku.ui.components.CenteredMessage
+import com.example.vaku.ui.components.EmptyArt
 import com.example.vaku.ui.components.MediaThumbnail
 import com.example.vaku.ui.selection.SelectionBadge
 import com.example.vaku.ui.components.ThumbTier
@@ -105,7 +106,7 @@ internal fun PhotoPickerOverlay(
             // ── photos ──
             Box(Modifier.weight(1f).fillMaxWidth()) {
                 if (photos.isEmpty()) {
-                    CenteredMessage(emptyTitle, emptyMessage)
+                    CenteredMessage(emptyTitle, emptyMessage, art = EmptyArt.Collection)
                 } else {
                     LazyVerticalGrid(
                         state = gridState,

@@ -37,6 +37,8 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.vaku.R
+import com.example.vaku.ui.components.EmptyArt
+import com.example.vaku.ui.components.EmptyArtCanvas
 import com.example.vaku.ui.components.VakuTextField
 
 /**
@@ -109,6 +111,7 @@ fun ForgotPasswordScreen(
                     }
 
                     ResetStep.Code -> {
+                        EmptyArtCanvas(EmptyArt.Mail, Modifier.align(Alignment.CenterHorizontally), width = 140.dp)
                         // Same wording whether or not the account exists
                         InfoBanner(
                             "If an account exists for ${state.email.trim()}, a code is on its way. " +
@@ -171,16 +174,7 @@ fun ForgotPasswordScreen(
                     }
 
                     ResetStep.Done -> {
-                        Box(
-                            Modifier
-                                .align(Alignment.CenterHorizontally)
-                                .size(72.dp)
-                                .clip(CircleShape)
-                                .background(colors.primary.copy(alpha = 0.12f)),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Icon(painterResource(R.drawable.rounded_check_24), null, Modifier.size(36.dp), tint = colors.primary)
-                        }
+                        EmptyArtCanvas(EmptyArt.PasswordDone, Modifier.align(Alignment.CenterHorizontally), width = 160.dp)
                         InfoBanner(
                             "For your security, you've been signed out of all other devices.",
                             icon = R.drawable.rounded_lock_24,

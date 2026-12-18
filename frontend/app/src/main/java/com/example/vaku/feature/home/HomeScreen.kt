@@ -197,6 +197,7 @@ import androidx.compose.ui.semantics.onClick as semanticsOnClick
 import androidx.compose.ui.semantics.semantics
 import com.example.vaku.ui.selection.SelectionBadge
 import com.example.vaku.ui.selection.SelectionBarHeight
+import com.example.vaku.ui.components.EmptyArt
 import com.example.vaku.ui.selection.HideBottomBarWhile
 import com.example.vaku.ui.selection.SelectionBottomBar
 import com.example.vaku.ui.selection.SelectionMenu
@@ -742,24 +743,28 @@ fun HomeScreen(
                         state.photos.isEmpty() -> Box(Modifier.fillMaxSize().padding(top = headerHeight)) {
                             if (state.ratingFilter.isNotEmpty() || state.tagFilter.isNotEmpty()) CenteredMessage(
                                 title = "No matching photos",
+                                art = EmptyArt.NoResults,
                                 body = "No photos match the ratings and tags you picked.",
                                 actionLabel = "Clear filters",
                                 onAction = { clearAllFilters() },
                             ) else when (state.filter) {
                                 HomeFilter.Favorites -> CenteredMessage(
                                     title = "No favorites yet",
+                                    art = EmptyArt.Favorites,
                                     body = "Tap the heart on a photo in the viewer to add it here.",
                                     actionLabel = "Show all photos",
                                     onAction = { changeFilter(HomeFilter.All) },
                                 )
                                 HomeFilter.CapturedByMe -> CenteredMessage(
                                     title = "Nothing captured yet",
+                                    art = EmptyArt.Captured,
                                     body = "Photos taken with this phone's camera will show up here.",
                                     actionLabel = "Show all photos",
                                     onAction = { changeFilter(HomeFilter.All) },
                                 )
                                 HomeFilter.All -> CenteredMessage(
                                     title = "No photos yet",
+                                    art = EmptyArt.Photos,
                                     body = "Photos you take or save will show up here.",
                                 )
                             }

@@ -103,6 +103,8 @@ import com.example.vaku.ui.components.GlassIconButton
 import com.example.vaku.ui.components.MediaThumbnail
 import com.example.vaku.feature.viewer.LibraryPhotoViewer
 import com.example.vaku.ui.components.glass
+import com.example.vaku.ui.components.EmptyArt
+import com.example.vaku.ui.components.EmptyArtCanvas
 import com.example.vaku.ui.components.hazeHeaderBlur
 import com.example.vaku.ui.components.rememberHeaderBlurStyle
 import dev.chrisbanes.haze.HazeState
@@ -216,6 +218,7 @@ fun SearchScreen(
                             else "Try removing a filter or changing the search.",
                             actionLabel = "Clear all",
                             onAction = { viewModel.onQueryChange(""); viewModel.onFilters(SearchFilters()) },
+                            art = EmptyArt.NoResults,
                         )
                     }
                 }
@@ -348,6 +351,8 @@ private fun SearchStart(
 @Composable
 private fun SearchPrompt(typed: String) {
     Column(Modifier.padding(horizontal = 32.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        EmptyArtCanvas(EmptyArt.Search, width = 150.dp)
+        Spacer(Modifier.height(10.dp))
         Text("Search your photos", style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
         Spacer(Modifier.height(6.dp))
         Text(

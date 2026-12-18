@@ -1503,7 +1503,7 @@ private fun TagsCard(tags: List<String>, onEdit: () -> Unit) {
             ) {
                 Icon(painterResource(R.drawable.rounded_tag_24), null, Modifier.size(20.dp), tint = Color.White.copy(alpha = 0.85f))
                 Spacer(Modifier.width(12.dp))
-                Text("Add Tags", color = Color.White, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+                Text("Add Tags", color = Color.White, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
                 Icon(painterResource(R.drawable.rounded_add_24), null, Modifier.size(20.dp), tint = Color.White.copy(alpha = 0.6f))
             }
         } else {
@@ -1541,7 +1541,7 @@ private fun LabelsCard(labels: List<String>, edited: Boolean, onEdit: () -> Unit
             ) {
                 Icon(painterResource(R.drawable.rounded_label_24), null, Modifier.size(20.dp), tint = Color.White.copy(alpha = 0.85f))
                 Spacer(Modifier.width(12.dp))
-                Text("Add a label", color = Color.White, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+                Text("Add a label", color = Color.White, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
                 Icon(painterResource(R.drawable.rounded_add_24), null, Modifier.size(20.dp), tint = Color.White.copy(alpha = 0.6f))
             }
         } else {

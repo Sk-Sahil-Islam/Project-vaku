@@ -68,6 +68,8 @@ import com.example.vaku.domain.model.GeoPoint
 import com.example.vaku.domain.model.MediaImage
 import com.example.vaku.domain.model.PlaceScan
 import com.example.vaku.feature.viewer.LibraryPhotoViewer
+import com.example.vaku.ui.components.EmptyArt
+import com.example.vaku.ui.components.EmptyArtCanvas
 import com.example.vaku.ui.components.GlassIconButton
 import com.example.vaku.ui.components.MediaThumbnail
 import com.example.vaku.ui.selection.HideBottomBarWhile
@@ -422,6 +424,8 @@ private fun EmptyMapCard(locationAccess: Boolean, onAllowLocation: () -> Unit, m
             Modifier.padding(PaddingValues(horizontal = 20.dp, vertical = 18.dp)),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
+            EmptyArtCanvas(if (locationAccess) EmptyArt.Places else EmptyArt.Location, width = 150.dp)
+            Spacer(Modifier.size(4.dp))
             Text(
                 if (locationAccess) "No photos with a location yet" else "Allow location access",
                 style = MaterialTheme.typography.titleMedium,

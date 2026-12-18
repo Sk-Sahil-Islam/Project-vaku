@@ -1,5 +1,20 @@
 package com.example.vaku.feature.profile
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import androidx.compose.ui.unit.lerp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.semantics.Role
@@ -102,7 +117,6 @@ fun ProfileScreen(
     var headerPx by remember { mutableIntStateOf(0) }
     val headerHeight = with(LocalDensity.current) { headerPx.toDp() }
 
-    var showSignOutConfirm by remember { mutableStateOf(false) }
     var showTags by remember { mutableStateOf(false) }
     val tagCounts by viewModel.tags.collectAsStateWithLifecycle()
 
@@ -112,18 +126,6 @@ fun ProfileScreen(
             onRename = viewModel::renameTag,
             onDelete = viewModel::deleteTag,
             onDismiss = { showTags = false },
-        )
-    }
-
-    if (showSignOutConfirm) {
-        ConfirmDialog(
-            iconRes = R.drawable.rounded_logout_24,
-            title = "Sign out?",
-            message = "Your photos stay on this phone. You can sign back in any time.",
-            confirmLabel = "Sign out",
-            destructive = true,
-            onConfirm = { showSignOutConfirm = false; onSignOut() },
-            onDismiss = { showSignOutConfirm = false },
         )
     }
 
@@ -229,7 +231,7 @@ fun ProfileScreen(
 
                     Spacer(Modifier.height(24.dp))
 
-                    SignOutButton(onClick = { showSignOutConfirm = true })
+                    SignOutButton(onSignOut = onSignOut)
                 }
 
                 VersionFooter()
@@ -491,47 +493,10 @@ private fun RowDivider() {
     )
 }
 
-/** One switch style for the whole screen. */
+/** One switch style for the whole screen: the stock Material switch, same as the album chooser. */
 @Composable
 private fun VakuSwitch(checked: Boolean, onCheckedChange: (Boolean) -> Unit) {
-    val colors = MaterialTheme.colorScheme
-    val interaction = remember { MutableInteractionSource() }
-    val pressed by interaction.collectIsPressedAsState()
-
-    // The thumb slides across with a little overshoot, stretches while it is held down, and the colours blend
-    val position by animateFloatAsState(if (checked) 1f else 0f, spring(dampingRatio = 0.62f, stiffness = 520f), label = "switchPos")
-    val trackColor by animateColorAsState(if (checked) colors.primary else colors.surfaceVariant, tween(220), label = "switchTrack")
-    val borderColor by animateColorAsState(if (checked) colors.primary else colors.outline, tween(220), label = "switchBorder")
-    val thumbColor by animateColorAsState(if (checked) Color.White else colors.outline, tween(220), label = "switchThumb")
-    val thumbHeight by animateDpAsState(if (pressed) 26.dp else if (checked) 24.dp else 18.dp, spring(stiffness = 700f), label = "switchThumbH")
-    val thumbWidth by animateDpAsState(if (pressed) 34.dp else if (checked) 24.dp else 18.dp, spring(stiffness = 700f), label = "switchThumbW")
-
-    Box(
-        Modifier
-            .size(width = 52.dp, height = 32.dp)
-            .clip(CircleShape)
-            .background(trackColor)
-            .border(2.dp, borderColor, CircleShape)
-            .toggleable(
-                value = checked,
-                interactionSource = interaction,
-                indication = null,
-                role = Role.Switch,
-                onValueChange = onCheckedChange,
-            ),
-    ) {
-        Box(
-            Modifier
-                .offset {
-                    val left = 6.dp
-                    val right = 52.dp - 6.dp - thumbWidth
-                    IntOffset(lerp(left, right, position).roundToPx(), ((32.dp - thumbHeight) / 2).roundToPx())
-                }
-                .size(thumbWidth, thumbHeight)
-                .clip(CircleShape)
-                .background(thumbColor),
-        )
-    }
+    Switch(checked = checked, onCheckedChange = onCheckedChange)
 }
 
 @Composable
@@ -596,25 +561,85 @@ private fun SettingRow(
     }
 }
 
-/** Standalone red pill-card, kept apart from the settings groups so it can't be tapped by accident. */
+private const val SIGN_OUT_HOLD_MS = 1200
+
+/**
+ * Standalone red pill-card, kept apart from the settings groups. Press and hold to sign out: red fills the pill
+ * left to right, and letting go early (or sliding off) drains it back. Screen readers get a plain activate action.
+ */
 @Composable
-private fun SignOutButton(onClick: () -> Unit) {
+private fun SignOutButton(onSignOut: () -> Unit) {
     val colors = MaterialTheme.colorScheme
     val shape = RoundedCornerShape(22.dp)
-    Row(
+    val haptic = LocalHapticFeedback.current
+    val scope = rememberCoroutineScope()
+    val progress = remember { Animatable(0f) }
+    var done by remember { mutableStateOf(false) }
+    val currentOnSignOut by rememberUpdatedState(onSignOut)
+    val label by remember {
+        derivedStateOf {
+            when {
+                done -> "Signing out…"
+                progress.value > 0.02f -> "Keep holding…"
+                else -> "Hold to sign out"
+            }
+        }
+    }
+
+    Box(
         Modifier
             .fillMaxWidth()
             .clip(shape)
             .background(colors.error.copy(alpha = 0.10f))
             .border(1.dp, colors.error.copy(alpha = 0.28f), shape)
-            .clickable(onClick = onClick)
-            .padding(vertical = 15.dp),
-        horizontalArrangement = Arrangement.Center,
-        verticalAlignment = Alignment.CenterVertically,
+            .semantics(mergeDescendants = true) {
+                role = Role.Button
+                onClick(label = "Sign out") { currentOnSignOut(); true }
+            }
+            .pointerInput(Unit) {
+                detectTapGestures(
+                    onPress = {
+                        if (done) return@detectTapGestures
+                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                        val hold = scope.launch {
+                            progress.animateTo(1f, tween(SIGN_OUT_HOLD_MS, easing = LinearEasing))
+                            done = true
+                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                            currentOnSignOut()
+                            // Only matters if sign out leaves this screen in place: let the button be used again
+                            delay(800)
+                            done = false
+                            progress.snapTo(0f)
+                        }
+                        tryAwaitRelease()
+                        if (!done) {
+                            hold.cancel()
+                            scope.launch { progress.animateTo(0f, tween(250)) }
+                        }
+                    },
+                )
+            },
     ) {
-        Icon(painterResource(R.drawable.rounded_logout_24), null, Modifier.size(20.dp), tint = colors.error)
-        Spacer(Modifier.width(10.dp))
-        Text("Sign out", style = MaterialTheme.typography.labelLarge, color = colors.error)
+        // The sweep
+        Box(
+            Modifier
+                .matchParentSize()
+                .drawBehind {
+                    drawRect(
+                        color = colors.error.copy(alpha = 0.30f),
+                        size = Size(size.width * progress.value, size.height),
+                    )
+                },
+        )
+        Row(
+            Modifier.fillMaxWidth().padding(vertical = 15.dp),
+            horizontalArrangement = Arrangement.Center,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(painterResource(R.drawable.rounded_logout_24), null, Modifier.size(20.dp), tint = colors.error)
+            Spacer(Modifier.width(10.dp))
+            Text(label, style = MaterialTheme.typography.labelLarge, color = colors.error)
+        }
     }
 }
 

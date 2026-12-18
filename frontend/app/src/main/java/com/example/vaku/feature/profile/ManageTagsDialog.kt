@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -36,10 +37,13 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.example.vaku.R
 import com.example.vaku.core.util.MAX_TAG_LENGTH
 import com.example.vaku.ui.components.ConfirmDialog
+import com.example.vaku.ui.components.EmptyArt
+import com.example.vaku.ui.components.EmptyArtCanvas
 
 /**
  * All the tags in one place, like the iPhone's keywords list: how many photos use each one, rename (merges with an
@@ -61,10 +65,15 @@ fun ManageTagsDialog(
         title = { Text("Tags", fontWeight = FontWeight.SemiBold) },
         text = {
             if (tags.isEmpty()) {
-                Text(
-                    "No tags yet. Open a photo, tap Info and choose Add Tags. Tags you add can be searched.",
-                    color = colors.onSurfaceVariant,
-                )
+                Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+                    EmptyArtCanvas(EmptyArt.Tags, width = 150.dp)
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        "No tags yet. Open a photo, tap Info and choose Add Tags. Tags you add can be searched.",
+                        color = colors.onSurfaceVariant,
+                        textAlign = TextAlign.Center,
+                    )
+                }
             } else {
                 LazyColumn(Modifier.heightIn(max = 380.dp)) {
                     items(tags, key = { it.first.lowercase() }) { (tag, count) ->

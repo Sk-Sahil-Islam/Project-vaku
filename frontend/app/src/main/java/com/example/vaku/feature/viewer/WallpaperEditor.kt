@@ -55,6 +55,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import com.example.vaku.ui.components.EmptyArt
+import com.example.vaku.ui.components.EmptyArtCanvas
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.DialogWindowProvider
@@ -208,12 +210,14 @@ fun WallpaperEditor(
                     )
                 }
             } else if (decodeFailed) {
-                Text(
-                    "Couldn't open this photo",
-                    color = Color.White,
-                    style = MaterialTheme.typography.bodyLarge,
-                    modifier = Modifier.align(Alignment.Center),
-                )
+                Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally) {
+                    EmptyArtCanvas(EmptyArt.BrokenPhoto, width = 150.dp, onBlack = true)
+                    Text(
+                        "Couldn't open this photo",
+                        color = Color.White,
+                        style = MaterialTheme.typography.bodyLarge,
+                    )
+                }
             } else {
                 CircularProgressIndicator(Modifier.align(Alignment.Center).size(32.dp), color = Mint, strokeWidth = 3.dp)
             }

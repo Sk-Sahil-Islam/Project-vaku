@@ -161,6 +161,7 @@ import com.example.vaku.ui.components.ConfirmDialog
 import com.example.vaku.ui.selection.SelectionActionBar
 import com.example.vaku.ui.selection.sharePhotos
 import com.example.vaku.ui.selection.SelectionBadge
+import com.example.vaku.ui.components.EmptyArt
 import com.example.vaku.ui.selection.HideBottomBarWhile
 import com.example.vaku.ui.selection.SelectionBottomBar
 import com.example.vaku.ui.selection.SelectionMenu
@@ -1319,7 +1320,7 @@ private fun SectionScreen(
                     item(key = "empty", span = { GridItemSpan(maxLineSpan) }) {
                         Box(Modifier.fillMaxWidth().height(280.dp)) {
                             if (scanning) CenteredMessage("Finding places…", "This can take a moment the first time.")
-                            else CenteredMessage("No places yet", "Photos taken with location turned on will show up here.")
+                            else CenteredMessage("No places yet", "Photos taken with location turned on will show up here.", art = EmptyArt.Places)
                         }
                     }
                 }
@@ -2248,14 +2249,15 @@ private fun AlbumDetail(
                         item(key = "empty") {
                             Box(Modifier.fillMaxWidth().height(320.dp)) {
                                 when {
-                                    inHiddenAlbum -> CenteredMessage("Nothing hidden yet", "Photos you hide move here, and stay private.")
-                                    inTrash -> CenteredMessage("Nothing here", "Photos you delete stay here for $TRASH_RETENTION_DAYS days.")
-                                    utility != null -> CenteredMessage("Nothing here yet", "No photos in ${utility.title} yet.")
+                                    inHiddenAlbum -> CenteredMessage("Nothing hidden yet", "Photos you hide move here, and stay private.", art = EmptyArt.Hidden)
+                                    inTrash -> CenteredMessage("Nothing here", "Photos you delete stay here for $TRASH_RETENTION_DAYS days.", art = EmptyArt.Trash)
+                                    utility != null -> CenteredMessage("Nothing here yet", "No photos in ${utility.title} yet.", art = EmptyArt.Photos)
                                     isCustom -> CenteredMessage(
                                         "Empty collection",
                                         "Add photos from your albums, or select photos in an album and choose Add.",
                                         actionLabel = "Add photos",
                                         onAction = onAddPhotos,
+                                        art = EmptyArt.Collection,
                                     )
                                     else -> CenteredMessage("No photos here", "Everything in this album is in Hidden.")
                                 }

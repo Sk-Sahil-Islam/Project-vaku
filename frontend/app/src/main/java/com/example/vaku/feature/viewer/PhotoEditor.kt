@@ -73,6 +73,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import com.example.vaku.ui.components.EmptyArt
+import com.example.vaku.ui.components.EmptyArtCanvas
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.DialogWindowProvider
@@ -98,6 +100,19 @@ import androidx.compose.ui.unit.sp
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.awaitHorizontalTouchSlopOrCancellation
+import androidx.compose.foundation.gestures.horizontalDrag
+import androidx.compose.ui.input.pointer.positionChange
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.coroutineScope
+import kotlin.math.exp
+import kotlin.math.floor
 import kotlin.math.sqrt
 
 private val EditorPanel = Color(0xFF1C1C1E)
@@ -550,7 +565,10 @@ fun PhotoEditor(
                             if (!cropMode && !comparing) drawVignette(dst, state.vignette)
                         }
                     } else if (decodeFailed) {
-                        Text("Couldn't open this photo", color = Color.White, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.align(Alignment.Center))
+                        Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally) {
+                            EmptyArtCanvas(EmptyArt.BrokenPhoto, width = 150.dp, onBlack = true)
+                            Text("Couldn't open this photo", color = Color.White, style = MaterialTheme.typography.bodyLarge)
+                        }
                     } else {
                         CircularProgressIndicator(Modifier.align(Alignment.Center).size(32.dp), color = Mint, strokeWidth = 3.dp)
                     }
@@ -790,7 +808,9 @@ private fun DialTool(
 
 /**
  * A ruler that slides under a fixed mint pointer. [stepsPerSide] steps run from zero to the end of [range] (-1..1 or 0..1).
- * Drag left / right to change the value; a tap-buzz tells you when you pass zero or reach an end.
+ * Every tick you pass gives a very light tap; zero and the two ends give one slightly firmer tap.
+ * Ticks stand on one baseline and only grow upward near the pointer. Let go and the ruler springs onto the
+ * nearest whole step.
  */
 @Composable
 private fun RulerDial(
@@ -810,54 +830,100 @@ private fun RulerDial(
     val latestOnStart by rememberUpdatedState(onStart)
     val latestOnFinished by rememberUpdatedState(onFinished)
     val latestOnReset by rememberUpdatedState(onReset)
-    val haptics = LocalHapticFeedback.current
-    val stepPx = with(LocalDensity.current) { 3.dp.toPx() }
+    val scope = rememberCoroutineScope()
+    // 1 right after a tick goes by, then eases back to 0. The pointer swells with it.
+    val kick = remember { Animatable(0f) }
+    val stepPx = with(LocalDensity.current) { 5.dp.toPx() }
     val lo = (range.start * stepsPerSide).roundToInt()
     val hi = (range.endInclusive * stepsPerSide).roundToInt()
+
+    // Moves the ruler from one value to another
+    fun moveTo(from: Float, to: Float) {
+        if (from == to) return
+        val a = from * stepsPerSide
+        val b = to * stepsPerSide
+        val tick = floor(a / 2f) != floor(b / 2f)
+        if (tick) scope.launch { kick.snapTo(0.9f); kick.animateTo(0f, tween(140)) }
+        latestOnChange(to)
+    }
 
     Canvas(
         Modifier
             .fillMaxWidth()
-            .height(44.dp)
+            .height(50.dp)
             .pointerInput(enabled) {
                 if (!enabled) return@pointerInput
                 detectTapGestures(onDoubleTap = { latestOnReset() })
             }
             .pointerInput(enabled, lo, hi, stepsPerSide) {
                 if (!enabled) return@pointerInput
-                var acc = 0f
-                detectHorizontalDragGestures(
-                    onDragStart = { acc = current; latestOnStart() },
-                    onDragEnd = { latestOnFinished() },
-                    onDragCancel = { latestOnFinished() },
-                ) { change, dx ->
-                    change.consume()
-                    val before = acc
-                    // The ruler follows the finger, so moving right reads a lower number
-                    acc = (acc - dx / stepPx / stepsPerSide).coerceIn(range.start, range.endInclusive)
-                    val crossedZero = range.start < 0f && ((before < 0f && acc >= 0f) || (before > 0f && acc <= 0f))
-                    val hitEnd = acc != before && (acc == range.start || acc == range.endInclusive)
-                    if (crossedZero || hitEnd) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                    latestOnChange(acc)
+                coroutineScope {
+                    val sc = this
+                    var settle: Job? = null
+                    awaitEachGesture {
+                        val down = awaitFirstDown(requireUnconsumed = false)
+                        // Touching a coasting ruler stops it. That swipe is still open (onFinished has not run yet)
+                        val coasting = settle?.isActive == true
+                        settle?.cancel()
+                        var acc = current
+                        val slop = awaitHorizontalTouchSlopOrCancellation(down.id) { change, _ -> change.consume() }
+                        if (slop == null) {
+                            if (coasting) latestOnFinished()
+                            return@awaitEachGesture
+                        }
+                        if (!coasting) latestOnStart()
+                        horizontalDrag(slop.id) { change ->
+                            val dx = change.positionChange().x
+                            change.consume()
+                            val before = acc
+                            // The ruler follows the finger, so moving right reads a lower number
+                            acc = (acc - dx / stepPx / stepsPerSide).coerceIn(range.start, range.endInclusive)
+                            moveTo(before, acc)
+                        }
+                        val from = acc
+                        settle = sc.launch {
+                            val anim = Animatable(from).apply { updateBounds(range.start, range.endInclusive) }
+                            var last = from
+                            val target = (anim.value * stepsPerSide).roundToInt() / stepsPerSide.toFloat()
+                            if (target != anim.value) {
+                                anim.animateTo(target, spring(dampingRatio = 0.75f, stiffness = Spring.StiffnessMedium)) {
+                                    moveTo(last, anim.value)
+                                    last = anim.value
+                                }
+                            }
+                            latestOnFinished()
+                        }
+                    }
                 }
             },
     ) {
         val cx = size.width / 2f
-        val cy = size.height / 2f
+        val baseY = size.height - 6.dp.toPx()
+        val topLimit = 2.dp.toPx()
         val steps = current * stepsPerSide
+        val k = kick.value
         for (u in lo..hi step 2) {
             val x = cx + (u - steps) * stepPx
             if (x < -4f || x > size.width + 4f) continue
-            val major = u % 10 == 0
-            val half = (if (major) 11.dp else 6.dp).toPx()
-            val fade = (1f - abs(x - cx) / cx).coerceIn(0f, 1f)
+            val major = u % 50 == 0
+            val dist = abs(x - cx)
+            val near = exp(-(dist / 9.dp.toPx()).let { it * it })
+            val nearMajor = exp(-(dist / 10.5.dp.toPx()).let { it * it })
+            // Every tick stands on the same baseline; growing only moves the top edge up
+            val length = (if (major) 16.dp else 14.dp).toPx() + near * 6.dp.toPx() + (if (major) nearMajor * 4.dp.toPx() else 0f)
+            val fade = (1f - dist / cx).coerceIn(0f, 1f)
             drawLine(
                 Color.White.copy(alpha = (0.15f + 0.55f * fade) * (if (major) 1f else 0.8f)),
-                Offset(x, cy - half), Offset(x, cy + half),
+                Offset(x, baseY - length), Offset(x, baseY),
                 1.5.dp.toPx(), StrokeCap.Round,
             )
         }
-        drawLine(Mint, Offset(cx, 4.dp.toPx()), Offset(cx, size.height - 4.dp.toPx()), 2.dp.toPx(), StrokeCap.Round)
+        val pointerLength = 28.dp.toPx() + k * 5.dp.toPx()
+        drawLine(
+            Mint,
+            Offset(cx, max(topLimit, baseY - pointerLength)), Offset(cx, baseY),
+            2.dp.toPx() + k * 3.2.dp.toPx(), StrokeCap.Round,
+        )
     }
 }
 
