@@ -1,0 +1,21 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <!-- A folded map -->
+    <path
+        android:pathData="M3,6.5L9,4L15,6.5L21,4L21,17.5L15,20L9,17.5L3,20Z"
+        android:fillColor="#FF000000"
+        android:fillAlpha="0.28"
+        android:strokeColor="#FF000000"
+        android:strokeWidth="1.8"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+    <!-- The two folds -->
+    <path
+        android:pathData="M9,4L9,17.5M15,6.5L15,20"
+        android:strokeColor="#FF000000"
+        android:strokeWidth="1.8"
+        android:strokeLineCap="round" />
+</vector>

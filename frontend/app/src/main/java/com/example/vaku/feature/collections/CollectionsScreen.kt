@@ -384,6 +384,19 @@ fun CollectionsScreen(
                     OverviewSkeleton(hazeState, dark, bottomInset, isSignedIn, initial, locationAccess, onProfileClick)
                 } else {
                     when {
+                        // Map is a smart list too, but it opens a map instead of a grid of photos
+                        detail != null && detail.album.utility == Utility.Map -> PhotoMapScreen(
+                            hazeState = hazeState,
+                            dark = dark,
+                            bottomInset = bottomInset,
+                            photos = detail.photos,
+                            locations = detail.locations,
+                            scan = state.placeScan,
+                            locationAccess = locationAccess,
+                            onAllowLocation = allowLocation,
+                            onBack = viewModel::closeAlbum,
+                        )
+
                         detail != null -> AlbumDetail(
                             hazeState = hazeState,
                             dark = dark,
@@ -735,8 +748,8 @@ private fun AlbumsOverview(
     val deviceAlbums = allDeviceAlbums.filter { !it.pinned }
     val utilities = state.albums.filter { it.utility != null && !it.pinned }
     // "Not Uploaded" is an upload thing: it lives on the Upload tab now
-    val regularUtilities = utilities.filter { it.utility?.isPrivate != true && it.utility != Utility.NotUploaded }
-    val quietUtilities = utilities.filter { it.utility?.isPrivate == true }
+    val regularUtilities = utilities.filter { it.utility?.isQuiet != true && it.utility != Utility.NotUploaded }
+    val quietUtilities = utilities.filter { it.utility?.isQuiet == true }
 
     var showCreate by remember { mutableStateOf(false) }
     if (showCreate) {
@@ -890,7 +903,7 @@ private fun AlbumsOverview(
                     }
                 }
 
-                // Hidden + Recently Deleted: quiet, at the very bottom
+                // Map + Hidden + Recently Deleted: quiet, at the very bottom
                 if (quietUtilities.isNotEmpty()) {
                     item(key = "quiet", span = { GridItemSpan(maxLineSpan) }) {
                         Reveal(shown, 160) {
@@ -1097,10 +1110,10 @@ private fun OverviewSkeleton(
         SkeletonLine(type.labelLarge, 34.dp, 12.dp, block)
     }
 
-    // QuietCard: Hidden + Recently Deleted, two rows with a divider between
+    // QuietCard: Map + Hidden + Recently Deleted, three rows with dividers between
     @Composable
     fun QuietPlaceholder() = Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(tile)) {
-        repeat(2) { i ->
+        repeat(3) { i ->
             Row(
                 Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -1109,7 +1122,7 @@ private fun OverviewSkeleton(
                 Spacer(Modifier.width(14.dp))
                 SkeletonLine(type.bodyLarge, 120.dp, 12.dp, block)
             }
-            if (i == 0) Box(Modifier.padding(start = 52.dp).fillMaxWidth().height(1.dp).background(block.copy(alpha = 0.5f)))
+            if (i < 2) Box(Modifier.padding(start = 52.dp).fillMaxWidth().height(1.dp).background(block.copy(alpha = 0.5f)))
         }
     }
 
@@ -1895,6 +1908,7 @@ private fun Utility.accent(): Color = when (this) {
     Utility.RecentlyShared -> Sky
     Utility.AddedToVaku -> Mint
     Utility.NotUploaded -> Amber
+    Utility.Map -> Mint
     Utility.Hidden, Utility.RecentlyDeleted -> Color.Gray
 }
 
@@ -2003,6 +2017,7 @@ private fun Utility.icon(): Int = when (this) {
     Utility.RecentlyViewed -> R.drawable.rounded_history_24
     Utility.RecentlyShared -> R.drawable.rounded_share_24
     Utility.AddedToVaku, Utility.NotUploaded -> R.drawable.rounded_vaku_search_24
+    Utility.Map -> R.drawable.rounded_map_24
     Utility.Hidden -> R.drawable.rounded_lock_24
     Utility.RecentlyDeleted -> R.drawable.rounded_delete_24
 }
@@ -2016,6 +2031,7 @@ private fun Utility.blurb(): String = when (this) {
     Utility.RecentlyShared -> "Photos you recently sent through the share sheet."
     Utility.AddedToVaku -> "Photos you have added to Vaku Search."
     Utility.NotUploaded -> "Photos you can still add to Vaku Search."
+    Utility.Map -> "Your photos on a map, grouped by where they were taken."
     Utility.Hidden, Utility.RecentlyDeleted -> ""
 }
 

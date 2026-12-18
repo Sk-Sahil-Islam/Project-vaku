@@ -32,6 +32,7 @@ import java.util.Locale
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlin.math.floor
+import com.example.vaku.domain.model.GeoPoint
 import com.example.vaku.domain.model.MediaImage
 import com.example.vaku.domain.model.PlaceGroup
 import com.example.vaku.domain.model.PlaceScan
@@ -77,6 +78,17 @@ class PlaceRepositoryImpl @Inject constructor(
             .groupBy { nameByCell[it.cell]?.takeIf { n -> n.isNotBlank() } ?: UNNAMED }
             .map { (name, list) -> PlaceGroup(placeId(name), name, list.mapTo(HashSet()) { it.mediaId }) }
             .sortedByDescending { it.photoIds.size }
+    }.distinctUntilChanged()
+
+    /** Every photo with a GPS position and where it is. Photos deleted from the phone are filtered out by the caller. */
+    override val photoLocations: Flow<Map<Long, GeoPoint>> = dao.photosWithPlace().map { rows ->
+        val out = HashMap<Long, GeoPoint>(rows.size * 2)
+        for (r in rows) {
+            val lat = r.lat
+            val lon = r.lon
+            if (lat != null && lon != null) out[r.mediaId] = GeoPoint(lat, lon)
+        }
+        out as Map<Long, GeoPoint>
     }.distinctUntilChanged()
 
     /** Start the background work. [images] is the gallery; call from the app once. */
@@ -169,4 +181,3 @@ class PlaceRepositoryImpl @Inject constructor(
             "${floor(lat / CELL_DEGREES).toInt()}:${floor(lon / CELL_DEGREES).toInt()}"
     }
 }
-

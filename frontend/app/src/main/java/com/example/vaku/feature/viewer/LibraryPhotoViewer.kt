@@ -24,6 +24,8 @@ fun LibraryPhotoViewer(
     photos: List<MediaImage>,
     startIndex: Int,
     onDismiss: () -> Unit,
+    /** Show the strip of thumbnails along the bottom (when there is more than one photo), like a day in the calendar. */
+    filmstrip: Boolean = false,
     viewModel: LibraryViewerViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
@@ -48,6 +50,7 @@ fun LibraryPhotoViewer(
     PhotoViewer(
         photos = shown,
         startIndex = startIndex,
+        filmstrip = filmstrip,
         onDismiss = onDismiss,
         favoriteIds = state.favorites,
         syncedIds = state.synced,

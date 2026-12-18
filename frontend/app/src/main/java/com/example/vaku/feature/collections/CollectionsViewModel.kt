@@ -8,6 +8,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.vaku.domain.repository.ActivityRepository
 import com.example.vaku.domain.model.CustomCollection
+import com.example.vaku.domain.model.GeoPoint
 import com.example.vaku.feature.hashing.IndexProgress
 import com.example.vaku.domain.model.MediaImage
 import com.example.vaku.domain.repository.MediaRepository
@@ -52,11 +53,16 @@ enum class Utility(val id: Long, val title: String) {
     RecentlyShared(Long.MIN_VALUE + 6, "Recently Shared"),
     AddedToVaku(Long.MIN_VALUE + 9, "Added to Vaku"),
     NotUploaded(Long.MIN_VALUE + 7, "Not Added"),
+    /** Photos on a map, grouped by where they were taken. Sits just above Hidden. */
+    Map(Long.MIN_VALUE + 10, "Map"),
     Hidden(HIDDEN_ALBUM_ID, "Hidden"),
     RecentlyDeleted(Long.MIN_VALUE + 8, "Recently Deleted");
 
     /** Quiet utilities: shown at the very bottom, without counts. */
     val isPrivate: Boolean get() = this == Hidden || this == RecentlyDeleted
+
+    /** Shown in the quiet card at the bottom of Collections: Map, Hidden and Recently Deleted. */
+    val isQuiet: Boolean get() = this == Map || isPrivate
 
     companion object {
         fun fromId(id: Long): Utility? = entries.firstOrNull { it.id == id }
@@ -95,7 +101,7 @@ data class AlbumUi(
     val pinned: Boolean = false,
 ) {
     /** Hidden, Recently Deleted and Not Uploaded are not meant to be shown on the front page. */
-    val pinnable: Boolean get() = utility == null || (!utility.isPrivate && utility != Utility.NotUploaded)
+    val pinnable: Boolean get() = utility == null || (!utility.isPrivate && utility != Utility.NotUploaded && utility != Utility.Map)
 
     /** What to call this in menus: "Pin collection", "Pin smart list", "Pin place", "Pin album". */
     val kindLabel: String get() = when {
@@ -128,6 +134,8 @@ data class AlbumDetailUi(
     val favoriteIds: Set<Long> = emptySet(),
     /** In Recently Deleted: the photos that are in the system trash (the rest were trashed by an older version of the app). */
     val systemTrashedIds: Set<Long> = emptySet(),
+    /** Only filled in Map: photo id -> where it was taken. */
+    val locations: Map<Long, GeoPoint> = emptyMap(),
 )
 
 @Immutable
@@ -191,6 +199,7 @@ private data class LocalState(
 /** Places + the user's pin / cover choices, bundled so the snapshot combine stays within 5 flows. */
 private data class ExtraData(
     val places: List<PlaceGroup>,
+    val locations: Map<Long, GeoPoint>,
     val pinned: List<Long>?,
     val covers: Map<Long, Long>,
     /** The system trash (Android 11+) and when Android deletes each photo in it for good. */
@@ -224,6 +233,8 @@ private data class Snapshot(
     val viewed: List<Stamped> = emptyList(),
     val shared: List<Stamped> = emptyList(),
     val places: List<PlaceGroup> = emptyList(),
+    /** Photo id -> where it was taken (photos with a GPS position only). */
+    val locations: Map<Long, GeoPoint> = emptyMap(),
     /** null = never changed: the defaults apply. */
     val pinned: List<Long>? = null,
     val covers: Map<Long, Long> = emptyMap(),
@@ -308,7 +319,12 @@ class CollectionsViewModel @Inject constructor(
         privacy.customCollections,
         privacy.collectionItems,
         activityData,
-        combine(placeRepo.places, privacy.pinnedIds, privacy.albumCovers, media.trashed, media.trashExpiresAt, ::ExtraData),
+        combine(
+            combine(placeRepo.places, placeRepo.photoLocations) { p, l -> p to l },
+            privacy.pinnedIds, privacy.albumCovers, media.trashed, media.trashExpiresAt,
+        ) { pl, pinned, covers, systemTrashed, trashExpiresAt ->
+            ExtraData(pl.first, pl.second, pinned, covers, systemTrashed, trashExpiresAt)
+        },
     ) { s, collections, items, a, extra ->
         // Two kinds of trashed photo: those in Android's own trash (Android 11+, emptied by Android after ~30 days),
         // and those an older version of this app, or a phone before Android 11, only marked as deleted.
@@ -326,6 +342,7 @@ class CollectionsViewModel @Inject constructor(
             viewed = a.viewed,
             shared = a.shared,
             places = extra.places,
+            locations = extra.locations,
             pinned = extra.pinned,
             covers = extra.covers,
         )
@@ -451,6 +468,7 @@ class CollectionsViewModel @Inject constructor(
             Utility.RecentlyShared to ordered(s.shared),
             Utility.AddedToVaku to visible.filter { it.id in s.syncedPhotos },
             Utility.NotUploaded to visible.filter { s.canUpload(it) && it.id !in s.syncedPhotos },
+            Utility.Map to visible.filter { it.id in s.locations },
             Utility.Hidden to s.images.filter { it.id in s.hiddenPhotos },
             Utility.RecentlyDeleted to s.trashedImages,
         )
@@ -517,6 +535,7 @@ class CollectionsViewModel @Inject constructor(
                     trashedAt = if (album.isTrash) s.trashedAt else emptyMap(),
                     systemTrashedIds = if (album.isTrash) s.systemTrashedIds else emptySet(),
                     favoriteIds = s.favorites,
+                    locations = if (u == Utility.Map) s.locations else emptyMap(),
                 )
             }
         }

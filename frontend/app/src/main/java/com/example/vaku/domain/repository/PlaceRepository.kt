@@ -1,5 +1,6 @@
 package com.example.vaku.domain.repository
 
+import com.example.vaku.domain.model.GeoPoint
 import com.example.vaku.domain.model.MediaImage
 import com.example.vaku.domain.model.PlaceGroup
 import com.example.vaku.domain.model.PlaceScan
@@ -27,6 +28,9 @@ interface PlaceRepository {
 
     /** Places, biggest first. Photos that are deleted from the phone are filtered out by the caller. */
     val places: Flow<List<PlaceGroup>>
+
+    /** Photo id -> where it was taken, for every photo that has a GPS position. Used by the Map smart list. */
+    val photoLocations: Flow<Map<Long, GeoPoint>>
 
     /** Start the background work. [images] is the gallery; call from the app once. */
     fun start(images: Flow<List<MediaImage>>)
