@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Home tab: the house hops and the door swings open and shut. Plays when the tab becomes selected. -->
+<animated-vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt">
+    <aapt:attr name="android:drawable">
+        <vector android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">
+            <group android:name="house">
+                <path android:pathData="M3.8,11.2L10.4,5.2Q12,3.8 13.6,5.2L20.2,11.2Q20.8,11.8 20.8,12.7V17.6Q20.8,20.4 18,20.4H6Q3.2,20.4 3.2,17.6V12.7Q3.2,11.8 3.8,11.2Z" android:fillColor="#FF000000" android:fillAlpha="0.28" android:strokeColor="#FF000000" android:strokeWidth="1.8" android:strokeLineCap="round" android:strokeLineJoin="round"/>
+                <group android:name="door" android:pivotX="9.9" android:pivotY="17">
+                    <path android:pathData="M9.9,20.4V16Q9.9,14 12,14Q14.1,14 14.1,16V20.4" android:strokeColor="#FF000000" android:strokeWidth="1.8" android:strokeLineCap="round" android:strokeLineJoin="round"/>
+                </group>
+            </group>
+        </vector>
+    </aapt:attr>
+    <target android:name="house">
+        <aapt:attr name="android:animation">
+            <objectAnimator android:duration="520" android:valueType="floatType">
+                <propertyValuesHolder android:propertyName="translateY">
+                    <keyframe android:fraction="0" android:value="0" />
+                    <keyframe android:fraction="0.3" android:value="-1.8" />
+                    <keyframe android:fraction="0.62" android:value="0.5" />
+                    <keyframe android:fraction="1" android:value="0" />
+                </propertyValuesHolder>
+            </objectAnimator>
+        </aapt:attr>
+    </target>
+    <target android:name="door">
+        <aapt:attr name="android:animation">
+            <objectAnimator android:duration="520" android:valueType="floatType">
+                <propertyValuesHolder android:propertyName="scaleX">
+                    <keyframe android:fraction="0" android:value="1" />
+                    <keyframe android:fraction="0.3" android:value="0.15" />
+                    <keyframe android:fraction="0.55" android:value="0.15" />
+                    <keyframe android:fraction="1" android:value="1" />
+                </propertyValuesHolder>
+            </objectAnimator>
+        </aapt:attr>
+    </target>
+</animated-vector>

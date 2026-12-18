@@ -34,6 +34,10 @@ fun sectionTitle(dayStart: Long): String {
 fun formatFullDate(millis: Long): String =
     SimpleDateFormat("d MMM yyyy, h:mm a", Locale.getDefault()).format(Date(millis))
 
+/** Date only, no time (the photo info card shows the time on its own line). */
+fun formatDateOnly(millis: Long): String =
+    SimpleDateFormat("d MMM yyyy", Locale.getDefault()).format(Date(millis))
+
 /** Input must be sorted newest-first. */
 fun List<MediaImage>.groupByDay(): List<PhotoSection> {
     val cal = Calendar.getInstance()

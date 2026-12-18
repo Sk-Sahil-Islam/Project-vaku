@@ -155,6 +155,7 @@ import java.util.Date
 import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.roundToInt
+import com.example.vaku.core.util.formatDateOnly
 import com.example.vaku.core.util.formatFullDate
 import com.example.vaku.feature.metadata.EditInfoDialog
 import com.example.vaku.feature.metadata.EditInfoSection
@@ -358,6 +359,7 @@ fun PhotoViewer(
     var editOpen by remember { mutableStateOf(false) }                    // "Edit info >" expanded in the menu
     LaunchedEffect(menuOpen) { if (!menuOpen) { ratingOpen = false; editOpen = false } }
     var showWallpaper by remember { mutableStateOf(false) }
+    var showPhotoEditor by remember { mutableStateOf(false) }
     var pendingAction by remember { mutableStateOf<ViewerAction?>(null) }
     var editSection by remember { mutableStateOf<EditInfoSection?>(null) }  // the Edit info dialog that is open
 
@@ -689,6 +691,10 @@ fun PhotoViewer(
                                 val ok = copyPhoto(context, current)
                                 showToast(if (ok) "Photo copied" else "Couldn't copy this photo")
                             }
+                            ViewerMenuItem("Edit photo", R.drawable.rounded_photo_edit_24) {
+                                menuOpen = false
+                                showPhotoEditor = true
+                            }
                             ViewerMenuItem("Set as wallpaper", R.drawable.rounded_wallpaper_24) {
                                 menuOpen = false
                                 showWallpaper = true
@@ -918,6 +924,14 @@ fun PhotoViewer(
                 }
             }   // fading controls
         }
+    }
+
+    if (showPhotoEditor) {
+        PhotoEditor(
+            photo = current,
+            onDismiss = { showPhotoEditor = false },
+            onResult = { showToast(it) },
+        )
     }
 
     if (showWallpaper) {
@@ -1397,7 +1411,7 @@ private fun InfoPanel(
         ) {
             Column(Modifier.padding(horizontal = 4.dp)) {
                 Text(
-                    formatFullDate(photo.takenAt),
+                    formatDateOnly(photo.takenAt),
                     color = Color.White,
                     style = MaterialTheme.typography.titleLarge,
                     fontWeight = FontWeight.SemiBold,
@@ -1525,6 +1539,8 @@ private fun LabelsCard(labels: List<String>, edited: Boolean, onEdit: () -> Unit
                 Modifier.fillMaxWidth().clickable(onClick = onEdit).padding(horizontal = 16.dp, vertical = 14.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
+                Icon(painterResource(R.drawable.rounded_label_24), null, Modifier.size(20.dp), tint = Color.White.copy(alpha = 0.85f))
+                Spacer(Modifier.width(12.dp))
                 Text("Add a label", color = Color.White, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
                 Icon(painterResource(R.drawable.rounded_add_24), null, Modifier.size(20.dp), tint = Color.White.copy(alpha = 0.6f))
             }

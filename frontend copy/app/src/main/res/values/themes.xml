@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+
+    <!-- Window background = the splash colour (colors.xml: vaku_splash_bg): no flash, no colour change before Compose draws. -->
+    <style name="Theme.Vaku" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/vaku_splash_bg</item>
+        <!-- Draw behind the system bars: the app (and its headers) go under the status bar, nothing is reserved for it. -->
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+
+
+    </style>
+
+    <!-- Shown by the system while the process starts. Background colour only: VakuSplash draws and animates the logo. -->
+    <style name="Theme.Vaku.Starting" parent="Theme.SplashScreen">
+        <item name="windowSplashScreenBackground">@color/vaku_splash_bg</item>
+        <item name="windowSplashScreenAnimatedIcon">@drawable/ic_splash_logo</item>
+        <item name="postSplashScreenTheme">@style/Theme.Vaku</item>
+    </style>
+</resources>

@@ -84,6 +84,9 @@ private val Sky = Color(0xFF6BB3FF)
 private val Violet = Color(0xFF7B5CFF)
 private val Pink = Color(0xFFFF5C95)
 
+/** The colours of the progress bar, in order. Other screens use the same ones so the app feels like one piece. */
+internal val SplashProgressColors = listOf(Mint, Sky, Violet, Pink)
+
 private const val WORDMARK = "vaku"
 private const val TAGLINE = "Find any photo, just by describing it"
 
@@ -361,7 +364,7 @@ private fun ProgressBar(
         drawRoundRect(Ice.copy(alpha = 0.12f), cornerRadius = r)
         val w = size.width * progress().coerceIn(0f, 1f)
         if (w <= 0f) return@Canvas
-        val fill = Brush.horizontalGradient(listOf(Mint, Sky, Violet, Pink), startX = 0f, endX = size.width)
+        val fill = Brush.horizontalGradient(SplashProgressColors, startX = 0f, endX = size.width)
         drawRoundRect(fill, size = Size(max(w, size.height), size.height), cornerRadius = r)
         // A soft highlight runs along the bar so it never looks frozen while a long step is running
         val x = (shimmer() * 1.6f - 0.3f) * size.width

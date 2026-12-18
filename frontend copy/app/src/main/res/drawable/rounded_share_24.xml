@@ -1,0 +1,11 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <!-- Open box (soft fill, like the delete bin) -->
+    <path android:pathData="M8.4,10H7Q4.8,10 4.8,12.2V18.6Q4.8,21 7.2,21H16.8Q19.2,21 19.2,18.6V12.2Q19.2,10 17,10H15.6" android:fillColor="#FF000000" android:fillAlpha="0.28" android:strokeColor="#FF000000" android:strokeWidth="1.8" android:strokeLineCap="round" android:strokeLineJoin="round"/>
+    <!-- Arrow leaving the top -->
+    <path android:pathData="M12,15V3" android:strokeColor="#FF000000" android:strokeWidth="1.8" android:strokeLineCap="round" android:strokeLineJoin="round"/>
+    <path android:pathData="M8.2,6.8L12,3L15.8,6.8" android:strokeColor="#FF000000" android:strokeWidth="1.8" android:strokeLineCap="round" android:strokeLineJoin="round"/>
+</vector>

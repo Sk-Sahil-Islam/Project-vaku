@@ -4,6 +4,7 @@ import com.example.vaku.feature.vakusearch.PendingVakuQuery
 import com.example.vaku.ui.components.VakuSnackbarHost
 import androidx.activity.compose.BackHandler
 import androidx.annotation.DrawableRes
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -13,6 +14,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -26,6 +28,8 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
@@ -91,6 +95,8 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
@@ -118,6 +124,7 @@ import com.example.vaku.ui.components.MediaThumbnail
 import com.example.vaku.ui.components.NameDialog
 import com.example.vaku.feature.upload.UploadingOverlay
 import com.example.vaku.ui.selection.rememberMediaDeleter
+import com.example.vaku.feature.splash.SplashProgressColors
 import com.example.vaku.ui.theme.onSuccess
 import com.example.vaku.ui.theme.success
 import android.content.Intent
@@ -192,6 +199,8 @@ fun UploadScreen(
     // The album list has its own screen, so the main one stays uncluttered
     var albumsOpen by rememberSaveable { mutableStateOf(false) }
     var aboutOpen by rememberSaveable { mutableStateOf(false) }
+    // Signed out, tapping the search field points at "Get started" instead of opening search
+    var guestGlow by remember { mutableStateOf(false) }
     val context = LocalContext.current
 
     // Back: clear the chosen photos, leave the album, leave album selection, then leave the album list
@@ -223,7 +232,9 @@ fun UploadScreen(
     val toUpload = selected.filter { it.included && it.pendingCount > 0 }
     val uploadCount = toUpload.sumOf { it.pendingCount }
 
-    var headerPx by remember { mutableIntStateOf(0) }
+    // Starts from an estimate (status bar + header row) so the loading skeleton is in the right place on the first frame
+    val headerEstimate = WindowInsets.statusBars.getTop(LocalDensity.current) + with(LocalDensity.current) { 64.dp.roundToPx() }
+    var headerPx by remember { mutableIntStateOf(headerEstimate) }
     val headerHeight = with(LocalDensity.current) { headerPx.toDp() }
     // The intro plays once; coming back to this tab shows everything already in place
     val scrollMemory = viewModel.scrollMemory
@@ -381,55 +392,84 @@ fun UploadScreen(
         // Not HazeBackdrop: that one adds the gradient glow. The header still blurs this box.
         Box(Modifier.fillMaxSize().hazeSource(state = hazeState).background(MaterialTheme.colorScheme.background)) {
             ContourBackground()
-            LazyVerticalGrid(
-                state = scrollMemory.grid("upload"),
-                columns = GridCells.Fixed(1),
+            AnimatedContent(
+                targetState = state.isLoading,
                 modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(
-                    start = 20.dp,
-                    end = 20.dp,
-                    top = headerHeight + 8.dp,
-                    bottom = bottomInset + 24.dp,
-                ),
-                verticalArrangement = Arrangement.spacedBy(24.dp),
-            ) {
-                item(key = "search") {
-                    Reveal(shown, 0) {
-                        VakuSearchStart(isDark = dark, showExamples = isSignedIn) { query ->
-                            PendingVakuQuery.value = query
-                            onSearchClick()
+                transitionSpec = {
+                    // Skeleton -> real content: the content fades in ON TOP of the shimmering skeleton, which stays
+                    // opaque underneath until the fade is done (same as the Collections screen).
+                    if (!targetState) {
+                        (fadeIn(tween(600, easing = FastOutSlowInEasing)) togetherWith
+                                fadeOut(tween(1, delayMillis = 620)))
+                            .apply { targetContentZIndex = 1f }
+                    } else {
+                        fadeIn(tween(200)) togetherWith fadeOut(tween(200))
+                    }
+                },
+                label = "uploadLoad",
+            ) { loading ->
+                if (loading) {
+                    UploadSkeleton(dark, isSignedIn, headerHeight, bottomInset)
+                } else {
+                    LazyVerticalGrid(
+                        state = scrollMemory.grid("upload"),
+                        columns = GridCells.Fixed(1),
+                        modifier = Modifier.fillMaxSize(),
+                        contentPadding = PaddingValues(
+                            start = 20.dp,
+                            end = 20.dp,
+                            top = headerHeight + 8.dp,
+                            bottom = bottomInset + 24.dp,
+                        ),
+                        verticalArrangement = Arrangement.spacedBy(24.dp),
+                    ) {
+                        item(key = "search") {
+                            Reveal(shown, 0) {
+                                VakuSearchStart(isDark = dark, showExamples = isSignedIn) { query ->
+                                    if (isSignedIn) {
+                                        PendingVakuQuery.value = query
+                                        onSearchClick()
+                                    } else guestGlow = true
+                                }
+                            }
                         }
-                    }
-                }
 
-                item(key = "summary") {
-                    Reveal(shown, 60) {
-                        if (isSignedIn) CoverageCard(
-                            state = state,
-                            isDark = dark,
-                            showAdd = !selecting && state.uploadablePhotos > 0,
-                            locked = locked,
-                            onAdd = viewModel::uploadPending,
-                        )
-                        else GuestHowItWorks(onLogin = onLogin, onSignUp = onSignUp)
-                    }
-                }
+                        item(key = "summary") {
+                            Reveal(shown, 60) {
+                                if (isSignedIn) CoverageCard(
+                                    state = state,
+                                    isDark = dark,
+                                    showAdd = !selecting && state.uploadablePhotos > 0,
+                                    locked = locked,
+                                    onAdd = viewModel::uploadPending,
+                                )
+                                else GuestHowItWorks(
+                                    onLogin = onLogin,
+                                    onSignUp = onSignUp,
+                                    glow = guestGlow,
+                                    onGlowDone = { guestGlow = false },
+                                    bottomInset = bottomInset,
+                                )
+                            }
+                        }
 
-                if (state.upload.jobs.isNotEmpty()) {
-                    item(key = "upload_queue", span = { GridItemSpan(maxLineSpan) }) {
-                        UploadQueueCard(
-                            jobs = state.upload.jobs,
-                            onPause = viewModel::pauseJob,
-                            onResume = viewModel::resumeJob,
-                            onCancel = viewModel::cancelJob,
-                        )
-                    }
-                }
+                        if (state.upload.jobs.isNotEmpty()) {
+                            item(key = "upload_queue", span = { GridItemSpan(maxLineSpan) }) {
+                                UploadQueueCard(
+                                    jobs = state.upload.jobs,
+                                    onPause = viewModel::pauseJob,
+                                    onResume = viewModel::resumeJob,
+                                    onCancel = viewModel::cancelJob,
+                                )
+                            }
+                        }
 
-                if (isSignedIn && deviceAlbums.isNotEmpty()) {
-                    item(key = "choose_albums") {
-                        Reveal(shown, 120) {
-                            ChooseAlbumsRow(deviceAlbums) { albumsOpen = true }
+                        if (isSignedIn && deviceAlbums.isNotEmpty()) {
+                            item(key = "choose_albums") {
+                                Reveal(shown, 120) {
+                                    ChooseAlbumsRow(deviceAlbums) { albumsOpen = true }
+                                }
+                            }
                         }
                     }
                 }
@@ -448,7 +488,7 @@ fun UploadScreen(
                     modifier = Modifier.weight(1f),
                 )
                 if (isSignedIn) {
-                    GlassIconButton(R.drawable.rounded_info_24, "About Vaku search", dark, { aboutOpen = true })
+                    GlassIconButton(R.drawable.rounded_info_i_24, "About Vaku search", dark, { aboutOpen = true })
                 }
             }
         }
@@ -498,10 +538,22 @@ private fun AboutLine(title: String, detail: String) {
     }
 }
 
-/** Wide curved lines rising from the lower left corner, like a map. They fade out toward the top. */
+/**
+ * The colour of ring number [index]: it walks through the splash screen's progress bar colours
+ * (mint, sky, violet, pink) and back to mint, half a step per ring, so every ring differs from its neighbours.
+ */
+private fun ringColor(index: Int): Color {
+    val palette = SplashProgressColors
+    val pos = (index * 0.5f) % palette.size
+    val from = pos.toInt()
+    return lerp(palette[from], palette[(from + 1) % palette.size], pos - from)
+}
+
+/** Wide curved lines rising from the lower left corner, like a map, each ring in its own colour. They fade out toward the top. */
 @Composable
 private fun ContourBackground() {
-    val color = MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)
+    // The bright colours are a bit faint on a pale screen, so the lines are stronger there
+    val alpha = if (MaterialTheme.colorScheme.background.luminance() > 0.5f) 0.55f else 0.35f
     // Only its alpha matters: it masks the lines
     val mask = MaterialTheme.colorScheme.scrim
     // Offscreen, so the fade below only erases the lines and not the screen behind them
@@ -509,15 +561,17 @@ private fun ContourBackground() {
         val spacing = 40.dp.toPx()
         val line = Stroke(1.2.dp.toPx())
         var radius = spacing
+        var ring = 0
         while (radius < size.width * 2.5f) {
             val radiusY = radius * 1.08f
             drawOval(
-                color,
+                ringColor(ring).copy(alpha = alpha),
                 topLeft = Offset(-radius, size.height - radiusY),
                 size = Size(radius * 2, radiusY * 2),
                 style = line,
             )
             radius += spacing
+            ring++
         }
         drawRect(
             Brush.verticalGradient(0.45f to mask.copy(alpha = 0f), 1f to mask),

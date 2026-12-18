@@ -381,7 +381,7 @@ fun CollectionsScreen(
                 label = "overviewLoad",
             ) { loading ->
                 if (loading) {
-                    OverviewSkeleton(hazeState, dark, bottomInset, isSignedIn, initial, onProfileClick)
+                    OverviewSkeleton(hazeState, dark, bottomInset, isSignedIn, initial, locationAccess, onProfileClick)
                 } else {
                     when {
                         detail != null -> AlbumDetail(
@@ -985,6 +985,7 @@ private fun OverviewSkeleton(
     bottomInset: Dp,
     isSignedIn: Boolean,
     initial: String?,
+    locationAccess: Boolean,
     onProfileClick: () -> Unit,
 ) {
     val headerEstimate = rememberHeaderEstimatePx()
@@ -1006,9 +1007,9 @@ private fun OverviewSkeleton(
 
     // Title + subtitle, with the same line boxes as SeeAllHeader (bottom = 2dp) / SectionHeader (bottom = 0dp)
     @Composable
-    fun Heading(title: Dp, subtitle: Dp, bottom: Dp = 2.dp) = Column(Modifier.padding(top = 8.dp, bottom = bottom)) {
+    fun Heading(title: Dp, subtitle: Dp?, bottom: Dp = 2.dp) = Column(Modifier.padding(top = 8.dp, bottom = bottom)) {
         SkeletonLine(type.titleLarge, title, 18.dp, block)
-        SkeletonLine(type.bodySmall, subtitle, 10.dp, block)
+        if (subtitle != null) SkeletonLine(type.bodySmall, subtitle, 10.dp, block)
     }
 
     // A row of cards that runs off the right edge, like the real LazyRow
@@ -1079,6 +1080,23 @@ private fun OverviewSkeleton(
         }
     }
 
+    // AllowLocationCard: shown in place of the Places row while location access is off
+    @Composable
+    fun AllowLocationPlaceholder() = Row(
+        Modifier.fillMaxWidth().clip(cardShape).background(tile).padding(horizontal = 14.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(Modifier.size(22.dp).clip(CircleShape).background(block))
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            SkeletonLine(type.labelLarge, 150.dp, 12.dp, block)
+            SkeletonLine(type.bodySmall, 220.dp, 10.dp, block)
+            SkeletonLine(type.bodySmall, 140.dp, 10.dp, block)
+        }
+        Spacer(Modifier.width(12.dp))
+        SkeletonLine(type.labelLarge, 34.dp, 12.dp, block)
+    }
+
     // QuietCard: Hidden + Recently Deleted, two rows with a divider between
     @Composable
     fun QuietPlaceholder() = Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(tile)) {
@@ -1129,6 +1147,13 @@ private fun OverviewSkeleton(
                         .padding(start = 16.dp, end = 16.dp, top = headerHeight + 4.dp, bottom = bottomInset + 24.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
+                    // Pinned: Favorites + Screenshots are pinned by default, so this row is there for nearly everyone.
+                    // Title only (SectionHeader has no subtitle here, and 2dp of padding under it, like the real one).
+                    Column(Modifier.padding(top = 6.dp)) {
+                        Heading(64.dp, null)
+                        Spacer(Modifier.height(6.dp))
+                        CardRow { items(2) { SquareCard() } }
+                    }
                     Column(Modifier.padding(top = 6.dp)) {           // My collections
                         Heading(120.dp, 190.dp)
                         Spacer(Modifier.height(6.dp))
@@ -1145,14 +1170,20 @@ private fun OverviewSkeleton(
                     Column(Modifier.padding(top = 6.dp)) {           // Places
                         Heading(60.dp, 210.dp)
                         Spacer(Modifier.height(6.dp))
-                        CardRow { items(4) { SquareCard() } }
+                        if (locationAccess) CardRow { items(4) { SquareCard() } } else AllowLocationPlaceholder()
                     }
                     Box(Modifier.padding(top = 10.dp)) { Heading(96.dp, 150.dp, bottom = 0.dp) }   // Smart lists
-                    repeat(3) {
+                    // 7 smart lists minus the 2 pinned by default = 5 tiles: two full rows and a last row with one tile
+                    // and an empty cell, exactly how the real 2-column grid lays them out.
+                    repeat(2) {
                         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                             SmartTilePlaceholder(Modifier.weight(1f))
                             SmartTilePlaceholder(Modifier.weight(1f))
                         }
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        SmartTilePlaceholder(Modifier.weight(1f))
+                        Spacer(Modifier.weight(1f))
                     }
                     Box(Modifier.padding(top = 10.dp)) { QuietPlaceholder() }
                 }
