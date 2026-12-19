@@ -3,7 +3,9 @@ package com.example.vaku
 import androidx.compose.runtime.Immutable
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.vaku.core.common.LegalConfig
 import com.example.vaku.core.common.Resource
+import com.example.vaku.domain.repository.MediaRepository
 import com.example.vaku.feature.hashing.PhotoHashIndexer
 import com.example.vaku.domain.repository.PrivacyRepository
 import com.example.vaku.feature.upload.UploadManager
@@ -26,7 +28,7 @@ import kotlinx.coroutines.launch
 import javax.inject.Inject
 
 @Immutable
-data class Session(val isAuthenticated: Boolean, val onboardingDone: Boolean)
+data class Session(val isAuthenticated: Boolean, val onboardingDone: Boolean, val termsAccepted: Boolean)
 
 @HiltViewModel
 class MainViewModel @Inject constructor(
@@ -36,11 +38,13 @@ class MainViewModel @Inject constructor(
     private val authRepository: AuthRepository,
     private val uploads: UploadManager,
     private val privacy: PrivacyRepository,
+    private val media: MediaRepository,
     indexer: PhotoHashIndexer,
 ) : ViewModel() {
 
     private val ready = MutableStateFlow(false)
     private val onboardingDone = MutableStateFlow(false)
+    private val termsAccepted = MutableStateFlow(false)
 
     /**
      * Dark mode. null only while the saved value is being read (a few ms after launch).
@@ -59,9 +63,9 @@ class MainViewModel @Inject constructor(
 
     /** null while the stored token / onboarding flag are still being read. */
     val session: StateFlow<Session?> = combine(
-        ready, onboardingDone, authStateManager.authState,
-    ) { isReady, onboarded, auth ->
-        if (!isReady) null else Session(auth is AuthState.Authenticated, onboarded)
+        ready, onboardingDone, termsAccepted, authStateManager.authState,
+    ) { isReady, onboarded, terms, auth ->
+        if (!isReady) null else Session(auth is AuthState.Authenticated, onboarded, terms)
     }.stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
     /** True while the upload queue has jobs. MainActivity uses it to ask for the notification permission. */
@@ -97,6 +101,7 @@ class MainViewModel @Inject constructor(
 
         viewModelScope.launch {
             onboardingDone.value = pref.isOnboardingCompleted()
+            termsAccepted.value = pref.getAcceptedTermsVersion() >= LegalConfig.TERMS_VERSION
             authStateManager.checkAuthStatus()
             // Bring back an upload queue that was interrupted (app killed, phone restarted)
             uploads.resumeIfNeeded()
@@ -117,6 +122,16 @@ class MainViewModel @Inject constructor(
     fun verifySession() {
         viewModelScope.launch { sessionRefresher.verify() }
     }
+
+    /** The person accepted the Terms + Privacy Policy on the first-launch screen. Remembered with the version. */
+    fun acceptTerms() {
+        if (termsAccepted.value) return
+        termsAccepted.value = true
+        viewModelScope.launch { pref.setTermsAccepted(LegalConfig.TERMS_VERSION, System.currentTimeMillis()) }
+    }
+
+    /** Photo access was just granted: read the gallery now (it could not be read before). */
+    fun onPhotoAccessGranted() = media.refresh()
 
     fun completeOnboarding() {
         if (onboardingDone.value) return

@@ -44,7 +44,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
-import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -400,14 +399,6 @@ fun SignUpScreen(
         )
         PasswordStrength(state.password)
 
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Checkbox(checked = state.agreed, onCheckedChange = viewModel::onAgreedChange)
-            Text(
-                "I agree to the Terms and Privacy Policy. I choose which albums Vaku can read.",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
         ErrorBanner(state.error)
 
         AuthPrimaryButton(

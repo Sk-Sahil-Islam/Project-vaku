@@ -4,6 +4,8 @@ import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
@@ -22,6 +24,8 @@ class VakuPrefImpl @Inject constructor(
         private val USER_EMAIL_KEY = stringPreferencesKey("user_email")
         private val USER_NAME_KEY = stringPreferencesKey("user_name")
         private val ONBOARDING_KEY = booleanPreferencesKey("onboarding_completed")
+        private val TERMS_VERSION_KEY = intPreferencesKey("terms_version")
+        private val TERMS_ACCEPTED_AT_KEY = longPreferencesKey("terms_accepted_at")
         private val WIFI_ONLY_KEY = booleanPreferencesKey("wifi_only_uploads")
         private val DARK_THEME_KEY = booleanPreferencesKey("dark_theme")
         private val HOME_LAYOUT_KEY = stringPreferencesKey("home_layout")
@@ -118,6 +122,16 @@ class VakuPrefImpl @Inject constructor(
             prefs.remove(USER_ID_KEY)
             prefs.remove(USER_EMAIL_KEY)
             prefs.remove(USER_NAME_KEY)
+        }
+    }
+
+    override suspend fun getAcceptedTermsVersion(): Int =
+        dataStore.data.map { it[TERMS_VERSION_KEY] ?: 0 }.first()
+
+    override suspend fun setTermsAccepted(version: Int, acceptedAtMillis: Long) {
+        dataStore.edit {
+            it[TERMS_VERSION_KEY] = version
+            it[TERMS_ACCEPTED_AT_KEY] = acceptedAtMillis
         }
     }
 

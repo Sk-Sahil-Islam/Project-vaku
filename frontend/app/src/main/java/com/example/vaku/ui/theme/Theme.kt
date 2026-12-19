@@ -32,6 +32,9 @@ val Sky = Color(0xFF6BB3FF)
 val Ice = Color(0xFFE9F0FF)
 val Mint = Color(0xFF3DDBB0)
 val Rose = Color(0xFFFF6B81)
+
+/** Dark navy for text and icons on white or mint buttons that sit on the navy gradient. */
+val OnNavy = Color(0xFF0A1F5C)
 val ErrorColor = Color(0xFFFF3333)
 
 val NavyGradient = Brush.verticalGradient(listOf(Navy700, Navy900, Navy950))
@@ -42,7 +45,7 @@ private val ColorScheme.isDarkScheme: Boolean get() = background.luminance() < 0
 
 /** "Ready to search" mint. Deeper in light mode, where bright mint is too faint. */
 val ColorScheme.success: Color get() = if (isDarkScheme) Mint else Color(0xFF0F8F6F)
-val ColorScheme.onSuccess: Color get() = if (isDarkScheme) Color(0xFF0A1F5C) else Color.White
+val ColorScheme.onSuccess: Color get() = if (isDarkScheme) OnNavy else Color.White
 
 /** Spinners and icons on top of a dimmed photo. */
 val ColorScheme.onScrim: Color get() = Color.White

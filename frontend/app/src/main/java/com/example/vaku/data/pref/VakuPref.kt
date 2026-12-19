@@ -31,6 +31,10 @@ interface VakuPref {
     suspend fun clearAll()
 
 
+    /** Version of the Terms + Privacy Policy the person accepted (see LegalConfig.TERMS_VERSION). 0 = never accepted. */
+    suspend fun getAcceptedTermsVersion(): Int
+    suspend fun setTermsAccepted(version: Int, acceptedAtMillis: Long)
+
     suspend fun setOnboardingCompleted()
     suspend fun isOnboardingCompleted(): Boolean
 

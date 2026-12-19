@@ -25,13 +25,12 @@ import javax.inject.Inject
 data class AuthUiState(
     val email: String = "",
     val password: String = "",
-    val agreed: Boolean = false,
     val loading: Boolean = false,
     val error: String? = null,
 ) {
     val canSignIn: Boolean get() = Validation.isEmail(email) && password.length in 6..Validation.MAX_PASSWORD
     val canSignUp: Boolean
-        get() = Validation.isEmail(email) && Validation.isNewPassword(password) && agreed
+        get() = Validation.isEmail(email) && Validation.isNewPassword(password)
 }
 
 @HiltViewModel
@@ -50,7 +49,6 @@ class AuthViewModel @Inject constructor(
 
     fun onEmailChange(v: String) = _state.update { it.copy(email = v, error = null) }
     fun onPasswordChange(v: String) = _state.update { it.copy(password = v.take(Validation.MAX_PASSWORD), error = null) }
-    fun onAgreedChange(v: Boolean) = _state.update { it.copy(agreed = v) }
 
     fun signIn() {
         val s = _state.value

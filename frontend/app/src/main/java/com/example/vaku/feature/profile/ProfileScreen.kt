@@ -52,6 +52,8 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalUriHandler
+import com.example.vaku.core.common.LegalConfig
 import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -111,6 +113,7 @@ fun ProfileScreen(
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val colors = MaterialTheme.colorScheme
+    val uriHandler = LocalUriHandler.current
     val bottomInset = contentPadding.calculateBottomPadding()
 
     // The header floats over the content, so its measured height becomes the content's top padding
@@ -152,8 +155,6 @@ fun ProfileScreen(
                     SectionLabel("Account")
                     SettingsGroup {
                         SettingRow(R.drawable.rounded_person_24, "Edit profile")
-                        RowDivider()
-                        SettingRow(R.drawable.rounded_face_24, "Name the faces Vaku finds")
                         RowDivider()
                         SettingRow(R.drawable.rounded_lock_24, "Change password")
                     }
@@ -216,6 +217,23 @@ fun ProfileScreen(
                         RowDivider()
                         SettingRow(R.drawable.rounded_notifications_24, "Notifications")
                     }
+                }
+
+                Spacer(Modifier.height(24.dp))
+
+                SectionLabel("Legal")
+                SettingsGroup {
+                    SettingRow(
+                        R.drawable.rounded_info_24, "Terms of Service",
+                        subtitle = "The rules for using Vaku",
+                        onClick = { uriHandler.openUri(LegalConfig.TERMS_URL) },
+                    )
+                    RowDivider()
+                    SettingRow(
+                        R.drawable.rounded_shield_24, "Privacy Policy",
+                        subtitle = "We don’t save your photos. See how Vaku handles your data",
+                        onClick = { uriHandler.openUri(LegalConfig.PRIVACY_URL) },
+                    )
                 }
 
                 if (isSignedIn) {
