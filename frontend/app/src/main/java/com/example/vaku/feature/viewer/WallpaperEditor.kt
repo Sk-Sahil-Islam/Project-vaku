@@ -1,5 +1,6 @@
 package com.example.vaku.feature.viewer
 
+import com.example.vaku.ui.components.CapsuleButton
 import android.app.WallpaperManager
 import android.content.Context
 import android.graphics.Bitmap
@@ -262,7 +263,7 @@ fun WallpaperEditor(
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
                     if (!choosing) {
-                        WallpaperPill("Set wallpaper", Mint, Color.Black, enabled = !working, modifier = Modifier.fillMaxWidth(0.7f)) {
+                        CapsuleButton("Set wallpaper", Mint, Color.Black, enabled = !working, modifier = Modifier.fillMaxWidth(0.7f)) {
                             choosing = true
                         }
                     } else {
@@ -278,13 +279,13 @@ fun WallpaperEditor(
                         Spacer(Modifier.height(10.dp))
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             val dark = Color.Black.copy(alpha = 0.6f)
-                            WallpaperPill("Home", dark, Color.White, !working, Modifier.weight(1f)) {
+                            CapsuleButton("Home", dark, Color.White, Modifier.weight(1f), enabled = !working) {
                                 apply(WallpaperManager.FLAG_SYSTEM)
                             }
-                            WallpaperPill("Lock", dark, Color.White, !working, Modifier.weight(1f)) {
+                            CapsuleButton("Lock", dark, Color.White, Modifier.weight(1f), enabled = !working) {
                                 apply(WallpaperManager.FLAG_LOCK)
                             }
-                            WallpaperPill("Both", Mint, Color.Black, !working, Modifier.weight(1f)) {
+                            CapsuleButton("Both", Mint, Color.Black, Modifier.weight(1f), enabled = !working) {
                                 apply(WallpaperManager.FLAG_SYSTEM or WallpaperManager.FLAG_LOCK)
                             }
                         }
@@ -292,27 +293,6 @@ fun WallpaperEditor(
                 }
             }
         }
-    }
-}
-
-@Composable
-private fun WallpaperPill(
-    text: String,
-    container: Color,
-    content: Color,
-    enabled: Boolean,
-    modifier: Modifier = Modifier,
-    onClick: () -> Unit,
-) {
-    Box(
-        modifier
-            .height(48.dp)
-            .clip(CircleShape)
-            .background(if (enabled) container else container.copy(alpha = 0.4f))
-            .clickable(enabled = enabled, onClick = onClick),
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(text, color = content, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
     }
 }
 

@@ -1,5 +1,6 @@
 package com.example.vaku.data.pref
 
+import androidx.datastore.core.DataMigration
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
@@ -10,10 +11,11 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
-import javax.inject.Inject
 
-class VakuPrefImpl @Inject constructor(
-    private val dataStore: DataStore<Preferences>
+class VakuPrefImpl(
+    private val dataStore: DataStore<Preferences>,
+    /** Only the toggles on the Profile screen and the look of the app. This file IS backed up by Android. */
+    private val settings: DataStore<Preferences>
 ) : VakuPref {
 
     companion object {
@@ -33,6 +35,32 @@ class VakuPrefImpl @Inject constructor(
         private val TAGS_ENABLED_KEY = booleanPreferencesKey("tags_enabled")
         private val TAG_SYNC_ENABLED_KEY = booleanPreferencesKey("tag_sync_enabled")
         private val METADATA_REMOVAL_KEY = booleanPreferencesKey("metadata_removal_enabled")
+
+        private val MIGRATED_KEY = booleanPreferencesKey("migrated_from_vaku_preferences")
+
+        /** Copies the settings of people who already have the app, once, so an update does not reset them. */
+        fun settingsMigration(old: DataStore<Preferences>) = object : DataMigration<Preferences> {
+            override suspend fun shouldMigrate(currentData: Preferences) = currentData[MIGRATED_KEY] != true
+
+            override suspend fun migrate(currentData: Preferences): Preferences {
+                val previous = old.data.first()
+                val result = currentData.toMutablePreferences()
+                fun <T> copy(key: Preferences.Key<T>) {
+                    previous[key]?.let { result[key] = it }
+                }
+                copy(WIFI_ONLY_KEY)
+                copy(DARK_THEME_KEY)
+                copy(HOME_LAYOUT_KEY)
+                copy(RATINGS_ENABLED_KEY)
+                copy(TAGS_ENABLED_KEY)
+                copy(TAG_SYNC_ENABLED_KEY)
+                copy(METADATA_REMOVAL_KEY)
+                result[MIGRATED_KEY] = true
+                return result.toPreferences()
+            }
+
+            override suspend fun cleanUp() = Unit
+        }
     }
 
     override suspend fun saveAccessToken(token: String) {
@@ -142,53 +170,53 @@ class VakuPrefImpl @Inject constructor(
         dataStore.data.map { it[ONBOARDING_KEY] ?: false }.first()
 
     override fun observeWifiOnlyUploads(): Flow<Boolean> =
-        dataStore.data.map { it[WIFI_ONLY_KEY] ?: false }
+        settings.data.map { it[WIFI_ONLY_KEY] ?: false }
 
     override suspend fun isWifiOnlyUploads(): Boolean = observeWifiOnlyUploads().first()
 
     override suspend fun setWifiOnlyUploads(enabled: Boolean) {
-        dataStore.edit { it[WIFI_ONLY_KEY] = enabled }
+        settings.edit { it[WIFI_ONLY_KEY] = enabled }
     }
 
     override fun observeDarkTheme(): Flow<Boolean?> =
-        dataStore.data.map { it[DARK_THEME_KEY] }
+        settings.data.map { it[DARK_THEME_KEY] }
 
     override suspend fun setDarkTheme(enabled: Boolean) {
-        dataStore.edit { it[DARK_THEME_KEY] = enabled }
+        settings.edit { it[DARK_THEME_KEY] = enabled }
     }
 
     override suspend fun getHomeLayout(): String? =
-        dataStore.data.map { it[HOME_LAYOUT_KEY] }.first()
+        settings.data.map { it[HOME_LAYOUT_KEY] }.first()
 
     override suspend fun setHomeLayout(layout: String) {
-        dataStore.edit { it[HOME_LAYOUT_KEY] = layout }
+        settings.edit { it[HOME_LAYOUT_KEY] = layout }
     }
 
     override fun observeRatingsEnabled(): Flow<Boolean> =
-        dataStore.data.map { it[RATINGS_ENABLED_KEY] ?: false }
+        settings.data.map { it[RATINGS_ENABLED_KEY] ?: false }
 
     override suspend fun setRatingsEnabled(enabled: Boolean) {
-        dataStore.edit { it[RATINGS_ENABLED_KEY] = enabled }
+        settings.edit { it[RATINGS_ENABLED_KEY] = enabled }
     }
 
     override fun observeTagsEnabled(): Flow<Boolean> =
-        dataStore.data.map { it[TAGS_ENABLED_KEY] ?: false }
+        settings.data.map { it[TAGS_ENABLED_KEY] ?: false }
 
     override suspend fun setTagsEnabled(enabled: Boolean) {
-        dataStore.edit { it[TAGS_ENABLED_KEY] = enabled }
+        settings.edit { it[TAGS_ENABLED_KEY] = enabled }
     }
 
     override fun observeTagSyncEnabled(): Flow<Boolean> =
-        dataStore.data.map { it[TAG_SYNC_ENABLED_KEY] ?: true }
+        settings.data.map { it[TAG_SYNC_ENABLED_KEY] ?: true }
 
     override suspend fun setTagSyncEnabled(enabled: Boolean) {
-        dataStore.edit { it[TAG_SYNC_ENABLED_KEY] = enabled }
+        settings.edit { it[TAG_SYNC_ENABLED_KEY] = enabled }
     }
 
     override fun observeMetadataRemovalEnabled(): Flow<Boolean> =
-        dataStore.data.map { it[METADATA_REMOVAL_KEY] ?: false }
+        settings.data.map { it[METADATA_REMOVAL_KEY] ?: false }
 
     override suspend fun setMetadataRemovalEnabled(enabled: Boolean) {
-        dataStore.edit { it[METADATA_REMOVAL_KEY] = enabled }
+        settings.edit { it[METADATA_REMOVAL_KEY] = enabled }
     }
 }

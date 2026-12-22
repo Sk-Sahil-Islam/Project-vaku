@@ -1,5 +1,13 @@
 package com.example.vaku.feature.profile
 
+import com.example.vaku.ui.theme.VakuShape
+import com.example.vaku.ui.theme.isDark
+import com.example.vaku.ui.components.GroupedCard
+import com.example.vaku.ui.components.GroupedDivider
+import com.example.vaku.ui.components.GuestActions
+import com.example.vaku.ui.components.HazeBackdrop
+import com.example.vaku.ui.components.HeaderContainer
+import com.example.vaku.ui.components.VakuSwitch
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -133,13 +141,7 @@ fun ProfileScreen(
     }
 
     Box(Modifier.fillMaxSize()) {
-        // Everything the glass pieces should blur is drawn INSIDE hazeSource, including the background
-        Box(
-            Modifier
-                .fillMaxSize()
-                .hazeSource(state = hazeState)
-                .background(colors.background),
-        ) {
+        HazeBackdrop(hazeState) {
             Column(
                 Modifier
                     .fillMaxSize()
@@ -153,9 +155,9 @@ fun ProfileScreen(
                     Spacer(Modifier.height(28.dp))
 
                     SectionLabel("Account")
-                    SettingsGroup {
+                    GroupedCard {
                         SettingRow(R.drawable.rounded_person_24, "Edit profile")
-                        RowDivider()
+                        GroupedDivider(68.dp, 16.dp)
                         SettingRow(R.drawable.rounded_lock_24, "Change password")
                     }
                 } else {
@@ -165,20 +167,20 @@ fun ProfileScreen(
                 Spacer(Modifier.height(24.dp))
 
                 SectionLabel("Preferences")
-                SettingsGroup {
+                GroupedCard {
                     SettingRow(
                         R.drawable.rounded_dark_mode_24, "Dark mode",
                         animatedIconRes = R.drawable.avd_dark_mode, animateOn = darkTheme,
                         trailing = { VakuThemeToggle(dark = darkTheme, onToggle = onDarkThemeChange) },
                     )
-                    RowDivider()
+                    GroupedDivider(68.dp, 16.dp)
                     SettingRow(
                         R.drawable.rounded_tag_24, "Tags",
                         subtitle = "Label photos with tags you can search",
                         trailing = { VakuSwitch(state.tagsEnabled, viewModel::setTagsEnabled) },
                     )
                     if (state.tagsEnabled) {
-                        RowDivider()
+                        GroupedDivider(68.dp, 16.dp)
                         SettingRow(
                             R.drawable.rounded_edit_24, "Manage tags",
                             subtitle = if (tagCounts.isEmpty()) "No tags yet. Add them from a photo's info panel"
@@ -186,7 +188,7 @@ fun ProfileScreen(
                             onClick = { showTags = true },
                         )
                         if (isSignedIn) {
-                            RowDivider()
+                            GroupedDivider(68.dp, 16.dp)
                             SettingRow(
                                 R.drawable.rounded_tag_24, "Sync tags to your account",
                                 subtitle = "Tags of Vaku Search photos are saved to your account and come back on a new phone",
@@ -194,27 +196,27 @@ fun ProfileScreen(
                             )
                         }
                     }
-                    RowDivider()
+                    GroupedDivider(68.dp, 16.dp)
                     SettingRow(
                         R.drawable.rounded_shield_24, "Metadata removal",
                         subtitle = "Adds \"Remove metadata\" to the photo menu and the selection bar",
                         trailing = { VakuSwitch(state.metadataRemoval, viewModel::setMetadataRemoval) },
                     )
-                    RowDivider()
+                    GroupedDivider(68.dp, 16.dp)
                     SettingRow(
                         R.drawable.rounded_star_24, "Star ratings",
                         subtitle = "Rate photos from 1 to 5 stars in the viewer",
                         trailing = { VakuSwitch(state.ratingsEnabled, viewModel::setRatingsEnabled) },
                     )
                     if (isSignedIn) {
-                        RowDivider()
+                        GroupedDivider(68.dp, 16.dp)
                         SettingRow(
                             R.drawable.rounded_wifi_24, "Use Wi-Fi only for Vaku Search",
                             animatedIconRes = R.drawable.avd_wifi, animateOn = state.wifiOnly,
                             subtitle = "Wait for Wi-Fi instead of using mobile data",
                             trailing = { VakuSwitch(state.wifiOnly, viewModel::setWifiOnly) },
                         )
-                        RowDivider()
+                        GroupedDivider(68.dp, 16.dp)
                         SettingRow(R.drawable.rounded_notifications_24, "Notifications")
                     }
                 }
@@ -222,13 +224,13 @@ fun ProfileScreen(
                 Spacer(Modifier.height(24.dp))
 
                 SectionLabel("Legal")
-                SettingsGroup {
+                GroupedCard {
                     SettingRow(
                         R.drawable.rounded_info_24, "Terms of Service",
                         subtitle = "The rules for using Vaku",
                         onClick = { uriHandler.openUri(LegalConfig.TERMS_URL) },
                     )
-                    RowDivider()
+                    GroupedDivider(68.dp, 16.dp)
                     SettingRow(
                         R.drawable.rounded_shield_24, "Privacy Policy",
                         subtitle = "We don’t save your photos. See how Vaku handles your data",
@@ -240,7 +242,7 @@ fun ProfileScreen(
                     Spacer(Modifier.height(24.dp))
 
                     SectionLabel("Data")
-                    SettingsGroup {
+                    GroupedCard {
                         SettingRow(
                             R.drawable.rounded_delete_24, "Delete my data from Vaku",
                             subtitle = "Remove everything Vaku saved for search",
@@ -273,37 +275,22 @@ fun ProfileScreen(
 @Composable
 private fun ProfileHeader(hazeState: HazeState, onBack: () -> Unit, modifier: Modifier = Modifier) {
     val colors = MaterialTheme.colorScheme
-    val headerBlurStyle = rememberHeaderBlurStyle()
 
-    Box(
-        modifier
-            .fillMaxWidth()
-            .blockTouchesBehind()
-            .hazeHeaderBlur(hazeState, headerBlurStyle),
-    ) {
-        Column(
-            Modifier
-                .fillMaxWidth()
-                .statusBarsPadding()
-                .padding(horizontal = 16.dp)
-                .padding(top = 6.dp, bottom = 14.dp),
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                GlassIconButton(R.drawable.rounded_arrow_back_ios_24, "Back", colors.background.luminance() < 0.5f, onBack)
-                Spacer(Modifier.width(12.dp))
-                Text("Profile", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.SemiBold)
-            }
+    HeaderContainer(hazeState, modifier) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            GlassIconButton(R.drawable.rounded_arrow_back_ios_24, "Back", colors.isDark, onBack)
+            Spacer(Modifier.width(12.dp))
+            Text("Profile", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.SemiBold)
         }
     }
 }
-
 // ───────────────────────────── Pieces ─────────────────────────────
 
 /** Soft gradient card with two faint glows behind the content, shared by the signed-in and guest headers. */
 @Composable
 private fun HeroCard(content: @Composable ColumnScope.() -> Unit) {
     val colors = MaterialTheme.colorScheme
-    val shape = RoundedCornerShape(28.dp)
+    val shape = VakuShape.Dialog
     Column(
         Modifier
             .fillMaxWidth()
@@ -470,13 +457,13 @@ private fun GuestHero(onSignUp: () -> Unit, onLogin: () -> Unit) {
             onClick = onSignUp,
             shape = CircleShape,
             modifier = Modifier.fillMaxWidth().height(50.dp),
-        ) { Text("Create account", style = MaterialTheme.typography.labelLarge, textAlign = TextAlign.Center) }
+        ) { Text(GuestActions.SignUp, style = MaterialTheme.typography.labelLarge, textAlign = TextAlign.Center) }
         Spacer(Modifier.height(10.dp))
         OutlinedButton(
             onClick = onLogin,
             shape = CircleShape,
             modifier = Modifier.fillMaxWidth().height(50.dp),
-        ) { Text("Log in", style = MaterialTheme.typography.labelLarge, textAlign = TextAlign.Center) }
+        ) { Text(GuestActions.LogIn, style = MaterialTheme.typography.labelLarge, textAlign = TextAlign.Center) }
     }
 }
 
@@ -489,32 +476,6 @@ private fun SectionLabel(text: String) {
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         modifier = Modifier.padding(start = 10.dp, bottom = 8.dp),
     )
-}
-
-@Composable
-private fun SettingsGroup(content: @Composable ColumnScope.() -> Unit) {
-    Surface(
-        shape = RoundedCornerShape(22.dp),
-        color = MaterialTheme.colorScheme.surfaceContainer,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)),
-        modifier = Modifier.fillMaxWidth(),
-    ) {
-        Column(content = content)
-    }
-}
-
-@Composable
-private fun RowDivider() {
-    HorizontalDivider(
-        Modifier.padding(start = 68.dp, end = 16.dp),
-        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
-    )
-}
-
-/** One switch style for the whole screen: the stock Material switch, same as the album chooser. */
-@Composable
-private fun VakuSwitch(checked: Boolean, onCheckedChange: (Boolean) -> Unit) {
-    Switch(checked = checked, onCheckedChange = onCheckedChange)
 }
 
 @Composable
@@ -543,7 +504,7 @@ private fun SettingRow(
         Box(
             Modifier
                 .size(40.dp)
-                .clip(RoundedCornerShape(12.dp))
+                .clip(VakuShape.Small)
                 .background(Brush.linearGradient(listOf(accent.copy(alpha = 0.22f), accent.copy(alpha = 0.08f)))),
             contentAlignment = Alignment.Center,
         ) {
@@ -588,7 +549,7 @@ private const val SIGN_OUT_HOLD_MS = 1200
 @Composable
 private fun SignOutButton(onSignOut: () -> Unit) {
     val colors = MaterialTheme.colorScheme
-    val shape = RoundedCornerShape(22.dp)
+    val shape = VakuShape.Card
     val haptic = LocalHapticFeedback.current
     val scope = rememberCoroutineScope()
     val progress = remember { Animatable(0f) }

@@ -1,5 +1,12 @@
 package com.example.vaku.feature.auth
 
+import com.example.vaku.ui.theme.VakuShape
+import com.example.vaku.ui.components.GuestActions
+import com.example.vaku.ui.components.Reveal
+import com.example.vaku.ui.components.RevealStyle
+import com.example.vaku.ui.theme.Navy900
+import com.example.vaku.ui.theme.OnNavy
+import com.example.vaku.ui.theme.WelcomeTilePalettes
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.ExitTransition
@@ -87,8 +94,6 @@ import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
 
-private val OnNavy = Color(0xFF0A1F5C)
-private val GlassNavy = Color(0xFF071336)
 
 // ───────────────────────────── Content ─────────────────────────────
 
@@ -105,17 +110,6 @@ private val features = listOf(
     Feature(R.drawable.rounded_search_24, "Search by memory", "Describe a photo and Vaku finds it."),
     Feature(R.drawable.rounded_shield_24, "You're in control", "You choose which albums Vaku can use."),
     Feature(R.drawable.rounded_lock_24, "Hidden stays hidden", "Hidden photos are never added or searched."),
-)
-
-private data class TilePalette(val top: Color, val bottom: Color, val sun: Color)
-
-private val palettes = listOf(
-    TilePalette(Color(0xFFFFB27A), Color(0xFF8E4BC2), Color(0xFFFFE9B0)), // sunset
-    TilePalette(Color(0xFF1C3FA0), Color(0xFF6BB3FF), Color(0xFFEAF4FF)), // ocean
-    TilePalette(Color(0xFF2D6A4F), Color(0xFFA8E6CF), Color(0xFFFFF3C4)), // forest
-    TilePalette(Color(0xFF3B2A8F), Color(0xFFB18CFF), Color(0xFFFFE0F0)), // dusk
-    TilePalette(Color(0xFF0F4C81), Color(0xFF3DDBB0), Color(0xFFE6FFF7)), // lagoon
-    TilePalette(Color(0xFFFF6B81), Color(0xFF6A3DE8), Color(0xFFFFE3EA)), // rose
 )
 
 private val column1 = listOf(150, 110, 170, 130, 160)
@@ -203,7 +197,7 @@ fun WelcomeScreen(
                 Surface(
                     onClick = onSkip,
                     shape = CircleShape,
-                    color = GlassNavy.copy(alpha = 0.55f),
+                    color = Navy900.copy(alpha = 0.55f),
                     border = BorderStroke(1.dp, Color.White.copy(alpha = 0.2f)),
                 ) {
                     Text(
@@ -217,10 +211,10 @@ fun WelcomeScreen(
 
             // The product in one picture: a search that types itself
             Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-                Reveal(shown, delayMillis = 500) { DemoSearch(Modifier.fillMaxWidth()) }
+                Reveal(shown, delayMillis = 500, style = RevealStyle.Hero) { DemoSearch(Modifier.fillMaxWidth()) }
             }
 
-            Reveal(shown, delayMillis = 250) {
+            Reveal(shown, delayMillis = 250, style = RevealStyle.Hero) {
                 Text(
                     buildAnnotatedString {
                         append("Your photos, searchable by ")
@@ -234,7 +228,7 @@ fun WelcomeScreen(
 
             if (!compact) {
                 Spacer(Modifier.height(10.dp))
-                Reveal(shown, delayMillis = 400) {
+                Reveal(shown, delayMillis = 400, style = RevealStyle.Hero) {
                     Text(
                         "Describe a photo in your own words and Vaku finds it.",
                         style = MaterialTheme.typography.bodyLarge,
@@ -242,19 +236,19 @@ fun WelcomeScreen(
                     )
                 }
                 Spacer(Modifier.height(18.dp))
-                Reveal(shown, delayMillis = 550) { FeatureCarousel() }
+                Reveal(shown, delayMillis = 550, style = RevealStyle.Hero) { FeatureCarousel() }
             }
 
             Spacer(Modifier.height(if (compact) 16.dp else 24.dp))
 
-            Reveal(shown, delayMillis = 700) {
+            Reveal(shown, delayMillis = 700, style = RevealStyle.Hero) {
                 Column {
-                    ShimmerButton("Create account", onSignUp)
+                    ShimmerButton(GuestActions.SignUp, onSignUp)
                     Spacer(Modifier.height(12.dp))
                     OutlinedButton(
                         onClick = onLogin,
                         modifier = Modifier.fillMaxWidth().height(56.dp),
-                        shape = RoundedCornerShape(18.dp),
+                        shape = CircleShape,
                         border = BorderStroke(1.dp, Color.White.copy(alpha = 0.5f)),
                         colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.White),
                     ) { Text("I already have an account", style = MaterialTheme.typography.labelLarge) }
@@ -263,7 +257,7 @@ fun WelcomeScreen(
 
             if (!compact) {
                 Spacer(Modifier.height(10.dp))
-                Reveal(shown, delayMillis = 850, modifier = Modifier.align(Alignment.CenterHorizontally)) {
+                Reveal(shown, delayMillis = 850, style = RevealStyle.Hero, modifier = Modifier.align(Alignment.CenterHorizontally)) {
                     Text(
                         "You can browse your gallery without an account.",
                         style = MaterialTheme.typography.bodySmall,
@@ -277,23 +271,6 @@ fun WelcomeScreen(
 }
 
 // ───────────────────────────── Pieces ─────────────────────────────
-
-/** Fade + rise into place, with a delay so the screen builds up one piece at a time. */
-@Composable
-private fun Reveal(
-    visible: Boolean,
-    delayMillis: Int,
-    modifier: Modifier = Modifier,
-    content: @Composable () -> Unit,
-) {
-    AnimatedVisibility(
-        visible = visible,
-        modifier = modifier,
-        enter = fadeIn(tween(700, delayMillis)) +
-                slideInVertically(tween(700, delayMillis, FastOutSlowInEasing)) { it / 4 },
-        exit = ExitTransition.None,
-    ) { content() }
-}
 
 /** Transparent at the top and bottom, visible in the middle (works on any background). */
 private fun Modifier.verticalFade(): Modifier = this
@@ -340,7 +317,7 @@ private fun MarqueeColumn(
 /** A little drawn "photo": sky gradient, sun and two hills. */
 @Composable
 private fun PhotoTile(seed: Int, height: Dp) {
-    val p = palettes[seed % palettes.size]
+    val p = WelcomeTilePalettes[seed % WelcomeTilePalettes.size]
     Canvas(Modifier.fillMaxWidth().height(height).clip(RoundedCornerShape(20.dp))) {
         drawRect(Brush.verticalGradient(listOf(p.top, p.bottom)))
 
@@ -411,8 +388,8 @@ private fun DemoSearch(modifier: Modifier = Modifier) {
 
     Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
         Surface(
-            shape = RoundedCornerShape(28.dp),
-            color = GlassNavy.copy(alpha = 0.78f),
+            shape = VakuShape.Dialog,
+            color = Navy900.copy(alpha = 0.78f),
             border = BorderStroke(1.dp, Color.White.copy(alpha = 0.18f)),
             shadowElevation = 12.dp,
         ) {
@@ -515,7 +492,7 @@ private fun FeatureCarousel() {
 /** White call-to-action with a soft light sweep that passes over it every few seconds. */
 @Composable
 private fun ShimmerButton(text: String, onClick: () -> Unit) {
-    val shape = RoundedCornerShape(18.dp)
+    val shape = CircleShape
 
     Button(
         onClick = onClick,
@@ -523,7 +500,7 @@ private fun ShimmerButton(text: String, onClick: () -> Unit) {
             .fillMaxWidth()
             .height(56.dp)
             .clip(shape),
-        shape = shape,
+        shape = CircleShape,
         colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = OnNavy),
     ) { Text(text, style = MaterialTheme.typography.labelLarge) }
 }

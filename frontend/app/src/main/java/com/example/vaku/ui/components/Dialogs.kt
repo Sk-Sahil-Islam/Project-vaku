@@ -1,5 +1,12 @@
 package com.example.vaku.ui.components
 
+import com.example.vaku.ui.theme.VakuShape
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.ui.unit.Dp
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import com.example.vaku.ui.theme.Mint
+import androidx.compose.ui.window.DialogProperties
+import com.example.vaku.ui.theme.DarkPanel
 import kotlin.math.sin
 import kotlin.math.PI
 import kotlinx.coroutines.delay
@@ -58,18 +65,49 @@ import com.example.vaku.domain.model.CustomCollection
 
 // ───────────────────────────── Shared pieces ─────────────────────────────
 
+/** Which surface a dialog sits on. Same card shape, motion and buttons either way. */
+enum class DialogTone {
+    /** Follows the app theme. */
+    Auto,
+
+    /** Dark card with a light rim, for dialogs that open over a photo (viewer, editors) whatever the theme is. */
+    Photo,
+}
+
 /** Rounded card used by every dialog in the app, so they all look the same. */
 @Composable
-private fun AppDialog(onDismiss: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
+fun AppDialog(
+    onDismiss: () -> Unit,
+    tone: DialogTone = DialogTone.Auto,
+    properties: DialogProperties = DialogProperties(),
+    /** The card fills the window width minus [margin] on each side (forms, calendars) instead of the platform's narrower dialog width. */
+    wide: Boolean = false,
+    margin: Dp = 20.dp,
+    contentPadding: PaddingValues = PaddingValues(24.dp),
+    verticalArrangement: Arrangement.Vertical = Arrangement.Top,
+    /** The content scrolls inside the card when it is taller than the screen. */
+    scrollable: Boolean = false,
+    content: @Composable ColumnScope.() -> Unit,
+) {
     val colors = MaterialTheme.colorScheme
-    val shape = RoundedCornerShape(28.dp)
+    val shape = VakuShape.Dialog
+    val surface = if (tone == DialogTone.Photo) DarkPanel else colors.surfaceContainerHigh
+    val rim = if (tone == DialogTone.Photo) Color.White.copy(alpha = 0.12f) else colors.outlineVariant.copy(alpha = 0.5f)
+    val scroll = rememberScrollState()
+    val windowProperties = if (wide) {
+        DialogProperties(
+            dismissOnBackPress = properties.dismissOnBackPress,
+            dismissOnClickOutside = properties.dismissOnClickOutside,
+            usePlatformDefaultWidth = false,
+        )
+    } else properties
     // The card springs up from 90% while fading in, and the dim behind it fades up with it
     val reduce = rememberReduceMotion()
     val enter = remember { Animatable(if (reduce) 1f else 0f) }
     LaunchedEffect(Unit) {
         if (!reduce) enter.animateTo(1f, spring(dampingRatio = 0.75f, stiffness = 420f))
     }
-    Dialog(onDismissRequest = onDismiss) {
+    Dialog(onDismissRequest = onDismiss, properties = windowProperties) {
         val window = (LocalView.current.parent as? DialogWindowProvider)?.window
         LaunchedEffect(window) {
             window?.let { w ->
@@ -80,6 +118,7 @@ private fun AppDialog(onDismiss: () -> Unit, content: @Composable ColumnScope.()
         Column(
             Modifier
                 .fillMaxWidth()
+                .padding(horizontal = if (wide) margin else 0.dp)
                 .graphicsLayer {
                     val p = enter.value
                     val sc = 0.9f + 0.1f * p
@@ -88,53 +127,73 @@ private fun AppDialog(onDismiss: () -> Unit, content: @Composable ColumnScope.()
                     alpha = (p * 1.6f).coerceIn(0f, 1f)
                 }
                 .clip(shape)
-                .background(colors.surfaceContainerHigh)
-                .border(1.dp, colors.outlineVariant.copy(alpha = 0.5f), shape)
-                .padding(24.dp),
+                .background(surface)
+                .border(1.dp, rim, shape)
+                .padding(contentPadding)
+                .then(if (scrollable) Modifier.verticalScroll(scroll) else Modifier),
+            verticalArrangement = verticalArrangement,
             content = content,
         )
     }
 }
 
 @Composable
-private fun DialogButton(
-    text: String,
+private fun CancelButton(
     onClick: () -> Unit,
-    container: Color,
-    contentColor: Color,
     modifier: Modifier = Modifier,
+    tone: DialogTone = DialogTone.Auto,
+    label: String = "Cancel",
+) {
+    val colors = MaterialTheme.colorScheme
+    if (tone == DialogTone.Photo) {
+        CapsuleButton(label, Color.White.copy(alpha = 0.1f), Color.White, modifier, onClick = onClick)
+    } else {
+        CapsuleButton(label, colors.onSurface.copy(alpha = 0.08f), colors.onSurface, modifier, onClick = onClick)
+    }
+}
+
+/** Cancel + a capsule Save/confirm button: the footer of every form dialog. */
+@Composable
+fun DialogActions(
+    onCancel: () -> Unit,
+    onConfirm: () -> Unit,
+    modifier: Modifier = Modifier,
+    tone: DialogTone = DialogTone.Auto,
+    confirmLabel: String = "Save",
     enabled: Boolean = true,
 ) {
-    val interaction = remember { MutableInteractionSource() }
-    Box(
-        modifier
-            .height(48.dp)
-            .pressScale(interaction)
-            .clip(CircleShape)
-            .background(if (enabled) container else container.copy(alpha = 0.4f))
-            .clickable(interactionSource = interaction, indication = LocalIndication.current, enabled = enabled, onClick = onClick),
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(
-            text,
-            color = if (enabled) contentColor else contentColor.copy(alpha = 0.6f),
-            style = MaterialTheme.typography.labelLarge,
-            fontWeight = FontWeight.SemiBold,
+    val colors = MaterialTheme.colorScheme
+    val photo = tone == DialogTone.Photo
+    Row(modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        CancelButton(onCancel, Modifier.weight(1f), tone)
+        CapsuleButton(
+            confirmLabel,
+            if (photo) Mint else colors.primary,
+            if (photo) Color.Black else colors.onPrimary,
+            Modifier.weight(1f),
+            enabled = enabled,
+            onClick = onConfirm,
         )
     }
 }
 
+/** Text field colours for fields that sit on the dark card of a [DialogTone.Photo] dialog. */
 @Composable
-private fun CancelButton(onClick: () -> Unit, modifier: Modifier = Modifier) {
-    val colors = MaterialTheme.colorScheme
-    DialogButton("Cancel", onClick, colors.onSurface.copy(alpha = 0.08f), colors.onSurface, modifier)
-}
+fun photoTextFieldColors() = OutlinedTextFieldDefaults.colors(
+    focusedTextColor = Color.White,
+    unfocusedTextColor = Color.White,
+    cursorColor = Color.White,
+    focusedBorderColor = Color.White.copy(alpha = 0.6f),
+    unfocusedBorderColor = Color.White.copy(alpha = 0.25f),
+)
 
 // ───────────────────────────── Confirm ─────────────────────────────
 
 /**
  * Warning / confirmation card: round icon, title, text and two pill buttons.
- * [destructive] makes the icon and the confirm button red.
+ * [destructive] makes the icon and the confirm button red. [tone] = Photo gives the dark card used over photos, with a
+ * neutral white icon. [confirmColor]/[confirmTextColor] override the confirm button, [cancelLabel] renames Cancel, and
+ * [extra] adds your own content (a toggle, say) under the text.
  */
 @Composable
 fun ConfirmDialog(
@@ -146,10 +205,20 @@ fun ConfirmDialog(
     onDismiss: () -> Unit,
     destructive: Boolean = false,
     note: String? = null,
+    tone: DialogTone = DialogTone.Auto,
+    cancelLabel: String = "Cancel",
+    confirmColor: Color? = null,
+    confirmTextColor: Color? = null,
+    extra: (@Composable () -> Unit)? = null,
 ) {
     val colors = MaterialTheme.colorScheme
+    val photo = tone == DialogTone.Photo
     val accent = if (destructive) colors.error else colors.primary
     val onAccent = if (destructive) colors.onError else colors.onPrimary
+    val iconTint = if (photo) Color.White else accent
+    val iconDisc = if (photo) Color.White.copy(alpha = 0.1f) else accent.copy(alpha = 0.14f)
+    val titleColor = if (photo) Color.White else Color.Unspecified
+    val bodyColor = if (photo) Color.White.copy(alpha = 0.7f) else colors.onSurfaceVariant
 
     // Once the card has settled the icon draws a little attention: a quick shake for a destructive action, a soft pop otherwise
     val reduce = rememberReduceMotion()
@@ -161,7 +230,7 @@ fun ConfirmDialog(
         }
     }
 
-    AppDialog(onDismiss) {
+    AppDialog(onDismiss, tone) {
         Box(
             Modifier
                 .align(Alignment.CenterHorizontally)
@@ -174,16 +243,17 @@ fun ConfirmDialog(
                     scaleY = pop
                 }
                 .clip(CircleShape)
-                .background(accent.copy(alpha = 0.14f)),
+                .background(iconDisc),
             contentAlignment = Alignment.Center,
         ) {
-            Icon(painterResource(iconRes), null, Modifier.size(24.dp), tint = accent)
+            Icon(painterResource(iconRes), null, Modifier.size(24.dp), tint = iconTint)
         }
         Spacer(Modifier.height(16.dp))
         Text(
             title,
             modifier = Modifier.fillMaxWidth(),
             textAlign = TextAlign.Center,
+            color = titleColor,
             style = MaterialTheme.typography.titleLarge,
             fontWeight = FontWeight.SemiBold,
         )
@@ -193,7 +263,7 @@ fun ConfirmDialog(
             modifier = Modifier.fillMaxWidth(),
             textAlign = TextAlign.Center,
             style = MaterialTheme.typography.bodyMedium,
-            color = colors.onSurfaceVariant,
+            color = bodyColor,
         )
         if (note != null) {
             Spacer(Modifier.height(10.dp))
@@ -202,13 +272,17 @@ fun ConfirmDialog(
                 modifier = Modifier.fillMaxWidth(),
                 textAlign = TextAlign.Center,
                 style = MaterialTheme.typography.bodyMedium,
-                color = colors.onSurfaceVariant,
+                color = bodyColor,
             )
+        }
+        if (extra != null) {
+            Spacer(Modifier.height(16.dp))
+            extra()
         }
         Spacer(Modifier.height(24.dp))
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            CancelButton(onDismiss, Modifier.weight(1f))
-            DialogButton(confirmLabel, onConfirm, accent, onAccent, Modifier.weight(1f))
+            CancelButton(onDismiss, Modifier.weight(1f), tone, cancelLabel)
+            CapsuleButton(confirmLabel, confirmColor ?: accent, confirmTextColor ?: onAccent, Modifier.weight(1f), onClick = onConfirm)
         }
     }
 }
@@ -220,6 +294,7 @@ fun NameDialog(
     title: String,
     confirmLabel: String,
     initial: String = "",
+    maxLength: Int = 40,
     onDismiss: () -> Unit,
     onConfirm: (String) -> Unit,
 ) {
@@ -231,16 +306,16 @@ fun NameDialog(
         Spacer(Modifier.height(16.dp))
         OutlinedTextField(
             value = name,
-            onValueChange = { name = it.take(40) },
+            onValueChange = { name = it.take(maxLength) },
             singleLine = true,
-            shape = RoundedCornerShape(16.dp),
+            shape = VakuShape.Control,
             placeholder = { Text("Name") },
             modifier = Modifier.fillMaxWidth(),
         )
         Spacer(Modifier.height(24.dp))
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             CancelButton(onDismiss, Modifier.weight(1f))
-            DialogButton(
+            CapsuleButton(
                 text = confirmLabel,
                 onClick = { onConfirm(name) },
                 container = colors.primary,
@@ -320,7 +395,7 @@ private fun CollectionRow(onClick: () -> Unit, content: @Composable () -> Unit) 
     Row(
         Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
+            .clip(VakuShape.Control)
             .clickable(onClick = onClick)
             .padding(horizontal = 8.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,

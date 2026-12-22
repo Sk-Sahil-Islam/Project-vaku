@@ -1,16 +1,14 @@
 package com.example.vaku.feature.home
 
+import com.example.vaku.ui.theme.VakuShape
+import com.example.vaku.ui.components.FilterSheet
+import com.example.vaku.ui.selection.SelectionBadge
 import com.example.vaku.ui.components.staggerIn
 import com.example.vaku.ui.components.pressScale
 import com.example.vaku.ui.components.Motion
-import com.example.vaku.ui.components.DrawnCheck
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.animation.animateContentSize
-import androidx.compose.animation.shrinkHorizontally
-import androidx.compose.animation.scaleOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
@@ -88,8 +86,6 @@ internal fun TagFilterSheet(
     onSet: (Set<String>) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    val scope = rememberCoroutineScope()
     val haptics = LocalHapticFeedback.current
     val colors = MaterialTheme.colorScheme
     var search by remember { mutableStateOf("") }
@@ -102,83 +98,51 @@ internal fun TagFilterSheet(
         if (q.isEmpty()) tags else tags.filter { it.lowercase().contains(q) }
     }
 
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = sheetState,
-        containerColor = colors.surface,
+    FilterSheet(
+        title = "Tags",
+        hasSelection = selected.isNotEmpty(),
+        resultCount = resultCount,
+        onClear = { onSet(emptySet()) },
+        onDismiss = onDismiss,
+        buttonStagger = 3,
     ) {
-        Column(
-            Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 20.dp)
-                .padding(bottom = 16.dp)
-                .navigationBarsPadding(),
-        ) {
-            Row(Modifier.fillMaxWidth().staggerIn(0), verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text("Tags", style = MaterialTheme.typography.titleLarge)
-                    Text(
-                        "Pick one or more",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = colors.onSurfaceVariant,
-                    )
-                }
-                AnimatedVisibility(visible = selected.isNotEmpty(), enter = fadeIn(tween(150)), exit = fadeOut(tween(150))) {
-                    TextButton(onClick = { tick(); onSet(emptySet()) }) { Text("Clear") }
-                }
-            }
+        if (tags.size > 8) {
+            Spacer(Modifier.height(12.dp))
+            OutlinedTextField(
+                value = search,
+                onValueChange = { search = it },
+                placeholder = { Text("Find a tag") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth().staggerIn(1),
+                shape = VakuShape.Control,
+            )
+        }
 
-            if (tags.size > 8) {
-                Spacer(Modifier.height(12.dp))
-                OutlinedTextField(
-                    value = search,
-                    onValueChange = { search = it },
-                    placeholder = { Text("Find a tag") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth().staggerIn(1),
-                    shape = RoundedCornerShape(16.dp),
-                )
-            }
+        Spacer(Modifier.height(16.dp))
 
-            Spacer(Modifier.height(16.dp))
-
-            Column(Modifier.heightIn(max = 320.dp).staggerIn(2).verticalScroll(rememberScrollState())) {
-                if (shown.isEmpty()) {
-                    Text("No tags match", color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
-                } else {
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        shown.forEach { tag ->
-                            val count = counts[tag.lowercase()] ?: 0
-                            val on = isOn(tag)
-                            TagFilterChip(
-                                tag = tag,
-                                count = count,
-                                selected = on,
-                                enabled = on || count > 0,
-                                onClick = { tick(); onToggle(tag) },
-                            )
-                        }
+        Column(Modifier.heightIn(max = 320.dp).staggerIn(2).verticalScroll(rememberScrollState())) {
+            if (shown.isEmpty()) {
+                Text("No tags match", color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
+            } else {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    shown.forEach { tag ->
+                        val count = counts[tag.lowercase()] ?: 0
+                        val on = isOn(tag)
+                        TagFilterChip(
+                            tag = tag,
+                            count = count,
+                            selected = on,
+                            enabled = on || count > 0,
+                            onClick = { tick(); onToggle(tag) },
+                        )
                     }
                 }
             }
-
-            Spacer(Modifier.height(20.dp))
-
-            val label = when {
-                selected.isEmpty() -> "Done"
-                resultCount == 0 -> "No photos match"
-                resultCount == 1 -> "Show 1 photo"
-                else -> "Show %,d photos".format(resultCount)
-            }
-            Button(
-                onClick = { scope.launch { sheetState.hide() }.invokeOnCompletion { onDismiss() } },
-                modifier = Modifier.fillMaxWidth().height(52.dp).staggerIn(3),
-                shape = RoundedCornerShape(16.dp),
-            ) { Text(label, fontWeight = FontWeight.SemiBold) }
         }
+
     }
 }
 
@@ -217,16 +181,8 @@ private fun TagFilterChip(tag: String, count: Int, selected: Boolean, enabled: B
             .padding(horizontal = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        AnimatedVisibility(
-            visible = selected,
-            enter = expandHorizontally(Motion.snappy()) + scaleIn(Motion.bouncy(), initialScale = 0.3f) + fadeIn(tween(Motion.Short)),
-            exit = shrinkHorizontally(tween(Motion.Short)) + scaleOut(tween(Motion.Short)) + fadeOut(tween(Motion.Short)),
-        ) {
-            Row {
-                DrawnCheck(colors.primary, size = 16.dp, strokeWidth = 2.dp, durationMillis = 240)
-                Spacer(Modifier.width(6.dp))
-            }
-        }
+        SelectionBadge(selected, rim = colors.outline)
+        Spacer(Modifier.width(8.dp))
         Text(
             tag,
             style = MaterialTheme.typography.labelLarge,

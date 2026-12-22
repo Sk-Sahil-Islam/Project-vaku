@@ -1,5 +1,6 @@
 package com.example.vaku.feature.viewer
 
+import com.example.vaku.ui.theme.VakuShape
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -80,7 +81,7 @@ internal fun ViewerFilmstrip(
 
 @Composable
 private fun FilmstripThumb(photo: MediaImage, selected: Boolean, size: Dp, onClick: () -> Unit) {
-    val shape = RoundedCornerShape(12.dp)
+    val shape = VakuShape.Small
     val scale by animateFloatAsState(if (selected) 1.06f else 0.9f, Motion.snappy(), label = "filmScale")
     val bright by animateFloatAsState(if (selected) 1f else 0.6f, tween(Motion.Medium), label = "filmBright")
     val outline by animateColorAsState(

@@ -1,5 +1,7 @@
 package com.example.vaku.ui.components
 
+import com.example.vaku.ui.theme.isDark
+import com.example.vaku.ui.theme.MintOnLight
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -24,14 +26,13 @@ import com.example.vaku.ui.theme.AccentGradient
 import com.example.vaku.ui.theme.Mint
 
 /** Person icon on the soft mint avatar in light mode: a deeper mint, since the bright one fades on a pale disc. */
-private val MintOnLight = Color(0xFF08785A)
 
 /** First letter of the email when signed in, a blank person icon when not (or when no email is saved). */
 @Composable
 fun ProfileAvatar(isSignedIn: Boolean, initial: String?, size: Dp, onClick: () -> Unit) {
     val colors = MaterialTheme.colorScheme
     val showLetter = isSignedIn && initial != null
-    val dark = colors.background.luminance() < 0.5f
+    val dark = colors.isDark
     Box(
         Modifier
             .size(size)

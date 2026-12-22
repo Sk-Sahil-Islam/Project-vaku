@@ -70,5 +70,7 @@ interface PrivacyRepository {
 
     suspend fun addRecentSearch(query: String)
 
+    suspend fun removeRecentSearch(query: String)
+
     suspend fun clearRecentSearches()
 }

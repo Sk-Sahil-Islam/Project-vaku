@@ -7,6 +7,12 @@ import com.example.vaku.data.remote.dto.image.PutTagsRequest
 import com.example.vaku.data.remote.dto.image.TagRecordDto
 import com.example.vaku.di.AuthState
 import com.example.vaku.di.AuthStateManager
+import com.example.vaku.feature.hashing.PhotoHashIndexer
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -25,6 +31,9 @@ import javax.inject.Singleton
 import com.example.vaku.domain.repository.PhotoHashRepository
 import com.example.vaku.domain.model.TagSnapshot
 import com.example.vaku.domain.repository.ActivityRepository
+
+/** Whether the account's tags have arrived on this phone yet. */
+enum class TagLoad { Loading, Ready, Failed }
 
 /**
  * Keeps the tags of uploaded photos in the user's account, so they survive a reinstall and show up on a second phone.
@@ -47,10 +56,14 @@ class TagSyncManager @Inject constructor(
     private val api: VakuApi,
     private val authStateManager: AuthStateManager,
     private val pref: VakuPref,
+    private val indexer: PhotoHashIndexer,
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val mutex = Mutex()
     private var started = false
+
+    private val _load = MutableStateFlow(TagLoad.Loading)
+    val load: StateFlow<TagLoad> = _load.asStateFlow()
 
     // Only touched inside [mutex] / the single collector below.
     private var needPull = true
@@ -67,33 +80,48 @@ class TagSyncManager @Inject constructor(
             }
                 .distinctUntilChanged()
                 .collectLatest { active ->
+                    _load.value = TagLoad.Loading
                     if (!active) return@collectLatest
                     // Signed in (or just switched on): start with a full pull
                     needPull = true
                     lastPullServerTime = null
-                    var lastSynced: Set<Long>? = null
-                    // Something to send, or a photo became "on the server" (its tags can now be sent / fetched)
-                    combine(activity.tagsDirty, hashes.syncedMediaIds) { dirty, synced -> dirty to synced }
+                    var lastSynced: Set<Long> = emptySet()
+                    val indexing = indexer.progress.map { it.running }.distinctUntilChanged()
+                    // Something to send, a photo became "on the server", or the photo check started / finished
+                    combine(activity.tagsDirty, hashes.syncedMediaIds, indexing) { _, synced, busy -> synced to busy }
                         .debounce(DEBOUNCE_MS)
-                        .collect { (_, synced) ->
-                            if (synced != lastSynced) {
-                                lastSynced = synced
+                        .collectLatest { (synced, busy) ->
+                            // A newly matched photo may have tags that are older than the last pull,
+                            // so ask for everything again, not only what changed since then
+                            if (!lastSynced.containsAll(synced)) {
                                 needPull = true
+                                lastPullServerTime = null
                             }
-                            syncNow()
+                            lastSynced = synced
+                            var wait = RETRY_MS
+                            while (!syncNow(busy)) {
+                                delay(wait)
+                                wait = (wait * 2).coerceAtMost(MAX_RETRY_MS)
+                            }
                         }
                 }
         }
     }
 
-    private suspend fun syncNow() = mutex.withLock {
+    /** Pull first, so a tag the server refuses can never stop the download. False = try again later. */
+    private suspend fun syncNow(indexing: Boolean): Boolean = mutex.withLock {
         try {
-            push()
             if (needPull) pull()
+            // While photos are still being checked, some tags cannot be matched to their photo yet
+            _load.value = if (indexing) TagLoad.Loading else TagLoad.Ready
+            push()
+            true
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            Log.w(TAG, "Tag sync failed, will retry later: ${e.message}")
+            Log.w(TAG, "Tag sync failed, will retry: ${e.message}")
+            if (needPull) _load.value = TagLoad.Failed
+            false
         }
     }
 
@@ -143,5 +171,7 @@ class TagSyncManager @Inject constructor(
         const val TAG = "TagSyncManager"
         const val DEBOUNCE_MS = 2_000L
         const val PUT_CHUNK = 200
+        const val RETRY_MS = 5_000L
+        const val MAX_RETRY_MS = 60_000L
     }
 }

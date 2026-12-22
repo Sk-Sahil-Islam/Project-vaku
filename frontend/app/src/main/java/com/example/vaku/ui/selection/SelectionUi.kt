@@ -125,7 +125,13 @@ fun SelectionBadgeDriver(selecting: Boolean) {
 
 @OptIn(ExperimentalAnimationGraphicsApi::class)
 @Composable
-fun SelectionBadge(selected: Boolean, modifier: Modifier = Modifier, shared: Boolean = false) {
+fun SelectionBadge(
+    selected: Boolean,
+    modifier: Modifier = Modifier,
+    shared: Boolean = false,
+    // The ring around the disc. Pass another colour where the screen's background would hide it.
+    rim: Color = MaterialTheme.colorScheme.background,
+) {
     val primary = MaterialTheme.colorScheme.primary
     // Unselected: a clearly visible dark disc (was too faint on bright photos)
     val fill by animateColorAsState(
@@ -174,7 +180,7 @@ fun SelectionBadge(selected: Boolean, modifier: Modifier = Modifier, shared: Boo
             }
             .clip(CircleShape)
             .background(fill)
-            .border(1.5.dp, MaterialTheme.colorScheme.background, CircleShape),
+            .border(1.5.dp, rim, CircleShape),
         contentAlignment = Alignment.Center,
     ) {
         // Always composed: it is invisible (nothing drawn) until `selected` flips it to the end state.

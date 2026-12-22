@@ -1,5 +1,9 @@
 package com.example.vaku.feature.upload
 
+import com.example.vaku.ui.components.SkeletonLine
+import com.example.vaku.ui.components.rememberSkeletonPalette
+import com.example.vaku.ui.components.rememberSkeletonSweep
+import com.example.vaku.ui.components.skeletonShimmer
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -63,17 +67,11 @@ internal fun UploadSkeleton(
     headerHeight: Dp,
     bottomInset: Dp,
 ) {
-    val sweep by rememberInfiniteTransition(label = "uploadSkeleton").animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(tween(1600, easing = LinearEasing), RepeatMode.Restart),
-        label = "uploadSkeletonSweep",
-    )
-    // Opaque mint blocks (mint mixed into the screen background) so the highlight can sit on top of them
-    val background = MaterialTheme.colorScheme.background
-    val block = lerp(background, Mint, if (dark) 0.20f else 0.22f)
-    val tile = lerp(background, Mint, if (dark) 0.11f else 0.12f)   // cards sit a little lighter than what's inside them
-    val glint = if (dark) Mint.copy(alpha = 0.30f) else Color.White.copy(alpha = 0.65f)
+    val sweep by rememberSkeletonSweep("uploadSkeleton")
+    val palette = rememberSkeletonPalette(dark)
+    val block = palette.block   // opaque mint blocks, so the highlight can sit on top of them
+    val tile = palette.tile     // cards sit a little lighter than what's inside them
+    val glint = palette.glint
     val type = MaterialTheme.typography
 
     // The big search pill (VakuSearchStart): 56dp tall, icon and "Describe a photo…" inside
@@ -84,7 +82,7 @@ internal fun UploadSkeleton(
     ) {
         Box(Modifier.size(22.dp).clip(CircleShape).background(block))
         Spacer(Modifier.width(12.dp))
-        SkeletonBar(type.bodyLarge, 150.dp, 12.dp, block)
+        SkeletonLine(type.bodyLarge, 150.dp, 12.dp, block)
     }
 
     // The example chips under the pill
@@ -104,7 +102,7 @@ internal fun UploadSkeleton(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(tile).padding(horizontal = 16.dp),
     ) {
         Spacer(Modifier.height(16.dp))
-        SkeletonBar(type.titleMedium, 170.dp, 14.dp, block)
+        SkeletonLine(type.titleMedium, 170.dp, 14.dp, block)
         Spacer(Modifier.height(10.dp))
         Box(Modifier.fillMaxWidth().height(6.dp).clip(CircleShape).background(block))
         Spacer(Modifier.height(12.dp))
@@ -119,7 +117,7 @@ internal fun UploadSkeleton(
     // GuestHowItWorks: a heading, three step cards and a button
     @Composable
     fun GuestPlaceholder() = Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        SkeletonBar(type.titleLarge, 220.dp, 18.dp, block)
+        SkeletonLine(type.titleLarge, 220.dp, 18.dp, block)
         repeat(3) {
             Row(
                 Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(tile).padding(16.dp),
@@ -128,8 +126,8 @@ internal fun UploadSkeleton(
                 Box(Modifier.size(28.dp).clip(CircleShape).background(block))
                 Spacer(Modifier.width(12.dp))
                 Column {
-                    SkeletonBar(type.titleSmall, 140.dp, 12.dp, block)
-                    SkeletonBar(type.bodySmall, 200.dp, 10.dp, block)
+                    SkeletonLine(type.titleSmall, 140.dp, 12.dp, block)
+                    SkeletonLine(type.bodySmall, 200.dp, 10.dp, block)
                 }
             }
         }
@@ -143,7 +141,7 @@ internal fun UploadSkeleton(
         Modifier.fillMaxWidth().heightIn(min = 56.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        SkeletonBar(type.titleMedium, 130.dp, 14.dp, block)
+        SkeletonLine(type.titleMedium, 130.dp, 14.dp, block)
         Spacer(Modifier.weight(1f))
         Row(horizontalArrangement = Arrangement.spacedBy((-10).dp)) {
             repeat(3) { Box(Modifier.size(40.dp).clip(CircleShape).background(block)) }
@@ -154,11 +152,7 @@ internal fun UploadSkeleton(
         Box(
             Modifier
                 .fillMaxSize()
-                .clipToBounds()
-                // Draw everything into its own layer first, so the highlight (SrcAtop) only lands on the blocks
-                // and not on the screen background behind them.
-                .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
-                .drawWithSweep(sweep, glint),
+                .skeletonShimmer(sweep, glint),
         ) {
             // Same padding and spacing as the real grid's contentPadding / arrangement
             Column(
@@ -186,40 +180,3 @@ internal fun UploadSkeleton(
     }
 }
 
-/** Draws the moving highlight over whatever the blocks have drawn so far (only where a block is, see SrcAtop). */
-private fun Modifier.drawWithSweep(sweep: Float, glint: Color): Modifier = drawWithContent {
-    drawContent()
-    val band = size.width * 0.7f
-    val startX = -band + (size.width + band) * sweep
-    drawRect(
-        brush = Brush.linearGradient(
-            colors = listOf(Color.Transparent, glint, Color.Transparent),
-            start = Offset(startX, 0f),
-            end = Offset(startX + band, band * 0.35f),
-        ),
-        blendMode = BlendMode.SrcAtop,
-    )
-}
-
-/**
- * A placeholder bar exactly as tall as one line of real text in [style]: an invisible one-line Text gives the line box
- * and the bar is drawn centred in it, so it lines up with the real text whatever the font size setting is.
- */
-@Composable
-private fun SkeletonBar(style: TextStyle, width: Dp, bar: Dp, color: Color) {
-    Text(
-        text = "\u00A0",
-        style = style,
-        color = Color.Transparent,
-        maxLines = 1,
-        modifier = Modifier.width(width).drawBehind {
-            val h = minOf(bar.toPx(), size.height)
-            drawRoundRect(
-                color = color,
-                topLeft = Offset(0f, (size.height - h) / 2f),
-                size = Size(size.width, h),
-                cornerRadius = CornerRadius(minOf(6.dp.toPx(), h / 2f)),
-            )
-        },
-    )
-}

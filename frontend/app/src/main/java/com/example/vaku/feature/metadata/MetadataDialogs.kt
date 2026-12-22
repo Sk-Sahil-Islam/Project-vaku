@@ -1,5 +1,14 @@
 package com.example.vaku.feature.metadata
 
+import com.example.vaku.ui.theme.VakuShape
+import com.example.vaku.ui.components.DialogActions
+import androidx.compose.foundation.layout.PaddingValues
+import com.example.vaku.ui.components.AppDialog
+import com.example.vaku.ui.components.ConfirmDialog
+import com.example.vaku.ui.components.DialogTone
+import com.example.vaku.ui.components.CapsuleButton
+import com.example.vaku.ui.theme.DangerRed
+import com.example.vaku.ui.theme.DarkPanel
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.foundation.BorderStroke
@@ -75,8 +84,6 @@ import com.example.vaku.data.repository.PlaceSearch
 import com.example.vaku.data.repository.PlaceSuggestion
 import com.example.vaku.ui.components.Motion
 
-private val DarkPanel = Color(0xFF1C1C1E)
-private val Danger = Color(0xFFFF453A)
 
 /** Colours of a dialog card, so the same dialog fits the always-dark viewer and the themed Home screen. */
 private data class DialogColors(val panel: Color, val text: Color, val muted: Color, val rim: Color, val chip: Color)
@@ -101,57 +108,24 @@ fun RemoveMetadataDialog(
     onConfirm: () -> Unit,
     onDismiss: () -> Unit,
 ) {
-    val colors = dialogColors(dark)
     val what = if (count == 1) "this photo" else "$count photos"
 
-    Dialog(onDismissRequest = onDismiss) {
-        Column(
-            Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(28.dp))
-                .background(colors.panel)
-                .border(BorderStroke(1.dp, colors.rim), RoundedCornerShape(28.dp))
-                .padding(24.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            Box(
-                Modifier.size(52.dp).clip(CircleShape).background(colors.chip),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(painterResource(R.drawable.rounded_shield_24), null, Modifier.size(24.dp), tint = colors.text)
-            }
-            Spacer(Modifier.height(16.dp))
-            Text(
-                "Remove metadata from $what?",
-                color = colors.text,
-                style = MaterialTheme.typography.titleLarge,
-                fontWeight = FontWeight.SemiBold,
-                textAlign = TextAlign.Center,
-            )
-            Spacer(Modifier.height(8.dp))
-            Text(
-                "Location, camera details and other hidden info are erased from the file. " +
-                        "The date taken is kept, and the picture itself doesn't change.",
-                color = colors.muted,
-                style = MaterialTheme.typography.bodyMedium,
-                textAlign = TextAlign.Center,
-            )
-            Spacer(Modifier.height(12.dp))
-            Text(
-                "This changes the original file and can't be undone. The way the photo is turned is kept. " +
-                        "A Motion Photo's video and HDR data are removed too. Only JPEG and PNG photos can be cleaned. " +
-                        "Photos already in Vaku Search stay there and stay in sync.",
-                color = colors.muted,
-                style = MaterialTheme.typography.bodySmall,
-                textAlign = TextAlign.Center,
-            )
-            Spacer(Modifier.height(24.dp))
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                PillButton("Cancel", colors.chip, colors.text, Modifier.weight(1f), onDismiss)
-                PillButton("Remove", Danger, Color.White, Modifier.weight(1f)) { onConfirm() }
-            }
-        }
-    }
+    ConfirmDialog(
+        iconRes = R.drawable.rounded_shield_24,
+        title = "Remove metadata from $what?",
+        message = "Location, camera details and other hidden info are erased from the file. " +
+                "The date taken is kept, and the picture itself doesn't change.",
+        note = "This changes the original file and can't be undone. The way the photo is turned is kept. " +
+                "A Motion Photo's video and HDR data are removed too. Only JPEG and PNG photos can be cleaned. " +
+                "Photos already in Vaku Search stay there and stay in sync.",
+        confirmLabel = "Remove",
+        destructive = true,
+        confirmColor = DangerRed,
+        confirmTextColor = Color.White,
+        tone = if (dark) DialogTone.Photo else DialogTone.Auto,
+        onConfirm = onConfirm,
+        onDismiss = onDismiss,
+    )
 }
 
 // ───────────────────────────── Edit info ─────────────────────────────
@@ -303,9 +277,9 @@ fun EditInfoDialog(
         unfocusedLabelColor = colors.muted,
         disabledLabelColor = colors.muted.copy(alpha = 0.6f),
         errorTextColor = colors.text,
-        errorBorderColor = Danger,
-        errorLabelColor = Danger,
-        errorSupportingTextColor = Danger,
+        errorBorderColor = DangerRed,
+        errorLabelColor = DangerRed,
+        errorSupportingTextColor = DangerRed,
         focusedSupportingTextColor = colors.muted,
         unfocusedSupportingTextColor = colors.muted,
         disabledSupportingTextColor = colors.muted.copy(alpha = 0.6f),
@@ -316,171 +290,161 @@ fun EditInfoDialog(
     // The calendar is wide (seven 48dp columns), so its page gets thinner margins
     val sidePadding = if (section == EditInfoSection.DateTime) 12.dp else 20.dp
 
-    Dialog(
-        onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false),
+    AppDialog(
+        onDismiss = onDismiss,
+        tone = DialogTone.Photo,
+        wide = true,
+        margin = sidePadding,
+        contentPadding = PaddingValues(horizontal = sidePadding, vertical = 20.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
+        scrollable = true,
     ) {
-        Column(
-            Modifier
-                .fillMaxWidth()
-                .padding(horizontal = sidePadding)
-                .clip(RoundedCornerShape(28.dp))
-                .background(colors.panel)
-                .border(BorderStroke(1.dp, colors.rim), RoundedCornerShape(28.dp))
-                .padding(horizontal = sidePadding, vertical = 20.dp)
-                .verticalScroll(rememberScrollState()),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
-        ) {
-            Text(section.title, color = colors.text, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
+        Text(section.title, color = colors.text, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
 
-            when (section) {
-                EditInfoSection.Rename -> Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                    OutlinedTextField(
-                        value = name,
-                        onValueChange = { name = it.take(100) },
-                        label = { Text("Name") },
-                        suffix = if (extension.isNotEmpty()) ({ Text(extension) }) else null,
-                        singleLine = true,
-                        isError = !nameValid,
-                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(16.dp),
-                        colors = fieldColors,
-                    )
-                }
+        when (section) {
+            EditInfoSection.Rename -> Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                OutlinedTextField(
+                    value = name,
+                    onValueChange = { name = it.take(100) },
+                    label = { Text("Name") },
+                    suffix = if (extension.isNotEmpty()) ({ Text(extension) }) else null,
+                    singleLine = true,
+                    isError = !nameValid,
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = VakuShape.Control,
+                    colors = fieldColors,
+                )
+            }
 
-                EditInfoSection.DateTime -> Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text(
-                        formatTaken(takenAt),
-                        color = colors.text,
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Medium,
-                    )
-                    DateTimeEditor(colors = colors, takenAt = takenAt, onChange = { takenAt = it })
-                    Text(
-                        if (info?.canEditLocation == false) "Moves the photo in your gallery."
-                        else "Moves the photo in your gallery and is saved inside the photo file.",
-                        color = colors.muted,
-                        style = MaterialTheme.typography.bodySmall,
-                    )
-                }
+            EditInfoSection.DateTime -> Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(
+                    formatTaken(takenAt),
+                    color = colors.text,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Medium,
+                )
+                DateTimeEditor(colors = colors, takenAt = takenAt, onChange = { takenAt = it })
+                Text(
+                    if (info?.canEditLocation == false) "Moves the photo in your gallery."
+                    else "Moves the photo in your gallery and is saved inside the photo file.",
+                    color = colors.muted,
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            }
 
-                EditInfoSection.Location -> Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                    OutlinedTextField(
-                        value = place,
-                        onValueChange = { v ->
-                            place = v.take(120)
-                            placeTouched = true
-                            // typing again after picking a place means "something else"
-                            if (chosen != null && v != chosen?.label) chosen = null
-                        },
-                        label = { Text("Location") },
-                        placeholder = { Text("Search for a place", color = colors.muted.copy(alpha = 0.5f)) },
-                        leadingIcon = {
-                            Icon(painterResource(R.drawable.rounded_location_on_24), null, Modifier.size(20.dp), tint = colors.muted)
-                        },
-                        trailingIcon = if (place.isNotEmpty() && canEditLocation) ({
-                            IconButton(onClick = { place = ""; chosen = null; placeTouched = true }) {
-                                Icon(painterResource(R.drawable.rounded_close_24), "Clear location", Modifier.size(20.dp), tint = colors.muted)
-                            }
-                        }) else null,
-                        supportingText = {
-                            Text(
-                                when {
-                                    !canEditLocation -> "A location can only be added to JPEG photos."
-                                    unresolved -> "Pick a place from the list, or clear the field."
-                                    place.isBlank() && hadLocation -> "The location will be removed from this photo."
-                                    typedCoordinates != null -> "These coordinates will be saved inside the photo file."
-                                    hadLocation -> "Clear the field to remove the location."
-                                    else -> "Saved inside the photo file. Place names are looked up online."
-                                },
-                            )
-                        },
-                        isError = unresolved && !searching && suggestions.isEmpty() && searchMessage != null,
-                        enabled = canEditLocation,
-                        singleLine = true,
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Text, imeAction = ImeAction.Done),
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(16.dp),
-                        colors = fieldColors,
-                    )
-
-                    if (searching) {
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            CircularProgressIndicator(Modifier.size(16.dp), color = colors.muted, strokeWidth = 2.dp)
-                            Text("Searching…", color = colors.muted, style = MaterialTheme.typography.bodyMedium)
+            EditInfoSection.Location -> Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                OutlinedTextField(
+                    value = place,
+                    onValueChange = { v ->
+                        place = v.take(120)
+                        placeTouched = true
+                        // typing again after picking a place means "something else"
+                        if (chosen != null && v != chosen?.label) chosen = null
+                    },
+                    label = { Text("Location") },
+                    placeholder = { Text("Search for a place", color = colors.muted.copy(alpha = 0.5f)) },
+                    leadingIcon = {
+                        Icon(painterResource(R.drawable.rounded_location_on_24), null, Modifier.size(20.dp), tint = colors.muted)
+                    },
+                    trailingIcon = if (place.isNotEmpty() && canEditLocation) ({
+                        IconButton(onClick = { place = ""; chosen = null; placeTouched = true }) {
+                            Icon(painterResource(R.drawable.rounded_close_24), "Clear location", Modifier.size(20.dp), tint = colors.muted)
                         }
+                    }) else null,
+                    supportingText = {
+                        Text(
+                            when {
+                                !canEditLocation -> "A location can only be added to JPEG photos."
+                                unresolved -> "Pick a place from the list, or clear the field."
+                                place.isBlank() && hadLocation -> "The location will be removed from this photo."
+                                typedCoordinates != null -> "These coordinates will be saved inside the photo file."
+                                hadLocation -> "Clear the field to remove the location."
+                                else -> "Saved inside the photo file. Place names are looked up online."
+                            },
+                        )
+                    },
+                    isError = unresolved && !searching && suggestions.isEmpty() && searchMessage != null,
+                    enabled = canEditLocation,
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Text, imeAction = ImeAction.Done),
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = VakuShape.Control,
+                    colors = fieldColors,
+                )
+
+                if (searching) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        CircularProgressIndicator(Modifier.size(16.dp), color = colors.muted, strokeWidth = 2.dp)
+                        Text("Searching…", color = colors.muted, style = MaterialTheme.typography.bodyMedium)
                     }
-                    if (suggestions.isNotEmpty()) {
-                        Column(
-                            Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(16.dp))
-                                .background(colors.chip),
-                        ) {
-                            suggestions.forEach { suggestion ->
-                                Row(
-                                    Modifier
-                                        .fillMaxWidth()
-                                        .clickable { pick(suggestion) }
-                                        .padding(horizontal = 14.dp, vertical = 10.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                                ) {
-                                    Icon(painterResource(R.drawable.rounded_location_on_24), null, Modifier.size(20.dp), tint = colors.muted)
-                                    Column(Modifier.weight(1f)) {
+                }
+                if (suggestions.isNotEmpty()) {
+                    Column(
+                        Modifier
+                            .fillMaxWidth()
+                            .clip(VakuShape.Control)
+                            .background(colors.chip),
+                    ) {
+                        suggestions.forEach { suggestion ->
+                            Row(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .clickable { pick(suggestion) }
+                                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            ) {
+                                Icon(painterResource(R.drawable.rounded_location_on_24), null, Modifier.size(20.dp), tint = colors.muted)
+                                Column(Modifier.weight(1f)) {
+                                    Text(
+                                        suggestion.title, color = colors.text, fontWeight = FontWeight.Medium,
+                                        maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                        style = MaterialTheme.typography.bodyLarge,
+                                    )
+                                    if (suggestion.subtitle.isNotBlank()) {
                                         Text(
-                                            suggestion.title, color = colors.text, fontWeight = FontWeight.Medium,
-                                            maxLines = 1, overflow = TextOverflow.Ellipsis,
-                                            style = MaterialTheme.typography.bodyLarge,
+                                            suggestion.subtitle, color = colors.muted,
+                                            maxLines = 2, overflow = TextOverflow.Ellipsis,
+                                            style = MaterialTheme.typography.bodySmall,
                                         )
-                                        if (suggestion.subtitle.isNotBlank()) {
-                                            Text(
-                                                suggestion.subtitle, color = colors.muted,
-                                                maxLines = 2, overflow = TextOverflow.Ellipsis,
-                                                style = MaterialTheme.typography.bodySmall,
-                                            )
-                                        }
                                     }
                                 }
                             }
                         }
                     }
-                    searchMessage?.let {
-                        Text(it, color = colors.muted, style = MaterialTheme.typography.bodyMedium)
-                    }
-
-                    if (canEditLocation) {
-                        Row(
-                            Modifier
-                                .clip(RoundedCornerShape(50))
-                                .background(colors.chip)
-                                .clickable { showMap = true }
-                                .padding(horizontal = 14.dp, vertical = 9.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            Icon(painterResource(R.drawable.rounded_push_pin_24), null, Modifier.size(18.dp), tint = colors.text)
-                            Text("Choose on map", color = colors.text, fontWeight = FontWeight.Medium, style = MaterialTheme.typography.bodyMedium)
-                        }
-                    }
                 }
-            }
+                searchMessage?.let {
+                    Text(it, color = colors.muted, style = MaterialTheme.typography.bodyMedium)
+                }
 
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                TextButton(onClick = onDismiss) { Text("Cancel") }
-                TextButton(
-                    onClick = ::save,
-                    enabled = when (section) {
-                        EditInfoSection.Rename -> nameValid
-                        EditInfoSection.Location -> !unresolved
-                        EditInfoSection.DateTime -> true
-                    },
-                ) {
-                    Text("Save", fontWeight = FontWeight.SemiBold)
+                if (canEditLocation) {
+                    Row(
+                        Modifier
+                            .clip(RoundedCornerShape(50))
+                            .background(colors.chip)
+                            .clickable { showMap = true }
+                            .padding(horizontal = 14.dp, vertical = 9.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Icon(painterResource(R.drawable.rounded_push_pin_24), null, Modifier.size(18.dp), tint = colors.text)
+                        Text("Choose on map", color = colors.text, fontWeight = FontWeight.Medium, style = MaterialTheme.typography.bodyMedium)
+                    }
                 }
             }
         }
+
+        DialogActions(
+            onCancel = onDismiss,
+            tone = DialogTone.Photo,
+            onConfirm = ::save,
+            enabled = when (section) {
+                EditInfoSection.Rename -> nameValid
+                EditInfoSection.Location -> !unresolved
+                EditInfoSection.DateTime -> true
+            },
+        )
     }
 }
 
@@ -570,37 +534,28 @@ private fun DateTimeEditor(colors: DialogColors, takenAt: Long, onChange: (Long)
  */
 @Composable
 fun RestorePhotoDialog(name: String, onRestore: () -> Unit, onLater: () -> Unit) {
-    val colors = dialogColors(dark = false)
-    Dialog(onDismissRequest = onLater) {
-        Column(
-            Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(28.dp))
-                .background(colors.panel)
-                .border(BorderStroke(1.dp, colors.rim), RoundedCornerShape(28.dp))
-                .padding(24.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            Text(
-                "A photo edit was interrupted",
-                color = colors.text,
-                style = MaterialTheme.typography.titleLarge,
-                fontWeight = FontWeight.SemiBold,
-                textAlign = TextAlign.Center,
-            )
-            Spacer(Modifier.height(8.dp))
-            Text(
-                "\"$name\" may be damaged because the app was closed while it was being changed. " +
-                        "Vaku kept a copy of the original. Put it back now?",
-                color = colors.muted,
-                style = MaterialTheme.typography.bodyMedium,
-                textAlign = TextAlign.Center,
-            )
-            Spacer(Modifier.height(24.dp))
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                PillButton("Later", colors.chip, colors.text, Modifier.weight(1f), onLater)
-                PillButton("Restore", MaterialTheme.colorScheme.primary, MaterialTheme.colorScheme.onPrimary, Modifier.weight(1f), onRestore)
-            }
+    AppDialog(onLater) {
+        Text(
+            "A photo edit was interrupted",
+            modifier = Modifier.fillMaxWidth(),
+            style = MaterialTheme.typography.titleLarge,
+            fontWeight = FontWeight.SemiBold,
+            textAlign = TextAlign.Center,
+        )
+        Spacer(Modifier.height(8.dp))
+        Text(
+            "\"$name\" may be damaged because the app was closed while it was being changed. " +
+                    "Vaku kept a copy of the original. Put it back now?",
+            modifier = Modifier.fillMaxWidth(),
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            style = MaterialTheme.typography.bodyMedium,
+            textAlign = TextAlign.Center,
+        )
+        Spacer(Modifier.height(24.dp))
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            val colors = MaterialTheme.colorScheme
+            CapsuleButton("Later", colors.onSurface.copy(alpha = 0.08f), colors.onSurface, Modifier.weight(1f), onClick = onLater)
+            CapsuleButton("Restore", colors.primary, colors.onPrimary, Modifier.weight(1f), onClick = onRestore)
         }
     }
 }
@@ -610,56 +565,35 @@ fun RestorePhotoDialog(name: String, onRestore: () -> Unit, onLater: () -> Unit)
 /** Shown while photos are being rewritten. Can't be dismissed: stopping halfway helps nobody. */
 @Composable
 fun MetadataProgressDialog(done: Int, total: Int) {
-    val colors = dialogColors(dark = true)
-    Dialog(
-        onDismissRequest = {},
+    AppDialog(
+        onDismiss = {},
+        tone = DialogTone.Photo,
         properties = DialogProperties(dismissOnBackPress = false, dismissOnClickOutside = false),
     ) {
-        Column(
-            Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(28.dp))
-                .background(colors.panel)
-                .border(BorderStroke(1.dp, colors.rim), RoundedCornerShape(28.dp))
-                .padding(24.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
+        Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
             if (total <= 1) {
-                CircularProgressIndicator(Modifier.size(36.dp), color = colors.text, strokeWidth = 3.dp)
+                CircularProgressIndicator(Modifier.size(36.dp), color = Color.White, strokeWidth = 3.dp)
             } else {
                 LinearProgressIndicator(
                     progress = { (done.toFloat() / total).coerceIn(0f, 1f) },
                     modifier = Modifier.fillMaxWidth().height(6.dp).clip(CircleShape),
                     color = MaterialTheme.colorScheme.primary,
-                    trackColor = colors.chip,
+                    trackColor = Color.White.copy(alpha = 0.1f),
                 )
             }
             Spacer(Modifier.height(16.dp))
             Text(
                 if (total <= 1) "Updating photo…" else "Updating ${minOf(done + 1, total)} of $total…",
-                color = colors.text,
+                color = Color.White,
                 style = MaterialTheme.typography.bodyLarge,
             )
             Spacer(Modifier.height(4.dp))
             Text(
                 "Please keep the app open.",
-                color = colors.muted,
+                color = Color.White.copy(alpha = 0.7f),
                 style = MaterialTheme.typography.bodySmall,
             )
         }
     }
 }
 
-@Composable
-private fun PillButton(text: String, container: Color, content: Color, modifier: Modifier, onClick: () -> Unit) {
-    Box(
-        modifier
-            .height(48.dp)
-            .clip(CircleShape)
-            .background(container)
-            .clickable(onClick = onClick),
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(text, color = content, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
-    }
-}

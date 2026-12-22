@@ -1,48 +1,15 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
    Used on Android 12+ (API 31+).
-   Excludes the DataStore file that holds the auth tokens so a reinstall
-   or device transfer does not restore a logged-in session.
-
-   Also excludes everything that is keyed by this phone's own photo ids (favorites, ratings, tags, hidden photos,
-   the photo hash / upload databases) and the photo backups of an interrupted edit. On a new phone the same ids
-   belong to DIFFERENT photos, so restoring these would attach favorites, tags and hidden flags to the wrong photos.
+   Only the settings file is backed up, so settings come back after a reinstall.
+   Login tokens, user details and everything keyed by this phone's photo ids stay out, because
+   only what is listed here is included. Do not add <exclude> lines for other files; they are not needed.
 -->
 <data-extraction-rules>
     <cloud-backup>
-        <exclude domain="file" path="datastore/vaku_preferences.preferences_pb"/>
-        <exclude domain="file" path="datastore/vaku_activity.preferences_pb"/>
-        <exclude domain="file" path="datastore/vaku_prefs.preferences_pb"/>
-        <exclude domain="file" path="meta_edit/"/>
-        <exclude domain="database" path="vaku.db"/>
-        <exclude domain="database" path="vaku.db-wal"/>
-        <exclude domain="database" path="vaku.db-shm"/>
-        <exclude domain="database" path="vaku.db-journal"/>
-        <exclude domain="database" path="places.db"/>
-        <exclude domain="database" path="places.db-wal"/>
-        <exclude domain="database" path="places.db-shm"/>
-        <exclude domain="database" path="places.db-journal"/>
-        <exclude domain="database" path="labels.db"/>
-        <exclude domain="database" path="labels.db-wal"/>
-        <exclude domain="database" path="labels.db-shm"/>
-        <exclude domain="database" path="labels.db-journal"/>
+        <include domain="file" path="datastore/vaku_settings.preferences_pb"/>
     </cloud-backup>
     <device-transfer>
-        <exclude domain="file" path="datastore/vaku_preferences.preferences_pb"/>
-        <exclude domain="file" path="datastore/vaku_activity.preferences_pb"/>
-        <exclude domain="file" path="datastore/vaku_prefs.preferences_pb"/>
-        <exclude domain="file" path="meta_edit/"/>
-        <exclude domain="database" path="vaku.db"/>
-        <exclude domain="database" path="vaku.db-wal"/>
-        <exclude domain="database" path="vaku.db-shm"/>
-        <exclude domain="database" path="vaku.db-journal"/>
-        <exclude domain="database" path="places.db"/>
-        <exclude domain="database" path="places.db-wal"/>
-        <exclude domain="database" path="places.db-shm"/>
-        <exclude domain="database" path="places.db-journal"/>
-        <exclude domain="database" path="labels.db"/>
-        <exclude domain="database" path="labels.db-wal"/>
-        <exclude domain="database" path="labels.db-shm"/>
-        <exclude domain="database" path="labels.db-journal"/>
+        <include domain="file" path="datastore/vaku_settings.preferences_pb"/>
     </device-transfer>
 </data-extraction-rules>

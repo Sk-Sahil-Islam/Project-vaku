@@ -223,6 +223,13 @@ class PrivacyRepositoryImpl @Inject constructor(
         }
     }
 
+    override suspend fun removeRecentSearch(query: String) {
+        store.edit { p ->
+            val current = p[RECENT]?.split("\n").orEmpty()
+            p[RECENT] = current.filterNot { it == query }.joinToString("\n")
+        }
+    }
+
     override suspend fun clearRecentSearches() {
         store.edit { it.remove(RECENT) }
     }

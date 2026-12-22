@@ -1,5 +1,8 @@
 package com.example.vaku.feature.upload
 
+import com.example.vaku.ui.components.VakuCard
+import androidx.compose.foundation.layout.padding
+import com.example.vaku.ui.components.GuestActions
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
@@ -59,7 +62,7 @@ internal fun HowStep(number: Int, title: String, detail: String) {
 
 /**
  * Signed out: how search works in three steps, the privacy note, then sign up or log in.
- * While [glow] is true, "Get started" is scrolled into view (clear of [bottomInset]) and shines, then
+ * While [glow] is true, "Create account" is scrolled into view (clear of [bottomInset]) and shines, then
  * [onGlowDone] is called.
  */
 @Composable
@@ -79,13 +82,7 @@ internal fun GuestHowItWorks(
             "Choose your albums" to "Include only the ones you want searchable.",
             "Describe a photo" to "Use your own words, like “sunset at the beach”.",
         ).forEachIndexed { i, (title, detail) ->
-            Box(
-                Modifier
-                    .fillMaxWidth()
-                    .background(colors.surfaceVariant, shape)
-                    .border(1.dp, colors.outlineVariant.copy(alpha = 0.4f), shape)
-                    .padding(16.dp),
-            ) { HowStep(i + 1, title, detail) }
+            VakuCard { Box(Modifier.padding(16.dp)) { HowStep(i + 1, title, detail) } }
         }
         Text(
             "Vaku Search works online and never saves your photos. It isn’t a backup, so keep your own copy.",
@@ -94,7 +91,7 @@ internal fun GuestHowItWorks(
         )
         Spacer(Modifier.height(8.dp))
         GetStartedButton(onSignUp, glow, onGlowDone, bottomInset)
-        TextButton(onClick = onLogin, modifier = Modifier.fillMaxWidth()) { Text("I have an account") }
+        TextButton(onClick = onLogin, modifier = Modifier.fillMaxWidth(), shape = CircleShape) { Text(GuestActions.LogIn) }
     }
 }
 
@@ -163,6 +160,6 @@ private fun GetStartedButton(onClick: () -> Unit, glow: Boolean, onGlowDone: () 
                 )
             },
     ) {
-        Text("Get started")
+        Text(GuestActions.SignUp)
     }
 }

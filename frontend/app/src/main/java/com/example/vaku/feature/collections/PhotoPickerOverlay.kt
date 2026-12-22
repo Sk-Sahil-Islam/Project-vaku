@@ -99,7 +99,7 @@ internal fun PhotoPickerOverlay(
                     Text(subtitle, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant, maxLines = 1)
                 }
                 Spacer(Modifier.width(4.dp))
-                TextButton(onClick = onDismiss) { Text("Cancel") }
+                TextButton(onClick = onDismiss, shape = CircleShape) { Text("Cancel") }
             }
             HorizontalDivider(color = colors.outlineVariant.copy(alpha = 0.4f))
 
@@ -178,7 +178,7 @@ internal fun PhotoPickerOverlay(
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 if (secondaryLabel != null && onSecondary != null) {
-                    TextButton(onClick = onSecondary) { Text(secondaryLabel) }
+                    TextButton(onClick = onSecondary, shape = CircleShape) { Text(secondaryLabel) }
                 }
                 Spacer(Modifier.weight(1f))
                 Button(

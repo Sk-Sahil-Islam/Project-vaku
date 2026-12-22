@@ -1,9 +1,13 @@
 package com.example.vaku.feature.onboarding
 
-import androidx.annotation.DrawableRes
+import com.example.vaku.ui.theme.VakuShape
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.Easing
+import androidx.compose.animation.core.LinearOutSlowInEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -12,89 +16,73 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.Alignment
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import com.example.vaku.R
-import com.example.vaku.ui.components.VakuLogo
 import com.example.vaku.ui.theme.Mint
+import com.example.vaku.ui.theme.OnNavyCard
+import com.example.vaku.ui.theme.OnNavySoft
 
 /** Shared pieces of the two first-launch screens (consent + photo access). Both sit on NavyGradient. */
 
-/** Soft white used for body copy on navy. */
-internal val OnNavySoft = Color.White.copy(alpha = 0.72f)
-
-/** The one-line promise shown on both screens. Keep it in line with the Privacy Policy. */
+/** The one-line promise. Keep it in line with the Privacy Policy. */
 internal const val NO_SAVE_LINE = "We don’t save your photos"
 
+/**
+ * Runs 0 → 1 once when the screen opens (not again after rotation).
+ * With "Remove animations" turned on in Android, it finishes at once.
+ */
 @Composable
-internal fun OnboardingHeader() {
-    Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-        VakuLogo(34.dp)
-        Spacer(Modifier.width(10.dp))
-        Text("Vaku", style = MaterialTheme.typography.titleLarge, color = Color.White, fontWeight = FontWeight.SemiBold)
+internal fun entrance(duration: Int, delay: Int = 0, easing: Easing = LinearOutSlowInEasing): State<Float> {
+    var played by rememberSaveable { mutableStateOf(false) }
+    val progress = remember { Animatable(if (played) 1f else 0f) }
+    LaunchedEffect(Unit) {
+        if (!played) {
+            progress.animateTo(1f, tween(duration, delay, easing))
+            played = true
+        }
     }
+    return progress.asState()
 }
 
+/** A frosted card with a mint dot, sliding in from the left after [delay] ms. */
 @Composable
-internal fun OnboardingIcon(@DrawableRes id: Int, tint: Color, size: Dp = 20.dp, modifier: Modifier = Modifier) {
-    Icon(painterResource(id), contentDescription = null, tint = tint, modifier = modifier.size(size))
-}
-
-/** Big mint shield that opens the consent screen. */
-@Composable
-internal fun ShieldBadge(size: Dp = 72.dp) {
-    Box(
-        Modifier
-            .size(size)
-            .clip(CircleShape)
-            .background(Mint.copy(alpha = 0.14f))
-            .border(1.5.dp, Mint, CircleShape),
-        contentAlignment = Alignment.Center,
-    ) {
-        OnboardingIcon(R.drawable.rounded_shield_24, Mint, size / 2)
-    }
-}
-
-/** Small mint pill with the shield and "We don't save your photos". */
-@Composable
-internal fun NoSavePill(modifier: Modifier = Modifier) {
-    val shape = RoundedCornerShape(50)
+internal fun SlideInCard(title: String, delay: Int, body: String? = null) {
+    val progress by entrance(duration = 840, delay = delay)
     Row(
-        modifier
-            .clip(shape)
-            .background(Mint.copy(alpha = 0.16f))
-            .border(0.5.dp, Mint.copy(alpha = 0.5f), shape)
-            .padding(horizontal = 12.dp, vertical = 6.dp),
-        verticalAlignment = Alignment.CenterVertically,
+        Modifier
+            .fillMaxWidth()
+            .graphicsLayer {
+                alpha = progress
+                translationX = -32.dp.toPx() * (1f - progress)
+            }
+            .clip(VakuShape.Medium)
+            .background(OnNavyCard)
+            .padding(14.dp),
     ) {
-        OnboardingIcon(R.drawable.rounded_shield_24, Mint, 16.dp)
-        Spacer(Modifier.width(6.dp))
-        Text(NO_SAVE_LINE, style = MaterialTheme.typography.labelLarge, color = Mint, fontWeight = FontWeight.Medium)
+        Box(Modifier.padding(top = 5.dp).size(10.dp).clip(CircleShape).background(Mint))
+        Spacer(Modifier.width(12.dp))
+        Column {
+            Text(
+                title,
+                style = MaterialTheme.typography.bodyMedium,
+                color = Color.White,
+                fontWeight = if (body != null) FontWeight.SemiBold else FontWeight.Normal,
+            )
+            if (body != null) Text(body, style = MaterialTheme.typography.bodyMedium, color = OnNavySoft)
+        }
     }
-}
-
-/** Frosted panel: soft white fill and a thin bright rim. [rim] lets a card be highlighted. */
-@Composable
-internal fun OnboardingGlass(
-    modifier: Modifier = Modifier,
-    rim: Color = Color.White.copy(alpha = 0.18f),
-    content: @Composable () -> Unit,
-) {
-    val shape = RoundedCornerShape(16.dp)
-    Box(
-        modifier
-            .clip(shape)
-            .background(Color.White.copy(alpha = 0.08f))
-            .border(0.5.dp, rim, shape),
-    ) { content() }
 }

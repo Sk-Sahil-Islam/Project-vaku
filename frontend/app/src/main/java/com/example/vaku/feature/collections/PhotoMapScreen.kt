@@ -1,5 +1,9 @@
 package com.example.vaku.feature.collections
 
+import androidx.compose.foundation.shape.CircleShape
+import com.example.vaku.ui.theme.VakuShape
+import com.example.vaku.ui.components.HeaderContainer
+import com.example.vaku.ui.components.rememberHeaderEstimatePx
 import android.Manifest
 import android.annotation.SuppressLint
 import android.content.Context
@@ -150,8 +154,8 @@ internal fun PhotoMapScreen(
     }
     var openPhotos by remember { mutableStateOf<List<MediaImage>?>(null) }
 
-    val statusTop = WindowInsets.statusBars.getTop(density)
-    var headerPx by remember { mutableIntStateOf(statusTop + with(density) { 64.dp.roundToPx() }) }
+    val headerEstimate = rememberHeaderEstimatePx()
+    var headerPx by remember { mutableIntStateOf(headerEstimate) }
     val headerHeight = with(density) { headerPx.toDp() }
     // The map runs under the header and to the bottom edge. The tab bar is hidden here, so only the system navigation
     // bar is left at the bottom (using it rather than [bottomInset] means nothing shifts while the tab bar slides away).
@@ -293,7 +297,7 @@ internal fun PhotoMapScreen(
 
                 Text(
                     MAP_CREDIT_TEXT,
-                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
                     color = Color.Black.copy(alpha = 0.7f),
                     modifier = Modifier
                         .align(Alignment.BottomStart)
@@ -415,7 +419,7 @@ private fun MapPill(text: String, modifier: Modifier = Modifier) {
 private fun EmptyMapCard(locationAccess: Boolean, onAllowLocation: () -> Unit, modifier: Modifier = Modifier) {
     Surface(
         modifier = modifier.padding(horizontal = 32.dp),
-        shape = RoundedCornerShape(22.dp),
+        shape = VakuShape.Card,
         color = MaterialTheme.colorScheme.surface.copy(alpha = 0.96f),
         tonalElevation = 2.dp,
         shadowElevation = 6.dp,
@@ -441,7 +445,7 @@ private fun EmptyMapCard(locationAccess: Boolean, onAllowLocation: () -> Unit, m
             )
             if (!locationAccess) {
                 Spacer(Modifier.size(14.dp))
-                Button(onClick = onAllowLocation) { Text("Allow") }
+                Button(onClick = onAllowLocation, shape = CircleShape) { Text("Allow") }
             }
         }
     }

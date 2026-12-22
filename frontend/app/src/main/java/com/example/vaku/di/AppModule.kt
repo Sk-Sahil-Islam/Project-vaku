@@ -172,8 +172,22 @@ object AppModule {
 
     @Provides
     @Singleton
-    fun providevakuPref(dataStore: DataStore<Preferences>): VakuPref {
-        return VakuPrefImpl(dataStore)
+    fun providevakuPref(
+        @ApplicationContext context: Context,
+        dataStore: DataStore<Preferences>
+    ): VakuPref {
+        // Its own file, so Android can back it up without the login tokens (see res/xml/backup_rules.xml)
+        val settings = PreferenceDataStoreFactory.create(
+            corruptionHandler = ReplaceFileCorruptionHandler(
+                produceNewData = { emptyPreferences() }
+            ),
+            migrations = listOf(VakuPrefImpl.settingsMigration(dataStore)),
+            scope = CoroutineScope(Dispatchers.IO + SupervisorJob()),
+            produceFile = {
+                context.preferencesDataStoreFile("vaku_settings")
+            }
+        )
+        return VakuPrefImpl(dataStore, settings)
     }
 }
 

@@ -1,5 +1,26 @@
 package com.example.vaku.feature.collections
 
+import com.example.vaku.ui.components.VakuSwitch
+import com.example.vaku.ui.theme.VakuShape
+import com.example.vaku.ui.components.VakuCard
+import com.example.vaku.ui.components.GroupedCard
+import com.example.vaku.ui.components.GroupedDivider
+import com.example.vaku.ui.components.SelectionDim
+import com.example.vaku.ui.components.UploadedCheck
+import com.example.vaku.ui.components.HazeBackdrop
+import com.example.vaku.ui.components.HeaderContainer
+import com.example.vaku.ui.components.Reveal
+import com.example.vaku.ui.components.rememberHeaderEstimatePx
+import com.example.vaku.ui.components.SkeletonLine
+import com.example.vaku.ui.components.rememberSkeletonPalette
+import com.example.vaku.ui.components.rememberSkeletonSweep
+import com.example.vaku.ui.components.skeletonShimmer
+import com.example.vaku.ui.components.rememberNotifier
+import com.example.vaku.core.util.plural
+import com.example.vaku.ui.theme.Lavender
+import com.example.vaku.ui.theme.OnNavy
+import com.example.vaku.ui.theme.Peach
+import com.example.vaku.ui.theme.Rose
 import com.example.vaku.ui.components.VakuSnackbarHost
 import com.example.vaku.ui.components.blockTouchesBehind
 import androidx.activity.compose.BackHandler
@@ -179,14 +200,8 @@ import com.example.vaku.ui.components.ChangeAnimatedIcon
 /** How long the real screen takes to fade in over the loading skeleton. */
 private const val LOAD_FADE_MS = 600
 
-internal fun plural(n: Int, word: String) = "%,d $word${if (n == 1) "" else "s"}".format(n)
-
-internal val OnNavyButtonText = Color(0xFF0A1F5C)
 
 // Accent colours borrowed from the Welcome screen palettes
-private val Rose = Color(0xFFFF6B81)
-private val Violet = Color(0xFFB18CFF)
-private val Amber = Color(0xFFFFB27A)
 
 // ───────────────────────────── Screen ─────────────────────────────
 
@@ -220,17 +235,7 @@ fun CollectionsScreen(
     var renameTarget by remember { mutableStateOf<AlbumUi?>(null) }
     var deleteTarget by remember { mutableStateOf<AlbumUi?>(null) }
 
-    fun notify(message: String, undo: (() -> Unit)? = null) {
-        scope.launch {
-            snackbar.currentSnackbarData?.dismiss()
-            val result = snackbar.showSnackbar(
-                message,
-                actionLabel = if (undo != null) "Undo" else null,
-                duration = SnackbarDuration.Short,
-            )
-            if (result == SnackbarResult.ActionPerformed) undo?.invoke()
-        }
-    }
+    val notify = rememberNotifier(snackbar)
 
     // Long-press menu actions, shared by the overview, the "See all" screens and the album screen
     val actions = AlbumActions(
@@ -335,14 +340,20 @@ fun CollectionsScreen(
 
     // Android 11+: moving photos into / out of the SYSTEM trash (Android asks once, empties it itself after ~30 days)
     var pendingTrash by remember { mutableStateOf<Set<Long>>(emptySet()) }
+    var pendingUris by remember { mutableStateOf<List<android.net.Uri>>(emptyList()) }
+    // Undo after deleting: out of the system trash again (Android asks for approval)
+    val trashRestorer = rememberMediaTrasher { approved, _ ->
+        if (approved) viewModel.refresh()
+    }
     val systemTrasher = rememberMediaTrasher { approved, trash ->
         val ids = pendingTrash
+        val uris = pendingUris
         pendingTrash = emptySet()
         if (approved && ids.isNotEmpty()) {
             viewModel.clearPhotoSelection()
             if (trash) {
                 viewModel.onMovedToSystemTrash(ids)
-                notify("Moved ${plural(ids.size, "photo")} to Recently Deleted")
+                notify("Moved ${plural(ids.size, "photo")} to Recently Deleted") { trashRestorer(uris, false) }
             } else {
                 viewModel.refresh()
                 notify("Recovered ${plural(ids.size, "photo")}")
@@ -412,7 +423,8 @@ fun CollectionsScreen(
                             onTrash = { ids ->
                                 if (systemTrashAvailable) {
                                     pendingTrash = ids
-                                    systemTrasher(detail.photos.filter { it.id in ids }.map { it.uri }, true)
+                                    pendingUris = detail.photos.filter { it.id in ids }.map { it.uri }
+                                    systemTrasher(pendingUris, true)
                                 } else {
                                     viewModel.trash(ids)
                                     viewModel.clearPhotoSelection()
@@ -428,6 +440,7 @@ fun CollectionsScreen(
                                 viewModel.clearPhotoSelection()
                                 notify("Moved ${plural(ids.size, "photo")} to Hidden") { viewModel.setPhotosHidden(ids, false) }
                             },
+                            onMessage = { notify(it) },
                             onUnhide = { ids ->
                                 viewModel.setPhotosHidden(ids, false)
                                 viewModel.clearPhotoSelection()
@@ -622,37 +635,14 @@ private fun AmbientGlow(dark: Boolean) {
     }
 }
 
-/**
- * Everything the glass pieces should blur must be drawn INSIDE hazeSource, including the background.
- * hazeSource must come before background, so the background is part of what gets recorded.
- * The header, the selection bar and the bottom bar must stay OUTSIDE (siblings), or Haze would try to blur itself.
- */
+/** The shared [HazeBackdrop] plus the two soft colour washes the overview screens put behind their glass. */
 @Composable
-internal fun HazeBackdrop(
+internal fun AmbientHazeBackdrop(
     hazeState: HazeState,
     dark: Boolean,
     content: @Composable () -> Unit,
 ) {
-    Box(
-        Modifier
-            .fillMaxSize()
-            .hazeSource(state = hazeState)
-            .background(MaterialTheme.colorScheme.background),
-    ) {
-        AmbientGlow(dark)
-        content()
-    }
-}
-
-/** Fade + rise into place, same as the Welcome screen. */
-@Composable
-internal fun Reveal(visible: Boolean, delayMillis: Int, content: @Composable () -> Unit) {
-    AnimatedVisibility(
-        visible = visible,
-        enter = fadeIn(tween(320, delayMillis)) +
-                slideInVertically(tween(320, delayMillis, FastOutSlowInEasing)) { it / 10 },
-        exit = ExitTransition.None,
-    ) { content() }
+    HazeBackdrop(hazeState, ambient = { AmbientGlow(dark) }, content = content)
 }
 
 /** Lets a nested horizontal list run edge to edge inside a grid that has horizontal content padding. */
@@ -660,32 +650,6 @@ internal fun Modifier.bleed(horizontal: Dp): Modifier = layout { measurable, con
     val extra = (horizontal * 2).roundToPx()
     val placeable = measurable.measure(constraints.copy(maxWidth = constraints.maxWidth + extra))
     layout(constraints.maxWidth, placeable.height) { placeable.place(-horizontal.roundToPx(), 0) }
-}
-
-/** Floating header container: blurs whatever is behind it (the whole backdrop, not just the grid items). */
-@Composable
-internal fun HeaderContainer(
-    hazeState: HazeState,
-    modifier: Modifier = Modifier,
-    content: @Composable ColumnScope.() -> Unit,
-) {
-    val headerBlurStyle = rememberHeaderBlurStyle()
-
-    Box(
-        modifier = modifier
-            .fillMaxWidth()
-            .blockTouchesBehind()
-            .hazeHeaderBlur(hazeState, headerBlurStyle),
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .statusBarsPadding()
-                .padding(horizontal = 16.dp)
-                .padding(top = 6.dp, bottom = 14.dp),
-            content = content,
-        )
-    }
 }
 
 @Composable
@@ -710,17 +674,6 @@ internal fun SectionHeader(
 }
 
 // ───────────────────────────── Overview ─────────────────────────────
-
-/**
- * The header's height before it has been measured: status bar + 6 + a 44dp row + 14. Content starts below this from the very
- * first frame, so it never sits under the header for a moment and then drops.
- */
-@Composable
-private fun rememberHeaderEstimatePx(): Int {
-    val density = LocalDensity.current
-    val top = WindowInsets.statusBars.getTop(density)
-    return remember(top, density) { top + with(density) { 64.dp.roundToPx() } }
-}
 
 @Composable
 private fun AlbumsOverview(
@@ -773,7 +726,7 @@ private fun AlbumsOverview(
     LaunchedEffect(Unit) { onIntroPlayed() }
 
     Box(Modifier.fillMaxSize()) {
-        HazeBackdrop(hazeState, dark) {
+        AmbientHazeBackdrop(hazeState, dark) {
             LazyVerticalGrid(
                 state = gridState,
                 columns = GridCells.Fixed(2),
@@ -936,7 +889,7 @@ private fun SeeAllHeader(title: String, subtitle: String, onClick: () -> Unit) {
     Row(
         Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
+            .clip(VakuShape.Small)
             .clickable(onClick = onClick)
             .padding(top = 8.dp, bottom = 2.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -1005,19 +958,14 @@ private fun OverviewSkeleton(
     val headerEstimate = rememberHeaderEstimatePx()
     var headerPx by remember { mutableIntStateOf(headerEstimate) }
     val headerHeight = with(LocalDensity.current) { headerPx.toDp() }
-    val sweep by rememberInfiniteTransition(label = "skeleton").animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(tween(1600, easing = LinearEasing), RepeatMode.Restart),
-        label = "skeletonSweep",
-    )
-    // Mint-tinted blocks. Opaque (mint mixed into the screen background) so the highlight below can sit on top of them.
-    val background = MaterialTheme.colorScheme.background
-    val block = lerp(background, Mint, if (dark) 0.20f else 0.22f)
-    val tile = lerp(background, Mint, if (dark) 0.11f else 0.12f)    // tiles sit a little lighter than what's inside them
-    val glint = if (dark) Mint.copy(alpha = 0.30f) else Color.White.copy(alpha = 0.65f)
+    val sweep by rememberSkeletonSweep()
+    val palette = rememberSkeletonPalette(dark)
+    // Mint-tinted blocks. Opaque, so the highlight can sit on top of them.
+    val block = palette.block
+    val tile = palette.tile     // tiles sit a little lighter than what's inside them
+    val glint = palette.glint
     val type = MaterialTheme.typography
-    val cardShape = RoundedCornerShape(18.dp)
+    val cardShape = VakuShape.Medium
 
     // Title + subtitle, with the same line boxes as SeeAllHeader (bottom = 2dp) / SectionHeader (bottom = 0dp)
     @Composable
@@ -1083,7 +1031,7 @@ private fun OverviewSkeleton(
 
     // SmartTile: at least 76dp tall, content at the top-left, 12dp padding
     @Composable
-    fun SmartTilePlaceholder(modifier: Modifier) = Box(modifier.heightIn(min = 76.dp).clip(RoundedCornerShape(22.dp)).background(tile)) {
+    fun SmartTilePlaceholder(modifier: Modifier) = Box(modifier.heightIn(min = 76.dp).clip(VakuShape.Card).background(tile)) {
         Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.size(40.dp).clip(CircleShape).background(block))
             Spacer(Modifier.width(10.dp))
@@ -1113,7 +1061,7 @@ private fun OverviewSkeleton(
 
     // QuietCard: Map + Hidden + Recently Deleted, three rows with dividers between
     @Composable
-    fun QuietPlaceholder() = Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(tile)) {
+    fun QuietPlaceholder() = Column(Modifier.fillMaxWidth().clip(VakuShape.Card).background(tile)) {
         repeat(3) { i ->
             Row(
                 Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
@@ -1128,27 +1076,11 @@ private fun OverviewSkeleton(
     }
 
     Box(Modifier.fillMaxSize().clearAndSetSemantics { }) {
-        HazeBackdrop(hazeState, dark) {
+        AmbientHazeBackdrop(hazeState, dark) {
             Box(
                 Modifier
                     .fillMaxSize()
-                    .clipToBounds()
-                    // Draw everything into its own layer first, so the highlight (SrcAtop) only lands on the blocks
-                    // and not on the screen background behind them.
-                    .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
-                    .drawWithContent {
-                        drawContent()
-                        val band = size.width * 0.7f
-                        val startX = -band + (size.width + band) * sweep
-                        drawRect(
-                            brush = Brush.linearGradient(
-                                colors = listOf(Color.Transparent, glint, Color.Transparent),
-                                start = Offset(startX, 0f),
-                                end = Offset(startX + band, band * 0.35f),
-                            ),
-                            blendMode = BlendMode.SrcAtop,
-                        )
-                    },
+                    .skeletonShimmer(sweep, glint),
             ) {
                 // Same padding and spacing as the real grid's contentPadding / arrangement.
                 // The skeleton is taller than the screen, so it is laid out in a (switched off) scroll container: a plain
@@ -1215,29 +1147,6 @@ private fun OverviewSkeleton(
     }
 }
 
-/**
- * A placeholder bar that is exactly as tall as one line of real text in [style]: an invisible one-line Text gives the
- * line box, and the bar is drawn centred in it. Because it uses the real text style, it lines up with the real text
- * whatever the font size setting is.
- */
-@Composable
-private fun SkeletonLine(style: TextStyle, width: Dp, bar: Dp, color: Color) {
-    Text(
-        text = "\u00A0",
-        style = style,
-        color = Color.Transparent,
-        maxLines = 1,
-        modifier = Modifier.width(width).drawBehind {
-            val h = minOf(bar.toPx(), size.height)
-            drawRoundRect(
-                color = color,
-                topLeft = Offset(0f, (size.height - h) / 2f),
-                size = Size(size.width, h),
-                cornerRadius = CornerRadius(minOf(6.dp.toPx(), h / 2f)),
-            )
-        },
-    )
-}
 
 // ───────────────────────────── "See all" screen ─────────────────────────────
 
@@ -1273,7 +1182,7 @@ private fun SectionScreen(
     val isPlaces = section == CollectionSection.Places
 
     Box(Modifier.fillMaxSize()) {
-        HazeBackdrop(hazeState, dark) {
+        AmbientHazeBackdrop(hazeState, dark) {
             LazyVerticalGrid(
                 state = gridState,
                 columns = GridCells.Fixed(2),
@@ -1350,55 +1259,6 @@ private fun SectionScreen(
 
 // ───────────────────────────── Guest card ─────────────────────────────
 
-/** Shown instead of the sync summary when browsing without an account. Friendly, never blocking. */
-@Composable
-internal fun GuestSearchCard(
-    onLogin: () -> Unit,
-    onSignUp: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val colors = MaterialTheme.colorScheme
-    Column(
-        modifier.fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
-            .border(1.dp, colors.onBackground.copy(0.1f), RoundedCornerShape(16.dp))
-            .background(colors.surfaceVariant)
-            .padding(16.dp)
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(
-                Modifier.size(40.dp).clip(CircleShape).background(colors.primary.copy(alpha = 0.12f)),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(painterResource(R.drawable.rounded_search_24), null, Modifier.size(20.dp), tint = colors.primary)
-            }
-            Spacer(Modifier.width(12.dp))
-            Column(Modifier.weight(1f)) {
-                Text(
-                    "Find photos by what's in them",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold,
-                )
-                Text(
-                    "Create a free account to find photos by describing them. " +
-                            "Try “beach at sunset” or “birthday cake”.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = colors.onSurfaceVariant,
-                )
-            }
-        }
-        Spacer(Modifier.height(14.dp))
-        Row(
-            Modifier.align(Alignment.End),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            TextButton(onClick = onLogin) { Text("I have an account") }
-            Button(onClick = onSignUp, shape = CircleShape) { Text("Get started") }
-        }
-    }
-}
-
 // ───────────────────────────── Hero summary ─────────────────────────────
 @Composable
 internal fun SummaryCard(
@@ -1418,11 +1278,11 @@ internal fun SummaryCard(
 
     Column(
         modifier.fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
+            .clip(VakuShape.Control)
             .border(
                 1.dp,
                 colors.onBackground.copy(0.1f),
-                RoundedCornerShape(16.dp)
+                VakuShape.Control
             )
             .background(colors.surfaceVariant)
             .padding(top = 16.dp, start = 16.dp, end = 8.dp, bottom = 16.dp)
@@ -1536,8 +1396,8 @@ internal fun UploadQueueCard(
     Column(
         modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
-            .border(1.dp, colors.onBackground.copy(0.1f), RoundedCornerShape(16.dp))
+            .clip(VakuShape.Control)
+            .border(1.dp, colors.onBackground.copy(0.1f), VakuShape.Control)
             .background(colors.surfaceVariant)
             .padding(top = 12.dp, start = 16.dp, end = 8.dp, bottom = 8.dp),
     ) {
@@ -1574,11 +1434,11 @@ internal fun UploadQueueCard(
                         )
                     }
                     when (job.status) {
-                        JobStatus.Running, JobStatus.Waiting -> TextButton(onClick = { onPause(job.id) }) { Text("Pause") }
-                        JobStatus.Paused -> TextButton(onClick = { onResume(job.id) }) { Text("Resume") }
+                        JobStatus.Running, JobStatus.Waiting -> TextButton(onClick = { onPause(job.id) }, shape = CircleShape) { Text("Pause") }
+                        JobStatus.Paused -> TextButton(onClick = { onResume(job.id) }, shape = CircleShape) { Text("Resume") }
                         JobStatus.Queued -> Unit
                     }
-                    TextButton(onClick = { onCancel(job.id) }) { Text("Cancel") }
+                    TextButton(onClick = { onCancel(job.id) }, shape = CircleShape) { Text("Cancel") }
                 }
                 LinearProgressIndicator(
                     progress = { progress },
@@ -1599,7 +1459,7 @@ internal fun UploadQueueCard(
 /** A collection shown as a little stack of photos: two faint cards peek out above the cover. */
 @Composable
 private fun CollectionStackCard(album: AlbumUi, onLongClick: () -> Unit = {}, onClick: () -> Unit) {
-    val shape = RoundedCornerShape(18.dp)
+    val shape = VakuShape.Medium
     Column(
         Modifier
             .width(112.dp)
@@ -1650,7 +1510,7 @@ private fun StackLayer(scale: Float, lift: Dp, alpha: Float, shape: RoundedCorne
 
 @Composable
 private fun NewCollectionTile(onClick: () -> Unit) {
-    val shape = RoundedCornerShape(18.dp)
+    val shape = VakuShape.Medium
     Column(Modifier.width(112.dp).clip(shape).clickable(onClick = onClick)) {
         Box(
             Modifier
@@ -1719,7 +1579,7 @@ private fun WithAlbumMenu(
 /** A pinned album, collection or smart list: cover photo (or its icon when it has none yet) with name and count. */
 @Composable
 private fun PinnedCard(album: AlbumUi, onLongClick: () -> Unit, onClick: () -> Unit) {
-    val shape = RoundedCornerShape(18.dp)
+    val shape = VakuShape.Medium
     val u = album.utility
     Box(
         Modifier
@@ -1759,7 +1619,7 @@ private fun PinnedCard(album: AlbumUi, onLongClick: () -> Unit, onClick: () -> U
 /** A place: cover photo with the place name and count on top. Smaller than an album tile so several fit on screen. */
 @Composable
 private fun PlaceCard(album: AlbumUi, showPin: Boolean = true, onLongClick: () -> Unit = {}, onClick: () -> Unit) {
-    val shape = RoundedCornerShape(18.dp)
+    val shape = VakuShape.Medium
     Box(
         Modifier
             .width(112.dp)
@@ -1789,14 +1649,7 @@ private fun PlaceCard(album: AlbumUi, showPin: Boolean = true, onLongClick: () -
 /** Android 10+ hides GPS from apps unless the person allows it. */
 @Composable
 private fun AllowLocationCard(onAllow: () -> Unit) {
-    Surface(
-        onClick = onAllow,
-        shape = RoundedCornerShape(18.dp),
-        color = MaterialTheme.colorScheme.surface,
-        tonalElevation = 1.dp,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)),
-        modifier = Modifier.fillMaxWidth(),
-    ) {
+    VakuCard(onClick = onAllow) {
         Row(Modifier.padding(horizontal = 14.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
             Icon(painterResource(R.drawable.rounded_location_on_24), null, Modifier.size(22.dp), tint = MaterialTheme.colorScheme.primary)
             Spacer(Modifier.width(12.dp))
@@ -1863,9 +1716,9 @@ internal fun AlbumTile(
                     .padding(horizontal = 8.dp, vertical = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Icon(painterResource(R.drawable.rounded_vaku_search_24), null, Modifier.size(12.dp), tint = OnNavyButtonText)
+                Icon(painterResource(R.drawable.rounded_vaku_search_24), null, Modifier.size(12.dp), tint = OnNavy)
                 Spacer(Modifier.width(4.dp))
-                Text("%,d".format(album.pendingCount), style = MaterialTheme.typography.labelSmall, color = OnNavyButtonText)
+                Text("%,d".format(album.pendingCount), style = MaterialTheme.typography.labelSmall, color = OnNavy)
             }
         }
 
@@ -1902,13 +1755,13 @@ internal fun IncludeToggle(included: Boolean, onToggle: () -> Unit, modifier: Mo
 
 private fun Utility.accent(): Color = when (this) {
     Utility.CapturedByMe -> Sky
-    Utility.Screenshots -> Violet
+    Utility.Screenshots -> Lavender
     Utility.Imports -> Mint
     Utility.Favorites -> Rose
-    Utility.RecentlyViewed -> Amber
+    Utility.RecentlyViewed -> Peach
     Utility.RecentlyShared -> Sky
     Utility.AddedToVaku -> Mint
-    Utility.NotUploaded -> Amber
+    Utility.NotUploaded -> Peach
     Utility.Map -> Mint
     Utility.Hidden, Utility.RecentlyDeleted -> Color.Gray
 }
@@ -1916,16 +1769,9 @@ private fun Utility.accent(): Color = when (this) {
 @Composable
 private fun SmartTile(album: AlbumUi, onLongClick: () -> Unit = {}, onClick: () -> Unit) {
     val u = album.utility ?: return
-    val shape = RoundedCornerShape(22.dp)
-    Surface(
-        shape = shape,
-        color = MaterialTheme.colorScheme.surface,
-        tonalElevation = 1.dp,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)),
+    VakuCard(
         modifier = Modifier
-            .fillMaxWidth()
             .heightIn(min = 76.dp)
-            .clip(shape)
             .combinedClickable(onClick = onClick, onLongClick = onLongClick),
     ) {
         Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -1957,53 +1803,41 @@ private fun SmartTile(album: AlbumUi, onLongClick: () -> Unit = {}, onClick: () 
 
 @Composable
 private fun QuietCard(items: List<AlbumUi>, onOpen: (Long) -> Unit) {
-    val shape = RoundedCornerShape(22.dp)
-    Surface(
-        shape = shape,
-        color = MaterialTheme.colorScheme.surface,
-        tonalElevation = 1.dp,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)),
-        modifier = Modifier.fillMaxWidth().clip(shape),
-    ) {
-        Column {
-            items.forEachIndexed { i, album ->
-                val u = album.utility ?: return@forEachIndexed
-                val lockTaps = remember { mutableIntStateOf(0) }   // the Hidden row's lock swings open on tap
-                Row(
-                    Modifier
-                        .fillMaxWidth()
-                        .clickable {
-                            if (u == Utility.Hidden) lockTaps.intValue++
-                            onOpen(album.id)
-                        }
-                        .padding(horizontal = 16.dp, vertical = 14.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Icon(painterResource(u.icon()), null, Modifier.size(22.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Spacer(Modifier.width(14.dp))
-                    Text(u.title, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
-                    if (u == Utility.Hidden) {
-                        ChangeAnimatedIcon(
-                            avd = R.drawable.avd_lock,
-                            trigger = lockTaps.intValue,
-                            contentDescription = "Locked",
-                            modifier = Modifier.size(18.dp),
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    } else {
-                        Icon(
-                            painterResource(R.drawable.rounded_arrow_back_ios_24), null,
-                            Modifier.size(16.dp).graphicsLayer { rotationZ = 180f },
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
+    GroupedCard {
+        items.forEachIndexed { i, album ->
+            val u = album.utility ?: return@forEachIndexed
+            val lockTaps = remember { mutableIntStateOf(0) }   // the Hidden row's lock swings open on tap
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .clickable {
+                        if (u == Utility.Hidden) lockTaps.intValue++
+                        onOpen(album.id)
                     }
-                }
-                if (i < items.lastIndex) {
-                    HorizontalDivider(
-                        Modifier.padding(start = 52.dp),
-                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
+                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(painterResource(u.icon()), null, Modifier.size(22.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                Spacer(Modifier.width(14.dp))
+                Text(u.title, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+                if (u == Utility.Hidden) {
+                    ChangeAnimatedIcon(
+                        avd = R.drawable.avd_lock,
+                        trigger = lockTaps.intValue,
+                        contentDescription = "Locked",
+                        modifier = Modifier.size(18.dp),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                } else {
+                    Icon(
+                        painterResource(R.drawable.rounded_arrow_back_ios_24), null,
+                        Modifier.size(16.dp).graphicsLayer { rotationZ = 180f },
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
+            }
+            if (i < items.lastIndex) {
+                GroupedDivider(52.dp)
             }
         }
     }
@@ -2062,6 +1896,7 @@ private fun AlbumDetail(
     onClear: () -> Unit,
     onHide: (Set<Long>) -> Unit,
     onUnhide: (Set<Long>) -> Unit,
+    onMessage: (String) -> Unit,
     onAddToCollection: (AlbumUi, Set<Long>) -> Unit,
     onCreateCollectionWith: (String, Set<Long>) -> Unit,
     onRemoveFromCollection: (Set<Long>) -> Unit,
@@ -2085,10 +1920,9 @@ private fun AlbumDetail(
     val inTrash = album.isTrash
     val inFavorites = utility == Utility.Favorites
     HideBottomBarWhile(selecting)   // the selection bar takes the tab bar's place
-    val menuContext = androidx.compose.ui.platform.LocalContext.current
     // Lives as long as the album page, so it survives the selection (and its menu) being cleared
     val metadata = com.example.vaku.feature.metadata.rememberMetadataEditor(
-        onMessage = { android.widget.Toast.makeText(menuContext, it, android.widget.Toast.LENGTH_SHORT).show() },
+        onMessage = onMessage,
     )
 
     var showPicker by remember { mutableStateOf(false) }
@@ -2098,7 +1932,7 @@ private fun AlbumDetail(
     var showRename by remember { mutableStateOf(false) }
     var showDelete by remember { mutableStateOf(false) }
     var menuOpen by remember { mutableStateOf(false) }
-    // Hide asks first, with the same dialog as Home
+    // Delete asks first on older phones; Android 11+ has its own dialog
     var confirm by remember { mutableStateOf<Pair<DetailAction, Set<Long>>?>(null) }
 
     var headerPx by remember { mutableIntStateOf(0) }
@@ -2108,17 +1942,6 @@ private fun AlbumDetail(
         val what = plural(ids.size, "photo")
         val close = { confirm = null }
         when (action) {
-            DetailAction.Hide -> ConfirmDialog(
-                iconRes = R.drawable.rounded_visibility_off_24,
-                title = "Hide $what?",
-                message = if (isSignedIn) "They will disappear from your gallery and search, and won't be added to Vaku Search."
-                else "They will disappear from your gallery.",
-                note = "To unhide them later, open Collections → Hidden (you'll unlock it with your fingerprint, face or screen lock), select them and tap Unhide.",
-                confirmLabel = "Hide",
-                destructive = true,
-                onConfirm = { close(); onHide(ids) },
-                onDismiss = close,
-            )
             DetailAction.Delete -> ConfirmDialog(
                 iconRes = R.drawable.rounded_delete_24,
                 title = "Delete $what?",
@@ -2175,7 +1998,7 @@ private fun AlbumDetail(
 
     Box(Modifier.fillMaxSize()) {
         // Photos run edge to edge and scroll under the floating header, like the Home gallery
-        HazeBackdrop(hazeState, dark) {
+        AmbientHazeBackdrop(hazeState, dark) {
             // iOS / Google Photos style: photos are packed into blocks of 1, 2 or 3 per row (one big photo
             // beside two stacked ones in the mosaic block). Every block is exactly as wide as the screen, so
             // the start AND the end of every row line up.
@@ -2330,17 +2153,19 @@ private fun AlbumDetail(
                         photos = chosen,
                         metadata = metadata,
                         isDark = dark,
-                        onMessage = { android.widget.Toast.makeText(menuContext, it, android.widget.Toast.LENGTH_SHORT).show() },
+                        onMessage = onMessage,
                         onAddTo = { showPicker = true },
-                        onHide = { confirm = DetailAction.Hide to detail.selectedIds },
+                        onHide = { onHide(detail.selectedIds) },   // no dialog: the snackbar has Undo
                         onMetadataDone = onClear,
                         extra = { close ->
                             if (isCustom) DropdownMenuItem(
                                 text = { Text("Remove from collection") },
+                                leadingIcon = { Icon(painterResource(R.drawable.rounded_close_24), null, Modifier.size(20.dp)) },
                                 onClick = { close(); onRemoveFromCollection(detail.selectedIds) },
                             )
                             if (inFavorites) DropdownMenuItem(
                                 text = { Text("Unfavorite") },
+                                leadingIcon = { Icon(painterResource(R.drawable.rounded_favorite_border_24), null, Modifier.size(20.dp)) },
                                 onClick = { close(); onUnfavorite(detail.selectedIds) },
                             )
                         },
@@ -2395,7 +2220,9 @@ private fun AlbumDetail(
             trailing = when {
                 inHiddenAlbum -> null
                 inTrash -> ({ BarCircle(R.drawable.rounded_delete_24, "Delete forever", colors.error, hazeState, dark) { onDeleteForever(ids) } })
-                else -> ({ BarCircle(R.drawable.rounded_delete_24, "Delete", colors.error, hazeState, dark) { confirm = DetailAction.Delete to ids } })
+                else -> ({ BarCircle(R.drawable.rounded_delete_24, "Delete", colors.error, hazeState, dark) {
+                    if (com.example.vaku.ui.selection.systemTrashAvailable) onTrash(ids) else confirm = DetailAction.Delete to ids
+                } })
             },
         )
     }
@@ -2413,6 +2240,7 @@ private fun AlbumDetail(
             // A hidden photo deleted from here would land in Recently Deleted, which is NOT behind the unlock
             onDelete = if (inHiddenAlbum || inTrash) null else { photo -> onTrash(setOf(photo.id)) },
             onHide = if (inHiddenAlbum || inTrash) null else { photo -> onHide(setOf(photo.id)) },
+            onUnhide = { photo -> onUnhide(setOf(photo.id)) },
             secure = inHiddenAlbum,
         )
     }
@@ -2504,7 +2332,7 @@ private fun buildPhotoBlocks(photos: List<MediaImage>, widthDp: Float, gapDp: Fl
     return blocks
 }
 
-private enum class DetailAction { Hide, Delete }
+private enum class DetailAction { Delete }
 
 @Composable
 private fun InfoCard(
@@ -2558,13 +2386,7 @@ private fun InfoCard(
         }
     }
 
-    Surface(
-        shape = RoundedCornerShape(22.dp),
-        color = colors.surface,
-        tonalElevation = 1.dp,
-        border = BorderStroke(1.dp, colors.outlineVariant.copy(alpha = 0.4f)),
-        modifier = Modifier.fillMaxWidth(),
-    ) {
+    VakuCard {
         Row(Modifier.padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
             if (iconRes != null) {
                 Box(
@@ -2578,11 +2400,7 @@ private fun InfoCard(
                 Text(body, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
             }
             if (switchable) {
-                Switch(
-                    checked = album.included,
-                    onCheckedChange = onToggleAlbum,
-                    colors = SwitchDefaults.colors(checkedTrackColor = colors.primary, checkedThumbColor = Color.White),
-                )
+                VakuSwitch(album.included, onToggleAlbum)
             }
         }
     }
@@ -2602,7 +2420,6 @@ private fun PhotoCell(
     onLongClick: () -> Unit = {},
     onClick: () -> Unit,
 ) {
-    val dim by animateFloatAsState(if (selected) 0.4f else 0f, label = "selectDim")
     Box(
         modifier
             .aspectRatio(aspectRatio)
@@ -2629,8 +2446,7 @@ private fun PhotoCell(
             }
             MediaThumbnail(photo.uri, Modifier.fillMaxSize(), photo.name, sizePx = tier, hero = 0.dp)
         }
-        // Selected: the photo just dims (no shrinking); the circle in the corner shows the selection
-        if (dim > 0f) Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = dim)))
+        SelectionDim(selected)
         // Queued or uploading: dimmed tile + small spinner
         if (uploading) UploadingOverlay()
         if (daysLeft != null) {
@@ -2647,14 +2463,7 @@ private fun PhotoCell(
                 )
             }
         }
-        if (uploaded) {
-            Box(
-                Modifier.align(Alignment.BottomEnd).padding(6.dp).size(18.dp).clip(CircleShape).background(Mint),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(painterResource(R.drawable.rounded_check_24), "Ready to search", Modifier.size(12.dp), tint = OnNavyButtonText)
-            }
-        }
+        if (uploaded) UploadedCheck()
         // Fades in / out with selection mode (shared by every tile), instead of popping
         if (selecting || SelectionBadges.fading) SelectionBadge(selected, Modifier.align(Alignment.TopStart).padding(6.dp), shared = true)
     }

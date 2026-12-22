@@ -1,5 +1,9 @@
 package com.example.vaku.ui.components
 
+import com.example.vaku.ui.theme.DayTrack
+import com.example.vaku.ui.theme.MoonColor
+import com.example.vaku.ui.theme.NightTrack
+import com.example.vaku.ui.theme.SunColor
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -67,10 +71,6 @@ import kotlin.math.max
 
 // ───────────────────────────── Palette (the toggle's own, it is a little sky) ─────────────────────────────
 
-private val DayTrack = Color(0xFF7CC4F8)
-private val NightTrack = Color(0xFF1E2547)
-private val SunColor = Color(0xFFFFB800)
-private val MoonColor = Color(0xFFEDEBDD)
 
 // The toggle is drawn on a fixed 184 x 88 canvas and scaled to whatever width it is given
 private const val W = 184f

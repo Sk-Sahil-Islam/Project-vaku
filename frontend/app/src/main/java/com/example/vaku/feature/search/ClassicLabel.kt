@@ -1,5 +1,13 @@
 package com.example.vaku.feature.search
 
+import com.example.vaku.ui.theme.BrandAqua
+import com.example.vaku.ui.theme.ClassicLabelBase
+import com.example.vaku.ui.theme.HandlePink
+import com.example.vaku.ui.theme.HandleSky
+import com.example.vaku.ui.theme.LensBlue
+import com.example.vaku.ui.theme.LensNavy
+import com.example.vaku.ui.theme.LensPink
+import com.example.vaku.ui.theme.RingIce
 import androidx.compose.foundation.Canvas
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
@@ -46,7 +54,7 @@ fun ClassicLabelArt(label: String, modifier: Modifier = Modifier) {
         val hue = random.nextInt(360).toFloat()
         fun tone(shift: Float, s: Float, v: Float) = Color.hsv((hue + shift) % 360f, s, v)
 
-        drawRect(Brush.linearGradient(listOf(tone(0f, 0.85f, 0.5f), Color(0xFF060D2B))))
+        drawRect(Brush.linearGradient(listOf(tone(0f, 0.85f, 0.5f), ClassicLabelBase)))
         pattern(random, u, tone(180f, 0.4f, 1f).copy(alpha = 0.18f))
         val spread = 16f + random.nextInt(8)
         card(c + Offset(-spread * u, 3f * u), -18f - random.nextInt(20), u, tone(40f, 0.5f, 1f), tone(70f, 0.85f, 0.7f))
@@ -87,14 +95,14 @@ private fun DrawScope.card(c: Offset, angle: Float, u: Float, from: Color, to: C
 
 private fun DrawScope.lens(c: Offset, u: Float) {
     drawLine(
-        Brush.linearGradient(listOf(Color(0xFFBAE2FB), Color(0xFFF8A6E3)), c, c + Offset(24f * u, 24f * u)),
+        Brush.linearGradient(listOf(HandleSky, HandlePink), c, c + Offset(24f * u, 24f * u)),
         c + Offset(12f * u, 12f * u), c + Offset(22f * u, 22f * u), 6f * u, StrokeCap.Round,
     )
-    drawCircle(Color(0xFFE6F4FC), 19f * u, c)
-    drawCircle(Color(0xFF051D50), 15f * u, c)
+    drawCircle(RingIce, 19f * u, c)
+    drawCircle(LensNavy, 15f * u, c)
     drawCircle(
         Brush.linearGradient(
-            listOf(Color(0xFF52E9D3), Color(0xFF2746B4), Color(0xFFF34FA2)),
+            listOf(BrandAqua, LensBlue, LensPink),
             start = c - Offset(9f * u, 9f * u), end = c + Offset(9f * u, 9f * u),
         ),
         12.5f * u, c,

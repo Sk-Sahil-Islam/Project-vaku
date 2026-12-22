@@ -1,5 +1,20 @@
 package com.example.vaku.feature.viewer
 
+import com.example.vaku.ui.components.TagsOffDialog
+import com.example.vaku.ui.selection.systemTrashAvailable
+import com.example.vaku.ui.components.rememberNotifier
+import com.example.vaku.ui.components.VakuSnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import com.example.vaku.ui.theme.VakuShape
+import com.example.vaku.ui.components.AppDialog
+import com.example.vaku.ui.components.DialogActions
+import com.example.vaku.ui.components.photoTextFieldColors
+import androidx.compose.foundation.layout.PaddingValues
+import com.example.vaku.ui.components.ConfirmDialog
+import com.example.vaku.ui.components.DialogTone
+import com.example.vaku.ui.theme.DarkPanel
+import com.example.vaku.ui.theme.HideRed
+import com.example.vaku.ui.theme.StarGold
 import androidx.compose.animation.core.AnimationSpec
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -172,13 +187,10 @@ import com.example.vaku.ui.selection.editSectionIcon
 private const val MIN_ZOOM = 1f
 private const val MAX_ZOOM = 5f
 
-private val PanelColor = Color(0xFF1C1C1E)
 private val BottomControlSize = 52.dp
-private val HideRed = Color(0xFFE5484D)
 
 private enum class ViewerAction { Upload, Delete, Hide, Strip }
 
-private val StarGold = Color(0xFFFFC83D)
 
 /** "Rating >" row of the three-dot menu. The arrow turns down and five stars open below it. */
 @Composable
@@ -335,6 +347,8 @@ fun PhotoViewer(
     onUpload: ((MediaImage) -> Unit)? = null,
     onDelete: ((MediaImage) -> Unit)? = null,
     onHide: ((MediaImage) -> Unit)? = null,
+    /** Brings back a photo hidden with [onHide]. With it, hiding happens straight away and offers Undo. */
+    onUnhide: ((MediaImage) -> Unit)? = null,
     /** Blocks screenshots, screen recording and the recent-apps preview while this viewer is open (Hidden photos). */
     secure: Boolean = false,
     /** Shows a strip of small previews of every photo along the bottom: tap one to jump to it (used when a day is opened). */
@@ -363,6 +377,10 @@ fun PhotoViewer(
     var pendingAction by remember { mutableStateOf<ViewerAction?>(null) }
     var editSection by remember { mutableStateOf<EditInfoSection?>(null) }  // the Edit info dialog that is open
 
+    var showTagEditor by remember { mutableStateOf(false) }
+    var askTagsOn by remember { mutableStateOf(false) }
+    val snackbar = remember { SnackbarHostState() }
+    val notify = rememberNotifier(snackbar)
     var toast by remember { mutableStateOf<String?>(null) }
     var toastTick by remember { mutableIntStateOf(0) }
     fun showToast(message: String) {
@@ -574,8 +592,8 @@ fun PhotoViewer(
                         },
                     ) {
                         ZoomableImage(
-                            model = photos[page].uri,
-                            contentDescription = photos[page].name,
+                            model = photos[page.coerceAtMost(photos.lastIndex)].uri,
+                            contentDescription = photos[page.coerceAtMost(photos.lastIndex)].name,
                             onTap = { controlsVisible = !controlsVisible },
                             onSwipeUp = {
                                 if (page == pagerState.currentPage) {
@@ -591,7 +609,7 @@ fun PhotoViewer(
                                 }
                             },
                             onDragEnd = { velocityY -> endDrag(velocityY) },
-                            placeholderKey = heroRegistry.thumbKey(photos[page].uri),
+                            placeholderKey = heroRegistry.thumbKey(photos[page.coerceAtMost(photos.lastIndex)].uri),
                             onZoomChanged = { z ->
                                 if (page == pagerState.currentPage) {
                                     zoomed = z
@@ -674,8 +692,8 @@ fun PhotoViewer(
                             expanded = menuOpen,
                             onDismissRequest = { menuOpen = false },
                             offset = DpOffset(0.dp, 8.dp),
-                            shape = RoundedCornerShape(18.dp),
-                            containerColor = PanelColor,
+                            shape = VakuShape.Medium,
+                            containerColor = DarkPanel,
                             tonalElevation = 0.dp,
                             shadowElevation = 12.dp,
                             border = BorderStroke(1.dp, Color.White.copy(alpha = 0.12f)),
@@ -714,6 +732,11 @@ fun PhotoViewer(
                                     pendingAction = ViewerAction.Strip
                                 }
                             }
+                            // Same as the selection menu: always listed, and explains first while Tags is off
+                            ViewerMenuItem("Add tag", R.drawable.rounded_tag_24) {
+                                menuOpen = false
+                                if (tagsEnabled) showTagEditor = true else askTagsOn = true
+                            }
                             // Only while switched on in Profile > Star ratings
                             if (ratingsEnabled) {
                                 SetRatingMenuItem(
@@ -730,12 +753,25 @@ fun PhotoViewer(
                             if (onHide != null) {
                                 ViewerMenuItem("Hide", R.drawable.rounded_visibility_off_24) {
                                     menuOpen = false
-                                    pendingAction = ViewerAction.Hide
+                                    // Hiding the only photo closes the viewer (and Undo with it), so that one still asks first
+                                    val photo = current
+                                    if (onUnhide != null && photos.size > 1) {
+                                        onHide(photo)
+                                        notify("Moved 1 photo to Hidden") { onUnhide(photo) }
+                                    } else {
+                                        pendingAction = ViewerAction.Hide
+                                    }
                                 }
                             }
                         }
                     }
                 }
+
+                // ── Undo after hiding. Inside the viewer, because the screen's snackbar is behind this dialog ──
+                VakuSnackbarHost(
+                    snackbar,
+                    Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 88.dp),
+                )
 
                 // ── Toast ──
                 AnimatedVisibility(
@@ -876,7 +912,8 @@ fun PhotoViewer(
                                     iconRes = R.drawable.rounded_delete_24,
                                     animatedIconRes = R.drawable.avd_delete,
                                     description = "Move to Recently Deleted",
-                                    onClick = { pendingAction = ViewerAction.Delete },
+                                    // Android 11+ asks with its own dialog, so ours is only for older phones
+                                    onClick = { if (systemTrashAvailable) onDelete(current) else pendingAction = ViewerAction.Delete },
                                     size = BottomControlSize,
                                     iconSize = 24.dp,
                                 )
@@ -952,6 +989,24 @@ fun PhotoViewer(
         )
     }
 
+    if (askTagsOn) {
+        TagsOffDialog(
+            confirmLabel = "Turn on and add tag",
+            tone = DialogTone.Photo,
+            onTurnOn = { askTagsOn = false; ratingViewModel.enableTags(); showTagEditor = true },
+            onDismiss = { askTagsOn = false },
+        )
+    }
+    if (showTagEditor) {
+        val photo = current
+        TagEditorDialog(
+            initial = allTagsByPhoto[photo.id].orEmpty(),
+            suggestions = tagSuggestions,
+            onSave = { ratingViewModel.setTags(photo.id, it) },
+            onDismiss = { showTagEditor = false },
+        )
+    }
+
     pendingAction?.let { action ->
         val close = { pendingAction = null }
         when (action) {
@@ -964,7 +1019,8 @@ fun PhotoViewer(
                 },
                 onDismiss = close,
             )
-            ViewerAction.Upload -> ViewerConfirmDialog(
+            ViewerAction.Upload -> ConfirmDialog(
+                tone = DialogTone.Photo,
                 iconRes = R.drawable.rounded_vaku_search_24,
                 title = "Add to Vaku Search?",
                 message = "Find this photo just by describing it. Works online, and Vaku never saves your photos.",
@@ -972,9 +1028,11 @@ fun PhotoViewer(
                 confirmColor = Mint,
                 confirmTextColor = Color.Black,
                 onConfirm = { close(); onUpload?.invoke(current) },
-                onCancel = close,
+                onDismiss = close,
             )
-            ViewerAction.Delete -> ViewerConfirmDialog(
+            ViewerAction.Delete -> ConfirmDialog(
+                tone = DialogTone.Photo,
+                destructive = true,
                 iconRes = R.drawable.rounded_delete_24,
                 title = "Delete this photo?",
                 message = "It will move to Recently Deleted. You can recover it for $TRASH_RETENTION_DAYS days.",
@@ -982,9 +1040,10 @@ fun PhotoViewer(
                 confirmColor = HideRed,
                 confirmTextColor = Color.White,
                 onConfirm = { close(); onDelete?.invoke(current) },
-                onCancel = close,
+                onDismiss = close,
             )
-            ViewerAction.Hide -> ViewerConfirmDialog(
+            ViewerAction.Hide -> ConfirmDialog(
+                tone = DialogTone.Photo,
                 iconRes = R.drawable.rounded_visibility_off_24,
                 title = "Hide this photo?",
                 message = if (onUpload != null) "It will disappear from your gallery and search, and it won't be added to Vaku Search."
@@ -996,9 +1055,9 @@ fun PhotoViewer(
                 onConfirm = {
                     close()
                     onHide?.invoke(current)
-                    showToast("Photo hidden")
+                    showToast("Moved 1 photo to Hidden")
                 },
-                onCancel = close,
+                onDismiss = close,
             )
         }
     }
@@ -1012,91 +1071,6 @@ private fun ViewerMenuItem(text: String, @DrawableRes iconRes: Int, onClick: () 
         leadingIcon = { Icon(painterResource(iconRes), null, Modifier.size(20.dp), tint = Color.White.copy(alpha = 0.85f)) },
         onClick = onClick,
     )
-}
-
-/** Matches the viewer: dark rounded card, thin light rim, pill buttons. Used for upload / delete / hide. */
-@Composable
-private fun ViewerConfirmDialog(
-    @DrawableRes iconRes: Int,
-    title: String,
-    message: String,
-    confirmLabel: String,
-    confirmColor: Color,
-    confirmTextColor: Color,
-    onConfirm: () -> Unit,
-    onCancel: () -> Unit,
-    note: String? = null,
-) {
-    Dialog(onDismissRequest = onCancel) {
-        Column(
-            Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(28.dp))
-                .background(PanelColor)
-                .border(1.dp, Color.White.copy(alpha = 0.12f), RoundedCornerShape(28.dp))
-                .padding(24.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            Box(
-                Modifier.size(52.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.1f)),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(painterResource(iconRes), null, Modifier.size(24.dp), tint = Color.White)
-            }
-            Spacer(Modifier.height(16.dp))
-            Text(
-                title,
-                color = Color.White,
-                style = MaterialTheme.typography.titleLarge,
-                fontWeight = FontWeight.SemiBold,
-                textAlign = TextAlign.Center,
-            )
-            Spacer(Modifier.height(8.dp))
-            Text(
-                message,
-                color = Color.White.copy(alpha = 0.7f),
-                style = MaterialTheme.typography.bodyMedium,
-                textAlign = TextAlign.Center,
-            )
-            if (note != null) {
-                Spacer(Modifier.height(12.dp))
-                Text(
-                    note,
-                    color = Color.White.copy(alpha = 0.7f),
-                    style = MaterialTheme.typography.bodyMedium,
-                    textAlign = TextAlign.Center,
-                )
-            }
-            Spacer(Modifier.height(24.dp))
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Box(
-                    Modifier
-                        .weight(1f)
-                        .height(48.dp)
-                        .clip(CircleShape)
-                        .background(Color.White.copy(alpha = 0.1f))
-                        .clickable(onClick = onCancel),
-                    contentAlignment = Alignment.Center,
-                ) { Text("Cancel", color = Color.White, style = MaterialTheme.typography.labelLarge) }
-                Box(
-                    Modifier
-                        .weight(1f)
-                        .height(48.dp)
-                        .clip(CircleShape)
-                        .background(confirmColor)
-                        .clickable(onClick = onConfirm),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        confirmLabel,
-                        color = confirmTextColor,
-                        style = MaterialTheme.typography.labelLarge,
-                        fontWeight = FontWeight.SemiBold,
-                    )
-                }
-            }
-        }
-    }
 }
 
 /** Puts the photo on the clipboard so it can be pasted into other apps. */
@@ -1375,7 +1349,7 @@ private fun InfoPanel(
             .heightIn(max = maxHeight)
             .offset { IntOffset(0, dragY.roundToInt()) }
             .clip(RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp))
-            .background(PanelColor),
+            .background(DarkPanel),
     ) {
         // Handle
         Box(
@@ -1480,7 +1454,9 @@ private fun InfoPanel(
                                 runCatching {
                                     context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("geo:$lat,$lon?q=$lat,$lon")))
                                 }
-                            }) { Text("Open in Maps") }
+                            },
+                                shape = CircleShape,
+                            ) { Text("Open in Maps") }
                         }
                     } else {
                         DetailRows(listOf("Location" to "Not available"))
@@ -1515,7 +1491,7 @@ private fun TagsCard(tags: List<String>, onEdit: () -> Unit) {
                         style = MaterialTheme.typography.bodySmall,
                         modifier = Modifier.weight(1f),
                     )
-                    TextButton(onClick = onEdit) { Text("Edit") }
+                    TextButton(onClick = onEdit, shape = CircleShape) { Text("Edit") }
                 }
                 FlowRow(
                     Modifier.padding(end = 12.dp),
@@ -1553,8 +1529,8 @@ private fun LabelsCard(labels: List<String>, edited: Boolean, onEdit: () -> Unit
                         style = MaterialTheme.typography.bodySmall,
                         modifier = Modifier.weight(1f),
                     )
-                    if (edited) TextButton(onClick = onReset) { Text("Reset") }
-                    TextButton(onClick = onEdit) { Text("Fix") }
+                    if (edited) TextButton(onClick = onReset, shape = CircleShape) { Text("Reset") }
+                    TextButton(onClick = onEdit, shape = CircleShape) { Text("Fix") }
                 }
                 if (labels.isEmpty()) {
                     Text("No labels", color = Color.White.copy(alpha = 0.85f), style = MaterialTheme.typography.bodyMedium)
@@ -1588,17 +1564,27 @@ private fun TagChip(text: String, onRemove: (() -> Unit)? = null, onClick: (() -
             .clip(CircleShape)
             .background(Color.White.copy(alpha = 0.14f))
             .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
-            .padding(start = 12.dp, end = if (onRemove != null) 6.dp else 12.dp, top = 6.dp, bottom = 6.dp),
+            // With an x, its 40dp touch area sets the height and the right edge
+            .padding(
+                start = 12.dp,
+                end = if (onRemove != null) 0.dp else 12.dp,
+                top = if (onRemove != null) 0.dp else 6.dp,
+                bottom = if (onRemove != null) 0.dp else 6.dp,
+            ),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(text, color = Color.White, style = MaterialTheme.typography.labelLarge, maxLines = 1)
         if (onRemove != null) {
-            Spacer(Modifier.width(4.dp))
-            Icon(
-                painterResource(R.drawable.rounded_close_24), "Remove $text",
-                Modifier.size(18.dp).clip(CircleShape).clickable(onClick = onRemove).padding(1.dp),
-                tint = Color.White.copy(alpha = 0.8f),
-            )
+            Box(
+                Modifier.size(40.dp).clip(CircleShape).clickable(onClick = onRemove),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    painterResource(R.drawable.rounded_close_24), "Remove $text",
+                    Modifier.size(18.dp),
+                    tint = Color.White.copy(alpha = 0.8f),
+                )
+            }
         }
     }
 }
@@ -1627,69 +1613,68 @@ internal fun TagEditorDialog(
         tags.clear(); tags.addAll(merged)
     }
 
-    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        Column(
-            Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 20.dp)
-                .clip(RoundedCornerShape(28.dp))
-                .background(PanelColor)
-                .padding(20.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
-        ) {
-            Text(title, color = Color.White, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
-            if (subtitle != null) {
-                Text(subtitle, color = Color.White.copy(alpha = 0.6f), style = MaterialTheme.typography.bodyMedium)
-            }
+    AppDialog(
+        onDismiss = onDismiss,
+        tone = DialogTone.Photo,
+        wide = true,
+        contentPadding = PaddingValues(20.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        Text(title, color = Color.White, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
+        if (subtitle != null) {
+            Text(subtitle, color = Color.White.copy(alpha = 0.6f), style = MaterialTheme.typography.bodyMedium)
+        }
 
-            OutlinedTextField(
-                value = input,
-                onValueChange = { v ->
-                    if (v.contains(',') || v.contains('\n')) { commit(v); input = "" } else input = v.take(MAX_TAG_LENGTH)
-                },
-                placeholder = { Text("Add a tag", color = Color.White.copy(alpha = 0.45f)) },
-                singleLine = true,
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                keyboardActions = KeyboardActions(onDone = { commit(input); input = "" }),
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(16.dp),
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedTextColor = Color.White,
-                    unfocusedTextColor = Color.White,
-                    cursorColor = Color.White,
-                    focusedBorderColor = Color.White.copy(alpha = 0.6f),
-                    unfocusedBorderColor = Color.White.copy(alpha = 0.25f),
-                ),
-            )
+        OutlinedTextField(
+            value = input,
+            onValueChange = { v ->
+                if (v.contains(',') || v.contains('\n')) { commit(v); input = "" } else input = v.take(MAX_TAG_LENGTH)
+            },
+            placeholder = { Text("Add a tag", color = Color.White.copy(alpha = 0.45f)) },
+            singleLine = true,
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+            keyboardActions = KeyboardActions(onDone = { commit(input); input = "" }),
+            modifier = Modifier.fillMaxWidth(),
+            shape = VakuShape.Control,
+            colors = photoTextFieldColors(),
+        )
 
-            if (tags.isNotEmpty()) {
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    tags.toList().forEach { t -> TagChip(t, onRemove = { tags.remove(t) }) }
-                }
-            }
-
-            // Tags used on other photos (not on this one yet), most used first
-            val typed = input.trim().lowercase()
-            val offered = suggestions
-                .filter { s -> tags.none { it.equals(s, ignoreCase = true) } && (typed.isEmpty() || s.lowercase().contains(typed)) }
-                .take(12)
-            if (offered.isNotEmpty()) {
-                Text("Your tags", color = Color.White.copy(alpha = 0.6f), style = MaterialTheme.typography.bodySmall)
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    offered.forEach { s -> TagChip(s, onClick = { commit(s) }) }
-                }
-            }
-
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                TextButton(onClick = onDismiss) { Text("Cancel") }
-                TextButton(onClick = {
-                    // Whatever is still in the field counts too
-                    val all = cleanTags(tags + splitTagInput(input))
-                    onSave(all)
-                    onDismiss()
-                }) { Text("Save", fontWeight = FontWeight.SemiBold) }
+        if (tags.isNotEmpty()) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                tags.toList().forEach { t -> TagChip(t, onRemove = { tags.remove(t) }) }
             }
         }
+
+        if (tags.isEmpty() && suggestions.isEmpty()) {
+            Text(
+                "No tags yet. Type a name, press Done on the keyboard, then tap the check button to save.",
+                color = Color.White.copy(alpha = 0.6f),
+                style = MaterialTheme.typography.bodySmall,
+            )
+        }
+
+        // Tags used on other photos (not on this one yet), most used first
+        val typed = input.trim().lowercase()
+        val offered = suggestions
+            .filter { s -> tags.none { it.equals(s, ignoreCase = true) } && (typed.isEmpty() || s.lowercase().contains(typed)) }
+            .take(12)
+        if (offered.isNotEmpty()) {
+            Text("Your tags", color = Color.White.copy(alpha = 0.6f), style = MaterialTheme.typography.bodySmall)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                offered.forEach { s -> TagChip(s, onClick = { commit(s) }) }
+            }
+        }
+
+        DialogActions(
+            onCancel = onDismiss,
+            tone = DialogTone.Photo,
+            onConfirm = {
+                // Whatever is still in the field counts too
+                val all = cleanTags(tags + splitTagInput(input))
+                onSave(all)
+                onDismiss()
+            },
+        )
     }
 }
 
@@ -1718,90 +1703,82 @@ private fun LabelEditorDialog(
         else free.filter { typed in it }.sortedBy { if (it.startsWith(typed)) 0 else 1 }.take(24)
     }
 
-    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        Column(
-            Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 20.dp)
-                .clip(RoundedCornerShape(28.dp))
-                .background(PanelColor)
-                .padding(20.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
-        ) {
-            Text("Labels", color = Color.White, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
+    AppDialog(
+        onDismiss = onDismiss,
+        tone = DialogTone.Photo,
+        wide = true,
+        contentPadding = PaddingValues(20.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        Text("Labels", color = Color.White, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
+        Text(
+            "Wrong label? Tap the x to take it off this photo, then search for the right one. " +
+                    "Leave it empty for no label.",
+            color = Color.White.copy(alpha = 0.6f),
+            style = MaterialTheme.typography.bodyMedium,
+        )
+
+        if (labels.isNotEmpty()) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                labels.toList().forEach { l -> TagChip(shown(l), onRemove = { labels.remove(l) }) }
+            }
+        }
+
+        OutlinedTextField(
+            value = input,
+            onValueChange = { input = it.take(MAX_TAG_LENGTH) },
+            placeholder = { Text("Search labels", color = Color.White.copy(alpha = 0.45f)) },
+            singleLine = true,
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+            modifier = Modifier.fillMaxWidth(),
+            shape = VakuShape.Control,
+            colors = photoTextFieldColors(),
+        )
+
+        if (matches.isNotEmpty()) {
             Text(
-                "Wrong label? Tap the x to take it off this photo, then search for the right one. " +
-                        "Leave it empty for no label.",
+                if (typed.isEmpty()) "Labels from your photos" else "Tap a label to add it",
+                color = Color.White.copy(alpha = 0.6f),
+                style = MaterialTheme.typography.bodySmall,
+            )
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                matches.forEach { l -> TagChip(shown(l), onClick = { labels.add(l); input = "" }) }
+            }
+        } else if (typed.isNotEmpty()) {
+            // Nothing to pick: say so, and offer a tag (the Profile switch for tags is turned on if it is off)
+            val word = input.trim()
+            Text(
+                "There is no label for “$word”.",
+                color = Color.White,
+                style = MaterialTheme.typography.bodyLarge,
+                fontWeight = FontWeight.SemiBold,
+            )
+            Text(
+                if (tagsEnabled) "Labels are what the phone can recognise, so it can't be added. Add it as a tag instead."
+                else "Labels are what the phone can recognise, so it can't be added. Tags are off in your Profile: " +
+                        "turn them on and add it as a tag instead.",
                 color = Color.White.copy(alpha = 0.6f),
                 style = MaterialTheme.typography.bodyMedium,
             )
-
-            if (labels.isNotEmpty()) {
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    labels.toList().forEach { l -> TagChip(shown(l), onRemove = { labels.remove(l) }) }
-                }
-            }
-
-            OutlinedTextField(
-                value = input,
-                onValueChange = { input = it.take(MAX_TAG_LENGTH) },
-                placeholder = { Text("Search labels", color = Color.White.copy(alpha = 0.45f)) },
-                singleLine = true,
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(16.dp),
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedTextColor = Color.White,
-                    unfocusedTextColor = Color.White,
-                    cursorColor = Color.White,
-                    focusedBorderColor = Color.White.copy(alpha = 0.6f),
-                    unfocusedBorderColor = Color.White.copy(alpha = 0.25f),
-                ),
-            )
-
-            if (matches.isNotEmpty()) {
-                Text(
-                    if (typed.isEmpty()) "Labels from your photos" else "Tap a label to add it",
-                    color = Color.White.copy(alpha = 0.6f),
-                    style = MaterialTheme.typography.bodySmall,
-                )
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    matches.forEach { l -> TagChip(shown(l), onClick = { labels.add(l); input = "" }) }
-                }
-            } else if (typed.isNotEmpty()) {
-                // Nothing to pick: say so, and offer a tag (the Profile switch for tags is turned on if it is off)
-                val word = input.trim()
-                Text(
-                    "There is no label for “$word”.",
-                    color = Color.White,
-                    style = MaterialTheme.typography.bodyLarge,
-                    fontWeight = FontWeight.SemiBold,
-                )
-                Text(
-                    if (tagsEnabled) "Labels are what the phone can recognise, so it can't be added. Add it as a tag instead."
-                    else "Labels are what the phone can recognise, so it can't be added. Tags are off in your Profile: " +
-                            "turn them on and add it as a tag instead.",
-                    color = Color.White.copy(alpha = 0.6f),
-                    style = MaterialTheme.typography.bodyMedium,
-                )
-                Button(
-                    onClick = {
-                        onSave(labels.toList())
-                        onAddTagInstead(word)
-                        onDismiss()
-                    },
-                    modifier = Modifier.fillMaxWidth(),
-                ) { Text(if (tagsEnabled) "Add “$word” as a tag" else "Turn on Tags and add “$word”") }
-            }
-
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                TextButton(onClick = onDismiss) { Text("Cancel") }
-                TextButton(onClick = {
+            Button(
+                onClick = {
                     onSave(labels.toList())
+                    onAddTagInstead(word)
                     onDismiss()
-                }) { Text("Save", fontWeight = FontWeight.SemiBold) }
-            }
+                },
+                modifier = Modifier.fillMaxWidth(),
+                shape = CircleShape,
+            ) { Text(if (tagsEnabled) "Add “$word” as a tag" else "Turn on Tags and add “$word”") }
         }
+
+        DialogActions(
+            onCancel = onDismiss,
+            tone = DialogTone.Photo,
+            onConfirm = {
+                onSave(labels.toList())
+                onDismiss()
+            },
+        )
     }
 }
 
@@ -1810,7 +1787,7 @@ private fun DetailCard(content: @Composable ColumnScope.() -> Unit) {
     Column(
         Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(18.dp))
+            .clip(VakuShape.Medium)
             .background(Color.White.copy(alpha = 0.08f)),
         content = content,
     )

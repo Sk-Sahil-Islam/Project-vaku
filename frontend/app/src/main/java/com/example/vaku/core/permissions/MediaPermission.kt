@@ -1,5 +1,6 @@
 package com.example.vaku.core.permissions
 
+import androidx.compose.foundation.shape.CircleShape
 import android.Manifest
 import android.content.Context
 import android.content.Intent
@@ -122,7 +123,9 @@ fun MediaPermissionGate(
                 } else {
                     launcher.launch(mediaPermissions())
                 }
-            }) { Text(if (denied) "Open settings" else "Allow access") }
+            },
+            shape = CircleShape,
+        ) { Text(if (denied) "Open settings" else "Allow access") }
         }
     }
 }

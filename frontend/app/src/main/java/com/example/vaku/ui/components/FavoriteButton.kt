@@ -1,5 +1,7 @@
 package com.example.vaku.ui.components
 
+import com.example.vaku.ui.theme.LikeBurstColors
+import com.example.vaku.ui.theme.LikePink
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearOutSlowInEasing
@@ -37,17 +39,7 @@ import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
 
-// X's like pink. Change this one line if you want your own colour (e.g. Color(0xFFFF5A6E)).
-private val LikePink = Color(0xFFF91880)
-
-// Particle colours, cycled around the burst.
-private val BurstColors = listOf(
-    Color(0xFFF91880), // pink
-    Color(0xFFFFAD1F), // orange
-    Color(0xFF7856FF), // purple
-    Color(0xFF00BA7C), // green
-    Color(0xFF1D9BF0), // blue
-)
+// X's like pink. Change LikePink in ui/theme/Color.kt if you want your own colour.
 
 private const val ParticleCount = 10
 
@@ -125,7 +117,7 @@ fun FavoriteButton(
                 val angle = (2.0 * PI * i / ParticleCount - PI / 2.0).toFloat()
                 val base = if (i % 2 == 0) 2.6.dp.toPx() else 1.8.dp.toPx()
                 drawCircle(
-                    color = BurstColors[i % BurstColors.size].copy(alpha = alpha),
+                    color = LikeBurstColors[i % LikeBurstColors.size].copy(alpha = alpha),
                     radius = base * (1f - pp * 0.8f),
                     center = Offset(c.x + cos(angle) * dist, c.y + sin(angle) * dist),
                 )

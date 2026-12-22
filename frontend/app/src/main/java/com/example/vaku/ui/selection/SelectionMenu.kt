@@ -1,5 +1,7 @@
 package com.example.vaku.ui.selection
 
+import com.example.vaku.ui.components.TagsOffDialog
+import com.example.vaku.ui.theme.StarGold
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -43,6 +45,7 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.vaku.R
+import com.example.vaku.core.util.cleanTags
 import com.example.vaku.domain.model.MediaImage
 import com.example.vaku.domain.model.MetaEdit
 import com.example.vaku.domain.model.StripOptions
@@ -50,15 +53,15 @@ import com.example.vaku.feature.metadata.EditInfoDialog
 import com.example.vaku.feature.metadata.EditInfoSection
 import com.example.vaku.feature.metadata.MetadataEditor
 import com.example.vaku.feature.metadata.RemoveMetadataDialog
+import com.example.vaku.feature.viewer.TagEditorDialog
 import com.example.vaku.feature.viewer.ViewerRatingViewModel
 import com.example.vaku.feature.viewer.WallpaperEditor
 import com.example.vaku.ui.components.GlassIconButton
 
-private val StarGold = Color(0xFFFFC83D)
 
 /**
  * The three-dot menu shown in the header while photos are selected. It has the same options as the photo viewer's
- * menu, applied to the selected [photos]: Add to…, Upload, Remove metadata, Rating, Hide. Copy, Set as wallpaper and
+ * menu, applied to the selected [photos]: Add to…, Upload, Add tag, Remove metadata, Rating, Hide. Copy, Set as wallpaper and
  * Edit info only make sense for ONE photo, so they appear only when exactly one is selected.
  *
  * Screen-specific entries (Remove from collection, Unfavorite …) go in [extra]. Pass null for [onAddTo], [onHide] or
@@ -89,9 +92,14 @@ fun SelectionMenu(
     var showWallpaper by remember { mutableStateOf(false) }
     var editSection by remember { mutableStateOf<EditInfoSection?>(null) }  // the Edit info dialog that is open
     var showStrip by remember { mutableStateOf(false) }
+    var showTags by remember { mutableStateOf(false) }
+    var askTagsOn by remember { mutableStateOf(false) }
 
     val ratingsEnabled by ratingViewModel.enabled.collectAsStateWithLifecycle()
     val ratings by ratingViewModel.ratings.collectAsStateWithLifecycle()
+    val tagsEnabled by ratingViewModel.tagsEnabled.collectAsStateWithLifecycle()
+    val tags by ratingViewModel.tags.collectAsStateWithLifecycle()
+    val tagSuggestions by ratingViewModel.allTags.collectAsStateWithLifecycle()
 
     val single = photos.singleOrNull()
     val colors = MaterialTheme.colorScheme
@@ -152,6 +160,11 @@ fun SelectionMenu(
                         }
                     }
                 }
+            }
+            // Always listed: while Tags is off it explains that first
+            SelMenuItem("Add tag", R.drawable.rounded_tag_24) {
+                close()
+                if (tagsEnabled) showTags = true else askTagsOn = true
             }
             // Only while switched on in Profile > Metadata removal
             if (metadata.removalEnabled) {
@@ -215,6 +228,32 @@ fun SelectionMenu(
             section = openSection,
             onSave = { metadata.run(listOf(single), it) },
             onDismiss = { editSection = null },
+        )
+    }
+    if (askTagsOn) {
+        TagsOffDialog(
+            confirmLabel = "Turn on and add tag",
+            onTurnOn = { askTagsOn = false; ratingViewModel.enableTags(); showTags = true },
+            onDismiss = { askTagsOn = false },
+        )
+    }
+    if (showTags && photos.isNotEmpty()) {
+        // One photo: edit its tags. Several: only add, so each photo keeps the tags it already has
+        TagEditorDialog(
+            initial = single?.let { tags[it.id] }.orEmpty(),
+            suggestions = tagSuggestions,
+            title = if (single != null) "Tags" else "Add tags",
+            subtitle = if (single != null) null else "Added to all ${photos.size} selected photos",
+            onSave = { saved ->
+                if (single != null) {
+                    ratingViewModel.setTags(single.id, saved)
+                    if (cleanTags(saved) != tags[single.id].orEmpty()) onMessage("Tags saved")
+                } else if (saved.isNotEmpty()) {
+                    ratingViewModel.addTags(photos.map { it.id }, saved)
+                    onMessage("Tags added to ${photos.size} photos")
+                }
+            },
+            onDismiss = { showTags = false },
         )
     }
     if (showStrip) {

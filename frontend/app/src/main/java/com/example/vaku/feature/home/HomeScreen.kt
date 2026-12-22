@@ -1,5 +1,15 @@
 package com.example.vaku.feature.home
 
+import com.example.vaku.data.repository.TagLoad
+import com.example.vaku.ui.components.NoTagsDialog
+import com.example.vaku.ui.components.TagsLoadingDialog
+import com.example.vaku.ui.components.TagsOffDialog
+import com.example.vaku.ui.components.SelectionDim
+import com.example.vaku.ui.components.HazeBackdrop
+import com.example.vaku.core.util.plural
+import com.example.vaku.ui.components.rememberNotifier
+import com.example.vaku.ui.theme.StarGold
+import com.example.vaku.ui.theme.SuccessLight
 import androidx.compose.animation.core.VisibilityThreshold
 import com.example.vaku.ui.components.rememberReduceMotion
 import com.example.vaku.ui.components.Motion
@@ -273,8 +283,6 @@ private object GridIntro {
     var played = false
 }
 
-private fun plural(n: Int, word: String) = "%,d $word${if (n == 1) "" else "s"}".format(n)
-
 private fun lerpF(a: Float, b: Float, t: Float) = a + (b - a) * t
 
 private fun smoothStep(t: Float): Float {
@@ -291,28 +299,7 @@ private const val LOCKED_MESSAGE = "Still checking your photos. Try again in a m
 private val ExpandedHeaderContentHeight = 6.dp + 98.dp + 14.dp
 
 /** Actions from the selection bar that need a confirmation first. */
-private enum class SelectionAction { Upload, Delete, Hide, Strip }
-
-// ───────────────────────────── Haze backdrop ─────────────────────────────
-
-/**
- * Everything the glass pieces should blur must be drawn INSIDE hazeSource, including the background.
- * The header, selection bar, banner and bottom bar stay OUTSIDE (siblings).
- */
-@Composable
-private fun HazeBackdrop(
-    hazeState: HazeState,
-    content: @Composable () -> Unit,
-) {
-    Box(
-        Modifier
-            .fillMaxSize()
-            .hazeSource(state = hazeState)
-            .background(MaterialTheme.colorScheme.background),
-    ) {
-        content()
-    }
-}
+private enum class SelectionAction { Upload, Delete, Strip }
 
 // ───────────────────────────── Screen ─────────────────────────────
 
@@ -573,17 +560,7 @@ fun HomeScreen(
         }
     }
 
-    fun notify(message: String, undo: (() -> Unit)? = null) {
-        scope.launch {
-            snackbar.currentSnackbarData?.dismiss()
-            val result = snackbar.showSnackbar(
-                message,
-                actionLabel = if (undo != null) "Undo" else null,
-                duration = SnackbarDuration.Short,
-            )
-            if (result == SnackbarResult.ActionPerformed) undo?.invoke()
-        }
-    }
+    val notify = rememberNotifier(snackbar)
 
     // Remove metadata from the selected photos IN PLACE (permission prompt, progress and result message included)
     val metadata = rememberMetadataEditor(onMessage = { notify(it) }, checkRecovery = true)
@@ -591,19 +568,26 @@ fun HomeScreen(
     // Android 11+: the SYSTEM trash, like the phone's own gallery. Android asks once, keeps the photos 30 days and then
     // deletes them for good by itself. Older phones keep the app-only list (viewModel.trash / restore below).
     var pendingTrash by remember { mutableStateOf<Set<Long>>(emptySet()) }
+    var pendingUris by remember { mutableStateOf<List<android.net.Uri>>(emptyList()) }
+    // Undo: takes the photos back out of the system trash (Android asks for approval again)
+    val trashRestorer = rememberMediaTrasher { approved, _ ->
+        if (approved) viewModel.refresh()
+    }
     val systemTrasher = rememberMediaTrasher { approved, _ ->
         val ids = pendingTrash
+        val uris = pendingUris
         pendingTrash = emptySet()
         if (approved && ids.isNotEmpty()) {
             viewModel.onMovedToSystemTrash(ids)
-            notify("Moved ${plural(ids.size, "photo")} to Recently Deleted")
+            notify("Moved ${plural(ids.size, "photo")} to Recently Deleted") { trashRestorer(uris, false) }
         }
     }
 
     fun trash(ids: Set<Long>) {
         if (systemTrashAvailable) {
             pendingTrash = ids
-            systemTrasher(state.photos.filter { it.id in ids }.map { it.uri }, true)
+            pendingUris = state.photos.filter { it.id in ids }.map { it.uri }
+            systemTrasher(pendingUris, true)
         } else {
             viewModel.trash(ids)
             notify("Moved ${plural(ids.size, "photo")} to Recently Deleted") { viewModel.restore(ids) }
@@ -705,17 +689,6 @@ fun HomeScreen(
                 confirmLabel = "Delete",
                 destructive = true,
                 onConfirm = { close(); trash(ids) },
-                onDismiss = close,
-            )
-            SelectionAction.Hide -> ConfirmDialog(
-                iconRes = R.drawable.rounded_visibility_off_24,
-                title = "Hide $what?",
-                message = if (isSignedIn) "They will disappear from your gallery and search, and won't be added to Vaku Search."
-                else "They will disappear from your gallery.",
-                note = "To unhide them later, open Collections → Hidden (you'll unlock it with your fingerprint, face or screen lock), select them and tap Unhide.",
-                confirmLabel = "Hide",
-                destructive = true,
-                onConfirm = { close(); hide(ids) },
                 onDismiss = close,
             )
         }
@@ -943,6 +916,10 @@ fun HomeScreen(
             tagFilter = state.tagFilter,
             onTagToggle = viewModel::toggleTagFilter,
             onTagsSet = viewModel::setTagFilter,
+            tagsEnabled = state.tagsEnabled,
+            hasTags = state.hasTags,
+            tagLoad = state.tagLoad,
+            onEnableTags = viewModel::enableTags,
             onClearFilters = ::clearAllFilters,
             count = state.photos.size,
             dateLabel = dateLabel,
@@ -967,7 +944,7 @@ fun HomeScreen(
                     size = menuSize,
                     onMessage = { notify(it) },
                     onAddTo = { pickerIds = state.selectedIds },
-                    onHide = { pendingAction = SelectionAction.Hide to state.selectedIds },
+                    onHide = { hide(state.selectedIds) },   // no dialog: the snackbar has Undo
                     // Nothing to upload when everything selected is already uploaded (e.g. one photo that is already
                     // up): the option is left out of the menu
                     onUpload = if (isSignedIn && !(state.selectedIds.isNotEmpty() && state.synced.containsAll(state.selectedIds))) {
@@ -990,7 +967,11 @@ fun HomeScreen(
             count = state.selectedIds.size,
             onClear = viewModel::clearSelection,
             onShare = { share(state.selectedIds) },
-            onDelete = { pendingAction = SelectionAction.Delete to state.selectedIds },
+            // Android 11+ asks with its own dialog, so ours is only for older phones
+            onDelete = {
+                if (systemTrashAvailable) trash(state.selectedIds)
+                else pendingAction = SelectionAction.Delete to state.selectedIds
+            },
             modifier = Modifier.align(Alignment.BottomCenter),
         )
 
@@ -1033,6 +1014,7 @@ fun HomeScreen(
             onUpload = if (isSignedIn) { photo -> viewModel.uploadPhotos(setOf(photo.id)) } else null,
             onDelete = { photo -> trash(setOf(photo.id)) },
             onHide = { photo -> viewModel.hidePhotos(setOf(photo.id)) },
+            onUnhide = { photo -> viewModel.unhidePhotos(setOf(photo.id)) },
         )
     }
 }
@@ -1054,6 +1036,10 @@ private fun GalleryHeader(
     tagFilter: Set<String>,
     onTagToggle: (String) -> Unit,
     onTagsSet: (Set<String>) -> Unit,
+    tagsEnabled: Boolean,
+    hasTags: Boolean,
+    tagLoad: TagLoad,
+    onEnableTags: () -> Unit,
     onClearFilters: () -> Unit,
     count: Int,
     dateLabel: String,
@@ -1091,6 +1077,10 @@ private fun GalleryHeader(
             tagFilter = tagFilter,
             onTagToggle = onTagToggle,
             onTagsSet = onTagsSet,
+            tagsEnabled = tagsEnabled,
+            hasTags = hasTags,
+            tagLoad = tagLoad,
+            onEnableTags = onEnableTags,
             onClearFilters = onClearFilters,
             count = count,
             dateLabel = dateLabel,
@@ -1137,6 +1127,10 @@ private fun MorphingHeader(
     tagFilter: Set<String>,
     onTagToggle: (String) -> Unit,
     onTagsSet: (Set<String>) -> Unit,
+    tagsEnabled: Boolean,
+    hasTags: Boolean,
+    tagLoad: TagLoad,
+    onEnableTags: () -> Unit,
     onClearFilters: () -> Unit,
     count: Int,
     dateLabel: String,
@@ -1175,6 +1169,7 @@ private fun MorphingHeader(
                 filter, isDark, onFilterSelected, layout, onLayoutSelected,
                 ratingsEnabled, ratingFilter, ratingCounts, count, onRatingToggle, onRatingsSet,
                 allTags, tagCounts, tagFilter, onTagToggle, onTagsSet,
+                tagsEnabled, hasTags, tagLoad, onEnableTags,
                 size = lerpF(40f, 46f, p).dp,
             )
             // 2: date pill
@@ -1191,7 +1186,7 @@ private fun MorphingHeader(
                     enter = fadeIn(tween(260, easing = PillEaseOut)) + scaleIn(tween(300, easing = PillEaseOut), initialScale = 0.9f),
                     exit = fadeOut(tween(140, easing = PillEaseIn)) + scaleOut(tween(200, easing = PillEaseIn), targetScale = 0.9f),
                 ) {
-                    FilterPill(lastFilterTitle.value, isDark, onClearFilters)
+                    ActiveFilterPill(lastFilterTitle.value, isDark, onClearFilters)
                 }
             }
         },
@@ -1303,7 +1298,7 @@ private val PillStarContent = mapOf(
 
 /** The active filters ("Favorites · 4–5★") as their own pill, with a small x: tap it to go back to all photos. */
 @Composable
-private fun FilterPill(text: String, isDark: Boolean, onClear: () -> Unit) {
+private fun ActiveFilterPill(text: String, isDark: Boolean, onClear: () -> Unit) {
     val colors = MaterialTheme.colorScheme
     Row(
         Modifier
@@ -1361,6 +1356,10 @@ private fun FilterMenuButton(
     tagFilter: Set<String>,
     onTagToggle: (String) -> Unit,
     onTagsSet: (Set<String>) -> Unit,
+    tagsEnabled: Boolean,
+    hasTags: Boolean,
+    tagLoad: TagLoad,
+    onEnableTags: () -> Unit,
     size: Dp = MenuButtonSize,
 ) {
     val colors = MaterialTheme.colorScheme
@@ -1369,6 +1368,9 @@ private fun FilterMenuButton(
     var ratingSheetOpen by remember { mutableStateOf(false) }
     // Tags work the same way: a row that opens a bottom sheet.
     var tagSheetOpen by remember { mutableStateOf(false) }
+    var askTagsOn by remember { mutableStateOf(false) }
+    var tagsWanted by remember { mutableStateOf(false) }
+    fun openTags() { tagsWanted = true }
 
     Box {
         GlassIconButton(
@@ -1486,51 +1488,49 @@ private fun FilterMenuButton(
                     },
                 )
             }
-            // Tags (only once some photo has one). Same idea as Rating: the row shows what is on and opens a sheet.
-            if (allTags.isNotEmpty()) {
-                HorizontalDivider(Modifier.padding(vertical = 2.dp), color = colors.outlineVariant.copy(alpha = 0.5f))
-                val tagSummary = tagSummaryText(tagFilter)
-                DropdownMenuItem(
-                    modifier = MenuItemModifier,
-                    text = {
-                        Text(
-                            "Tags",
-                            fontWeight = if (tagFilter.isNotEmpty()) FontWeight.SemiBold else FontWeight.Normal,
-                        )
-                    },
-                    leadingIcon = {
-                        Icon(
-                            painterResource(R.drawable.rounded_tag_24), null,
-                            Modifier.size(20.dp),
-                            tint = if (tagFilter.isNotEmpty()) colors.primary else colors.onSurface.copy(alpha = 0.8f),
-                        )
-                    },
-                    trailingIcon = {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            if (tagSummary != null) {
-                                Text(
-                                    tagSummary,
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = colors.primary,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.widthIn(max = 96.dp),
-                                )
-                                Spacer(Modifier.width(4.dp))
-                            }
-                            Icon(
-                                painterResource(R.drawable.outline_chevron_right_24), null,
-                                Modifier.size(20.dp),
-                                tint = colors.onSurface.copy(alpha = 0.8f),
+            // Tags: always listed. Same idea as Rating: the row shows what is on and opens a sheet.
+            HorizontalDivider(Modifier.padding(vertical = 2.dp), color = colors.outlineVariant.copy(alpha = 0.5f))
+            val tagSummary = tagSummaryText(tagFilter)
+            DropdownMenuItem(
+                modifier = MenuItemModifier,
+                text = {
+                    Text(
+                        "Tags",
+                        fontWeight = if (tagFilter.isNotEmpty()) FontWeight.SemiBold else FontWeight.Normal,
+                    )
+                },
+                leadingIcon = {
+                    Icon(
+                        painterResource(R.drawable.rounded_tag_24), null,
+                        Modifier.size(20.dp),
+                        tint = if (tagFilter.isNotEmpty()) colors.primary else colors.onSurface.copy(alpha = 0.8f),
+                    )
+                },
+                trailingIcon = {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        if (tagSummary != null) {
+                            Text(
+                                tagSummary,
+                                style = MaterialTheme.typography.labelMedium,
+                                color = colors.primary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.widthIn(max = 96.dp),
                             )
+                            Spacer(Modifier.width(4.dp))
                         }
-                    },
-                    onClick = {
-                        open = false
-                        tagSheetOpen = true
-                    },
-                )
-            }
+                        Icon(
+                            painterResource(R.drawable.outline_chevron_right_24), null,
+                            Modifier.size(20.dp),
+                            tint = colors.onSurface.copy(alpha = 0.8f),
+                        )
+                    }
+                },
+                onClick = {
+                    open = false
+                    if (tagsEnabled) openTags() else askTagsOn = true
+                },
+            )
         }
 
         if (ratingSheetOpen) {
@@ -1542,6 +1542,22 @@ private fun FilterMenuButton(
                 onSet = onRatingsSet,
                 onDismiss = { ratingSheetOpen = false },
             )
+        }
+
+        if (askTagsOn) {
+            TagsOffDialog(
+                confirmLabel = "Turn on tags",
+                onTurnOn = { askTagsOn = false; onEnableTags(); openTags() },
+                onDismiss = { askTagsOn = false },
+            )
+        }
+        // Stays up while tags download, then turns into the tag sheet (or "No tags yet" if there really are none)
+        if (tagsWanted) {
+            when {
+                hasTags -> LaunchedEffect(Unit) { tagsWanted = false; tagSheetOpen = true }
+                tagLoad == TagLoad.Ready -> NoTagsDialog(onDismiss = { tagsWanted = false })
+                else -> TagsLoadingDialog(failed = tagLoad == TagLoad.Failed, onDismiss = { tagsWanted = false })
+            }
         }
 
         if (tagSheetOpen) {
@@ -1627,7 +1643,7 @@ private fun SearchPill(progress: Float, isDark: Boolean, checking: SearchCheckin
                 ) { done ->
                     if (done) {
                         DrawnCheck(
-                            color = if (isDark) Mint else Color(0xFF0F8F6F),
+                            color = if (isDark) Mint else SuccessLight,
                             size = iconSize,
                             strokeWidth = 2.4.dp,
                         )
@@ -2664,7 +2680,6 @@ private fun SelectablePhoto(
     /** >= 0 on the first load: this tile fades up and settles in after this many ms. */
     introDelayMs: Int = -1,
 ) {
-    val dim by animateFloatAsState(if (selected) 0.4f else 0f, label = "selectDim")
     // Decided once, when this tile first appears: a tile never starts or stops its intro part-way through its life
     val introDelay = remember { introDelayMs }
     val intro = if (introDelay >= 0) remember { Animatable(0f) } else null
@@ -2695,8 +2710,7 @@ private fun SelectablePhoto(
             fade = intro != null,
             modifier = Modifier.fillMaxSize(),
         )
-        // Selected: the photo just dims (no shrinking); the circle in the corner shows the selection
-        if (dim > 0f) Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = dim)))
+        SelectionDim(selected)
         // Queued or uploading: dimmed tile + small spinner
         if (uploading) UploadingOverlay()
         // Star rating (Profile > Star ratings), bottom-left like the iPhone

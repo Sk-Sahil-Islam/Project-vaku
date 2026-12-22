@@ -1,5 +1,15 @@
 package com.example.vaku.ui.components
 
+import com.example.vaku.ui.theme.VakuShape
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarResult
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.launch
+import com.example.vaku.ui.theme.SnackbarError
+import com.example.vaku.ui.theme.SnackbarInfo
+import com.example.vaku.ui.theme.SnackbarInk
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
@@ -41,9 +51,6 @@ import androidx.compose.ui.unit.dp
 import com.example.vaku.R
 import com.example.vaku.ui.theme.Mint
 
-private val Ink = Color(0xFF1B211F)
-private val ErrorAccent = Color(0xFFFF7A6B)
-private val InfoAccent = Color(0xFF8CB8FF)
 
 private enum class Tone { Success, Error, Info }
 
@@ -110,16 +117,16 @@ private fun SnackbarCard(data: SnackbarData) {
     val tone = remember(visuals.message) { toneOf(visuals.message) }
     val accent = when (tone) {
         Tone.Success -> Mint
-        Tone.Error -> ErrorAccent
-        Tone.Info -> InfoAccent
+        Tone.Error -> SnackbarError
+        Tone.Info -> SnackbarInfo
     }
-    val shape = RoundedCornerShape(22.dp)
+    val shape = VakuShape.Card
     Row(
         Modifier
             .fillMaxWidth()
             .shadow(14.dp, shape, ambientColor = Color.Black, spotColor = Color.Black)
             .clip(shape)
-            .background(Ink)
+            .background(SnackbarInk)
             .border(1.dp, Color.White.copy(alpha = 0.08f), shape)
             .padding(start = 12.dp, top = 10.dp, bottom = 10.dp, end = if (visuals.actionLabel != null || visuals.withDismissAction) 4.dp else 16.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -147,6 +154,7 @@ private fun SnackbarCard(data: SnackbarData) {
             TextButton(
                 onClick = { data.performAction() },
                 colors = ButtonDefaults.textButtonColors(contentColor = accent),
+                shape = CircleShape,
             ) { Text(label, fontWeight = FontWeight.SemiBold) }
         }
         if (visuals.withDismissAction) {
@@ -155,4 +163,36 @@ private fun SnackbarCard(data: SnackbarData) {
             }
         }
     }
+}
+
+/**
+ * Shows one message at a time in a [VakuSnackbarHost]: a new message replaces the one on screen. Give [undo] to add an
+ * "Undo" action; it is called if the person taps it.
+ *
+ *   val snackbar = remember { SnackbarHostState() }
+ *   val notify = rememberNotifier(snackbar)
+ *   notify("Moved 3 photos to Hidden") { viewModel.unhide(ids) }
+ */
+@Stable
+class Notifier internal constructor(
+    private val host: SnackbarHostState,
+    private val scope: CoroutineScope,
+) {
+    operator fun invoke(message: String, undo: (() -> Unit)? = null) {
+        scope.launch {
+            host.currentSnackbarData?.dismiss()
+            val result = host.showSnackbar(
+                message,
+                actionLabel = if (undo != null) "Undo" else null,
+                duration = SnackbarDuration.Short,
+            )
+            if (result == SnackbarResult.ActionPerformed) undo?.invoke()
+        }
+    }
+}
+
+@Composable
+fun rememberNotifier(host: SnackbarHostState): Notifier {
+    val scope = rememberCoroutineScope()
+    return remember(host, scope) { Notifier(host, scope) }
 }

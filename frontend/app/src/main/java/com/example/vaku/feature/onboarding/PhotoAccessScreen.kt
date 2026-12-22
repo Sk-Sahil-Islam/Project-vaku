@@ -1,5 +1,27 @@
 package com.example.vaku.feature.onboarding
 
+import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.scale
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.PathParser
+import androidx.compose.ui.unit.Dp
+import com.example.vaku.ui.theme.NavyGradient
+import com.example.vaku.ui.theme.Navy600
+import com.example.vaku.ui.theme.OnNavySoft
+import com.example.vaku.ui.theme.Peach
+import com.example.vaku.ui.theme.SunCream
+import com.example.vaku.ui.theme.SunsetPurple
+import com.example.vaku.ui.theme.SailPink
+import com.example.vaku.ui.theme.ForestMint
+import com.example.vaku.ui.theme.ForestGreen
+import com.example.vaku.ui.theme.ForestSun
 import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
@@ -48,13 +70,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.core.app.ActivityCompat
-import androidx.annotation.DrawableRes
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import com.example.vaku.R
 import com.example.vaku.core.permissions.hasMediaAccess
 import com.example.vaku.core.permissions.mediaPermissions
-import com.example.vaku.ui.theme.Mint
 import com.example.vaku.ui.theme.Navy900
 import com.example.vaku.ui.theme.OnNavy
 import com.example.vaku.ui.theme.Sky
@@ -100,70 +120,60 @@ fun PhotoAccessScreen(onGranted: () -> Unit) {
     Column(
         Modifier
             .fillMaxSize()
-            .background(Navy900)
+            .background(NavyGradient)
             .statusBarsPadding()
             .navigationBarsPadding()
             .padding(horizontal = 24.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        OnboardingHeader()
-
+        // Pictures and text stay together in the middle; scrolls only if they don't fit
         Column(
             Modifier
                 .weight(1f)
                 .fillMaxWidth()
-                .verticalScroll(rememberScrollState()),
+                .verticalScroll(rememberScrollState())
+                .padding(vertical = 16.dp),
             verticalArrangement = Arrangement.Center,
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            Spacer(Modifier.height(16.dp))
-            PhoneIllustration()
-            Spacer(Modifier.height(28.dp))
-            Text(
-                "Allow access to your photos",
-                style = MaterialTheme.typography.displaySmall,
-                color = Color.White,
-                textAlign = TextAlign.Center,
-            )
-            Spacer(Modifier.height(10.dp))
-            Text(
-                "Vaku can only show, search and organise the photos it can see. " +
-                        "Nothing is uploaded until you turn on an album in Collections.",
-                style = MaterialTheme.typography.bodyLarge,
-                color = OnNavySoft,
-                textAlign = TextAlign.Center,
-            )
-            Spacer(Modifier.height(22.dp))
+            PhotoPrints()
 
-            // Explains the two choices of Android's own prompt. These cards are not buttons.
-            Text(
-                "In the next prompt you can choose:",
-                style = MaterialTheme.typography.labelLarge,
-                color = OnNavySoft,
-                modifier = Modifier.align(Alignment.Start),
-            )
-            Spacer(Modifier.height(8.dp))
-            AccessOption(R.drawable.rounded_photo_library_24, Mint, "Allow all photos", "Search your whole gallery.", highlighted = true)
-            Spacer(Modifier.height(8.dp))
-            AccessOption(R.drawable.rounded_grid_view_24, Sky, "Select photos", "Vaku sees only the photos you pick. You can allow more later in Settings.", highlighted = false)
-
-            if (ask != Ask.First) {
-                Spacer(Modifier.height(20.dp))
+            Column(
+                Modifier.fillMaxWidth().padding(top = 20.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
                 Text(
-                    when (ask) {
-                        Ask.CanRetry -> "Vaku can’t work without access to your photos."
-                        else -> "Access is turned off for Vaku. Open Settings, choose Permissions, then allow Photos."
-                    },
-                    style = MaterialTheme.typography.bodyMedium,
+                    "Allow access to your photos",
+                    style = MaterialTheme.typography.headlineMedium,
                     color = Color.White,
-                    fontWeight = FontWeight.Medium,
                     textAlign = TextAlign.Center,
                 )
-            }
-            Spacer(Modifier.height(16.dp))
-        }
+                Text(
+                    "Vaku can only show, search and organise the photos it can see. " +
+                            "Nothing is uploaded until you turn on an album in Collections.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = OnNavySoft,
+                    textAlign = TextAlign.Center,
+                )
+                // The two choices of Android's own prompt. These cards are not buttons.
+                SlideInCard("Allow all photos", delay = 360, body = "Search your whole gallery.")
+                SlideInCard("Select photos", delay = 450, body = "Vaku sees only the photos you pick. You can allow more later in Settings.")
 
-        NoSavePill(Modifier.align(Alignment.CenterHorizontally))
-        Spacer(Modifier.height(12.dp))
+                if (ask != Ask.First) {
+                    Text(
+                        when (ask) {
+                            Ask.CanRetry -> "Vaku can’t work without access to your photos."
+                            else -> "Access is turned off for Vaku. Open Settings, choose Permissions, then allow Photos."
+                        },
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = Color.White,
+                        fontWeight = FontWeight.Medium,
+                        textAlign = TextAlign.Center,
+                    )
+                }
+            }
+        }
 
         Button(
             onClick = {
@@ -175,8 +185,8 @@ fun PhotoAccessScreen(onGranted: () -> Unit) {
                     launcher.launch(mediaPermissions())
                 }
             },
-            modifier = Modifier.fillMaxWidth().height(56.dp),
-            shape = RoundedCornerShape(18.dp),
+            modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
+            shape = CircleShape,
             colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = OnNavy),
         ) {
             Text(
@@ -188,79 +198,73 @@ fun PhotoAccessScreen(onGranted: () -> Unit) {
                 style = MaterialTheme.typography.labelLarge,
             )
         }
-        Spacer(Modifier.height(20.dp))
+        Spacer(Modifier.height(24.dp))
     }
 }
 
-/** A small phone outline filled with photo tiles and a mint search badge. */
+private enum class Art { Boat, Forest, Sunset }
+
+/** Three photo prints that drop onto each other and "develop". The pictures are drawn, not the person's photos. */
 @Composable
-private fun PhoneIllustration() {
-    val tiles = listOf(
-        Color(0xFF1D9E75), Color(0xFF378ADD),
-        Color(0xFFD85A30), Color(0xFF7F77DD),
-        Color(0xFFBA7517), Color(0xFFD4537E),
-    )
-    Box(Modifier.size(width = 84.dp, height = 120.dp)) {
-        Column(
-            Modifier
-                .fillMaxSize()
-                .border(2.dp, Sky, RoundedCornerShape(20.dp))
-                .padding(10.dp),
-            verticalArrangement = Arrangement.spacedBy(5.dp),
-        ) {
-            tiles.chunked(2).forEach { row ->
-                Row(Modifier.weight(1f).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                    row.forEach { color ->
-                        Box(
-                            Modifier
-                                .weight(1f)
-                                .fillMaxHeight()
-                                .clip(RoundedCornerShape(6.dp))
-                                .background(color),
-                        )
-                    }
-                }
+private fun PhotoPrints() {
+    Box(Modifier.fillMaxWidth().height(172.dp), contentAlignment = Alignment.TopCenter) {
+        // Drawn in this order, so the middle print lies on top
+        PhotoPrint(Art.Boat, x = (-95).dp, y = 18.dp, tilt = -10f, delay = 0)
+        PhotoPrint(Art.Forest, x = 95.dp, y = 18.dp, tilt = 10f, delay = 250)
+        PhotoPrint(Art.Sunset, x = 0.dp, y = 4.dp, tilt = 0f, delay = 500)
+    }
+}
+
+@Composable
+private fun PhotoPrint(art: Art, x: Dp, y: Dp, tilt: Float, delay: Int) {
+    val drop by entrance(duration = 720, delay = delay, easing = CubicBezierEasing(0.3f, 1.4f, 0.5f, 1f))
+    val develop by entrance(duration = 1620, delay = 480 + delay)
+    Box(
+        Modifier
+            .offset(x, y)
+            .graphicsLayer {
+                alpha = drop.coerceIn(0f, 1f)
+                translationY = -46.dp.toPx() * (1f - drop)
+                scaleX = 1f + 0.25f * (1f - drop)
+                scaleY = scaleX
+                rotationZ = tilt
             }
-        }
-        Box(
-            Modifier
-                .align(Alignment.BottomEnd)
-                .offset(x = 16.dp, y = 12.dp)
-                .size(40.dp)
-                .clip(CircleShape)
-                .background(Mint),
-            contentAlignment = Alignment.Center,
-        ) {
-            OnboardingIcon(R.drawable.rounded_search_24, OnNavy, 22.dp)
-        }
-    }
-}
-
-@Composable
-private fun AccessOption(
-    @DrawableRes icon: Int,
-    tint: Color,
-    title: String,
-    body: String,
-    highlighted: Boolean,
-) {
-    OnboardingGlass(
-        Modifier.fillMaxWidth(),
-        rim = if (highlighted) Mint else Color.White.copy(alpha = 0.18f),
+            .clip(RoundedCornerShape(10.dp))
+            .background(Color.White)
+            .padding(start = 6.dp, top = 6.dp, end = 6.dp, bottom = 20.dp),
     ) {
-        Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-            Box(
-                Modifier
-                    .size(36.dp)
-                    .clip(CircleShape)
-                    .background(tint.copy(alpha = 0.16f)),
-                contentAlignment = Alignment.Center,
-            ) { OnboardingIcon(icon, tint, 20.dp) }
-            Spacer(Modifier.width(12.dp))
-            Column {
-                Text(title, style = MaterialTheme.typography.titleMedium, color = Color.White, fontWeight = FontWeight.SemiBold)
-                Text(body, style = MaterialTheme.typography.bodyMedium, color = OnNavySoft)
-            }
+        Canvas(Modifier.size(116.dp).clip(RoundedCornerShape(6.dp))) {
+            scale(size.width / 100f, pivot = Offset.Zero) { drawArt(art) }
+            // The white wash that fades away as the picture develops
+            drawRect(Color.White.copy(alpha = (1f - develop).coerceIn(0f, 1f)))
+        }
+    }
+}
+
+/** Artwork on a 100 × 100 grid. */
+private fun DrawScope.drawArt(art: Art) {
+    fun shape(d: String, color: Color) = drawPath(PathParser().parsePathString(d).toPath(), color)
+    val square = Size(100f, 100f)
+    when (art) {
+        Art.Boat -> {
+            drawRect(Peach, size = square)
+            drawCircle(SunCream, 20f, Offset(70f, 52f))
+            drawRect(Navy600, Offset(0f, 64f), Size(100f, 36f))
+            shape("M40 18V62H14Z", Color.White)
+            shape("M44 30L62 62H44Z", SailPink)
+            shape("M10 66H68L58 77H22Z", Navy900)
+            drawLine(Sky, Offset(12f, 86f), Offset(36f, 86f), 3f, StrokeCap.Round)
+            drawLine(Sky, Offset(52f, 92f), Offset(88f, 92f), 3f, StrokeCap.Round)
+        }
+        Art.Forest -> {
+            drawRect(ForestMint, size = square)
+            drawCircle(ForestSun, 13f, Offset(30f, 30f))
+            shape("M0 100V78Q35 45 62 72T100 65V100Z", ForestGreen)
+        }
+        Art.Sunset -> {
+            drawRect(Peach, size = square)
+            drawCircle(SunCream, 13f, Offset(30f, 30f))
+            shape("M0 100L32 45L55 75L72 55L100 85V100Z", SunsetPurple)
         }
     }
 }
