@@ -41,9 +41,9 @@ class ImageSearchResult(BaseModel):
 
 
 class SearchQuota(BaseModel):
-    limit: int
-    remaining: int
-    resets_at: int  # epoch ms
+    limit: int = Field(description="Searches allowed per day.", examples=[5])
+    remaining: int = Field(description="Searches left today.", examples=[3])
+    resets_at: int = Field(description="When the count resets, in epoch milliseconds.", examples=[1798050600000])
 
 
 class SearchQuotaResponse(BaseModel):
