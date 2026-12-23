@@ -2,6 +2,7 @@
 
 Qdrant is never contacted: the two small wrappers in app.api.image_meta are replaced by fakes.
 """
+from tests.helpers import signup
 import pytest
 
 from app.api import image_meta
@@ -14,8 +15,8 @@ SHA_C = "c" * 64
 # ---------------------------------------------------------------- helpers
 
 def auth(client, email="user@example.com"):
-    resp = client.post("/auth/register", json={"email": email, "password": "correct-horse-1"})
-    assert resp.status_code == 201, resp.text
+    resp = signup(client, {"email": email, "password": "correct-horse-1"})
+    assert resp.status_code == 200, resp.text
     return {"Authorization": f"Bearer {resp.json()['tokens']['access_token']}"}
 
 

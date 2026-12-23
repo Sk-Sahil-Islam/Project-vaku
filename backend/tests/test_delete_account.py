@@ -1,4 +1,5 @@
 """DELETE /auth/me. Qdrant is never contacted: the wrappers in app.api.image_meta are replaced by fakes."""
+from tests.helpers import signup
 import pytest
 
 from app.api import image_meta
@@ -9,7 +10,7 @@ SHA = "a" * 64
 
 
 def register(client, email):
-    return client.post("/auth/register", json={"email": email, "password": PASSWORD})
+    return signup(client, {"email": email, "password": PASSWORD})
 
 
 def bearer(resp):
@@ -56,7 +57,7 @@ def test_deletes_the_account_and_ends_its_sessions(app):
     assert len(app.get("/images/tags", headers=bearer(other)).json()["items"]) == 1
 
     again = register(app, "me@example.com")
-    assert again.status_code == 201
+    assert again.status_code == 200
     assert app.get("/images/tags", headers=bearer(again)).json()["items"] == []
 
 

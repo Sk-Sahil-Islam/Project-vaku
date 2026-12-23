@@ -12,6 +12,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.shrinkVertically
@@ -288,6 +289,35 @@ internal fun SwitchLine(prompt: String, action: String, onClick: () -> Unit, mod
 
 // ───────────────────────────── Screens ─────────────────────────────
 
+/** The emailed-code step, shown in place of the sign in / sign up fields. */
+@Composable
+private fun VerifyEmailStep(
+    state: AuthUiState,
+    viewModel: AuthViewModel,
+    done: Boolean,
+    buttonModifier: Modifier,
+) {
+    VakuTextField(
+        value = state.code,
+        onValueChange = viewModel::onCodeChange,
+        label = "6-digit code",
+        icon = painterResource(R.drawable.rounded_mail_24),
+        keyboardType = KeyboardType.Number,
+        imeAction = ImeAction.Done,
+        onDone = viewModel::verifyEmail,
+        shakeKey = state.error,
+    )
+    ErrorBanner(state.error)
+    AuthPrimaryButton(
+        "Verify email", viewModel::verifyEmail, buttonModifier,
+        loading = state.loading, enabled = state.canVerify, success = done,
+    )
+    AuthTextAction(
+        if (state.resendSeconds > 0) "Resend code in ${state.resendSeconds}s" else "Resend code",
+        viewModel::resendCode,
+    )
+}
+
 @Composable
 fun SignInScreen(
     onSignedIn: () -> Unit,
@@ -312,10 +342,18 @@ fun SignInScreen(
         }
     }
 
+    BackHandler(enabled = state.verifying) { viewModel.leaveCodeStep() }
+
     AuthScaffold(
-        title = "Welcome back",
-        subtitle = "Sign in to search your photos by memory.",
+        title = if (state.verifying) "Check your email" else "Welcome back",
+        subtitle = if (state.verifying) "Enter the 6-digit code sent to ${state.email.trim()}."
+        else "Sign in to search your photos by memory.",
+        onBack = if (state.verifying) viewModel::leaveCodeStep else null,
     ) {
+        if (state.verifying) {
+            VerifyEmailStep(state, viewModel, done, Modifier.onGloballyPositioned { buttonCenter = it.boundsInRoot().center })
+            return@AuthScaffold
+        }
         VakuTextField(
             value = state.email,
             onValueChange = viewModel::onEmailChange,
@@ -375,10 +413,18 @@ fun SignUpScreen(
         }
     }
 
+    BackHandler(enabled = state.verifying) { viewModel.leaveCodeStep() }
+
     AuthScaffold(
-        title = "Create your account",
-        subtitle = "Find any moment just by describing it.",
+        title = if (state.verifying) "Check your email" else "Create your account",
+        subtitle = if (state.verifying) "Enter the 6-digit code sent to ${state.email.trim()}."
+        else "Find any moment just by describing it.",
+        onBack = if (state.verifying) viewModel::leaveCodeStep else null,
     ) {
+        if (state.verifying) {
+            VerifyEmailStep(state, viewModel, done, Modifier.onGloballyPositioned { buttonCenter = it.boundsInRoot().center })
+            return@AuthScaffold
+        }
         VakuTextField(
             value = state.email,
             onValueChange = viewModel::onEmailChange,

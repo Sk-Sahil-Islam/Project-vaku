@@ -1,3 +1,4 @@
+from tests.helpers import signup
 from datetime import datetime, timedelta, timezone
 
 from app.db.database import SessionLocal
@@ -6,7 +7,7 @@ from app.services.token_cleanup import purge_old_password_reset_codes
 
 
 def test_only_long_expired_reset_codes_are_deleted(client):
-    resp = client.post("/auth/register", json={"email": "user@example.com", "password": "correct-horse-1"})
+    resp = signup(client, {"email": "user@example.com", "password": "correct-horse-1"})
     user_id = resp.json()["user"]["id"]
     now = datetime.now(timezone.utc)
 

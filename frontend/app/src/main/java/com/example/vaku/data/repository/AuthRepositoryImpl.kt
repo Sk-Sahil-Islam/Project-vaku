@@ -18,6 +18,8 @@ import com.example.vaku.data.remote.dto.auth.ForgotPasswordRequest
 import com.example.vaku.data.remote.dto.auth.ResetPasswordRequest
 import com.example.vaku.data.remote.dto.auth.VerifyResetCodeRequest
 import com.example.vaku.data.remote.dto.auth.VerifyResetCodeResponse
+import com.example.vaku.data.remote.dto.auth.ResendVerificationRequest
+import com.example.vaku.data.remote.dto.auth.VerifyEmailRequest
 import com.example.vaku.domain.repository.AuthRepository
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
@@ -37,37 +39,29 @@ class AuthRepositoryImpl(
         private const val TAG = "AuthRepositoryImpl"
     }
 
-    override suspend fun signup(signupRequest: SignupRequest): Flow<Resource<AuthResponse>> = flow {
-        emit(Resource.Loading())
-        try {
-            val response = authApi.signup(signupRequest)
+    override suspend fun signup(signupRequest: SignupRequest): Flow<Resource<DetailResponse>> =
+        callApi("signup") { authApi.signup(signupRequest) }
 
-            if (response.isSuccessful && response.body() != null) {
-                val authResponse = response.body()!!
-
-                // Save tokens to preferences
-                authResponse.tokens.accessToken.let { pref.saveAccessToken(it) }
-                authResponse.tokens.refreshToken.let { pref.saveRefreshToken(it) }
-                authResponse.user.id.let { pref.saveUserId(it) }
-                authResponse.user.email.let { pref.saveUserEmail(it) }
-
-                Log.d(TAG, "Signup successful")
-                emit(Resource.Success(authResponse))
-            } else {
-                val errorBody = response.errorBody()?.string()
-                val errorMessage = parseErrorMessage(errorBody)
-                Log.e(TAG, "Signup error: $errorMessage")
-                emit(Resource.Error(message = errorMessage))
+    override suspend fun verifyEmail(
+        email: String,
+        password: String,
+        code: String,
+    ): Flow<Resource<AuthResponse>> = flow {
+        callApi("email verification") { authApi.verifyEmail(VerifyEmailRequest(email, password, code)) }
+            .collect { result ->
+                val session = (result as? Resource.Success)?.data
+                if (session != null) {
+                    pref.saveAccessToken(session.tokens.accessToken)
+                    pref.saveRefreshToken(session.tokens.refreshToken)
+                    pref.saveUserId(session.user.id)
+                    pref.saveUserEmail(session.user.email)
+                }
+                emit(result)
             }
-        } catch (e: HttpException) {
-            val errorMessage = handleHttpException(e, "signup")
-            emit(Resource.Error(message = errorMessage))
-        } catch (e: Exception) {
-            val errorMessage = e.message ?: "An unexpected error occurred during signup"
-            Log.e(TAG, "Signup exception: $errorMessage", e)
-            emit(Resource.Error(message = errorMessage))
-        }
     }.flowOn(Dispatchers.IO)
+
+    override suspend fun resendVerification(email: String): Flow<Resource<DetailResponse>> =
+        callApi("resend verification") { authApi.resendVerification(ResendVerificationRequest(email)) }
 
     override suspend fun login(loginRequest: LoginRequest): Flow<Resource<AuthResponse>> = flow {
         emit(Resource.Loading())

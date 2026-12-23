@@ -12,6 +12,8 @@ import com.example.vaku.data.remote.dto.auth.ForgotPasswordRequest
 import com.example.vaku.data.remote.dto.auth.ResetPasswordRequest
 import com.example.vaku.data.remote.dto.auth.VerifyResetCodeRequest
 import com.example.vaku.data.remote.dto.auth.VerifyResetCodeResponse
+import com.example.vaku.data.remote.dto.auth.ResendVerificationRequest
+import com.example.vaku.data.remote.dto.auth.VerifyEmailRequest
 import retrofit2.Response
 import retrofit2.http.Body
 import retrofit2.http.HTTP
@@ -23,7 +25,17 @@ interface AuthApi {
     @NoAuth @POST("/auth/register")
     suspend fun signup(
         @Body signupRequest: SignupRequest
+    ): Response<DetailResponse>
+
+    @NoAuth @POST("/auth/verify-email")
+    suspend fun verifyEmail(
+        @Body request: VerifyEmailRequest
     ): Response<AuthResponse>
+
+    @NoAuth @POST("/auth/resend-verification")
+    suspend fun resendVerification(
+        @Body request: ResendVerificationRequest
+    ): Response<DetailResponse>
 
     @NoAuth @POST("/auth/login")
     suspend fun login(
