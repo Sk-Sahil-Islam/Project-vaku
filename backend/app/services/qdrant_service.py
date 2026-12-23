@@ -9,6 +9,8 @@ VECTOR_SIZE = settings.EMBEDDING_DIMENSIONS
 client = QdrantClient(
     url=settings.QDRANT_URL,
     api_key=settings.QDRANT_API_KEY,
+    prefer_grpc=True,
+    timeout=10
 )
 
 COLLECTION_NAME = settings.QDRANT_COLLECTION

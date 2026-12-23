@@ -10,3 +10,4 @@ pillow>=10.3
 qdrant-client>=1.9
 # Calls the hosted CLIP embedding API (see app/services/clip_service.py). torch and transformers are no longer needed.
 httpx>=0.27
+psycopg[binary]>=3.2
