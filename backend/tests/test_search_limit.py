@@ -32,6 +32,7 @@ def api(monkeypatch):
 
 
 def search(client):
+    print('hey')
     return client.post("/images/search", json={"query": "dog"})
 
 
