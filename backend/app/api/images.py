@@ -454,6 +454,23 @@ async def upload_images(
 @router.post(
     "/search",
     response_model=ImageSearchResponse,
+    summary="Vaku search",
+    description=(
+        "Searches the signed-in user's uploaded photos by text.\n\n"
+        "While we are testing, each user has a daily search limit (`SEARCH_DAILY_LIMIT`, default 5; 0 turns it off). "
+        "`quota` in the response shows what is left, and is null when there is no limit. "
+        "Searches that fail on the server are not counted."
+    ),
+    responses={
+        400: {"description": "The query is blank."},
+        429: {
+            "description": "Today's searches are used up.",
+            "content": {"application/json": {"example": {
+                "detail": "We're in testing, so Vaku Search is limited to 5 searches a day. "
+                          "You've used them all for today."
+            }}},
+        },
+    },
 )
 async def search_images(
     request: ImageSearchRequest,
@@ -518,6 +535,11 @@ async def search_images(
 @router.get(
     "/search/quota",
     response_model=SearchQuotaResponse,
+    summary="Get today's Vaku search quota",
+    description=(
+        "Returns the daily limit, how many searches the signed-in user has left and when the count resets. "
+        "Calling this does not use up a search. `quota` is null when the limit is turned off."
+    ),
 )
 def search_quota_status(
     current_user: User = Depends(get_current_user),
