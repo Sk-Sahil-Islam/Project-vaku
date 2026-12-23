@@ -1,5 +1,6 @@
 package com.example.vaku.feature.search
 
+import com.example.vaku.ui.theme.VakuShape
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -37,7 +38,7 @@ fun LabelArt(label: String, modifier: Modifier = Modifier) {
     Canvas(modifier.clipToBounds()) {
         val u = size.height / 68f
         val c = Offset(size.width * scene.x / 120f, scene.y * u)
-        drawRect(Brush.linearGradient(listOf(Color(scene.top), Color(scene.bottom))))
+        drawRect(Brush.linearGradient(listOf(scene.top, scene.bottom)))
         drawCircle(
             Brush.radialGradient(listOf(Color.White.copy(alpha = .33f), Color.Transparent), c, 52f * u),
             52f * u, c,
@@ -70,7 +71,7 @@ private fun LabelArtPreview() {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         (SCENES.keys + "unknown label").chunked(3).forEach { row ->
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                row.forEach { LabelArt(it, Modifier.width(104.dp).height(68.dp).clip(RoundedCornerShape(16.dp))) }
+                row.forEach { LabelArt(it, Modifier.width(104.dp).height(68.dp).clip(VakuShape.Control)) }
             }
         }
     }

@@ -1,5 +1,7 @@
 package com.example.vaku.feature.search
 
+import com.example.vaku.ui.theme.CelebrationColors
+import com.example.vaku.ui.theme.MintOnLight
 import android.os.SystemClock
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
@@ -68,7 +70,6 @@ import kotlin.math.sin
 /** How long "Photos are ready" stays on screen before the capsule slides away. */
 private const val DONE_HOLD_MS = 2600L
 
-private val MintOnLight = Color(0xFF08785A)
 private val RING = 64.dp
 
 private enum class Phase { Hidden, Running, Done }
@@ -124,13 +125,10 @@ private fun etaLabel(ms: Long): String {
 private class Spark(val angle: Float, val color: Color, val radius: Float, val reach: Float)
 
 // Mint plus a few party colours, so the burst at the end feels like a small celebration
-private val SparkColors = listOf(
-    Mint, Color(0xFFFF7EB6), Color(0xFF5CB8FF), Color(0xFFFFD25F), Color(0xFFB794FF), Color(0xFFFF9A62),
-)
 private val Sparks = List(10) { i ->
     Spark(
         angle = Math.toRadians((i * 36 + if (i % 2 == 0) 0 else 9).toDouble()).toFloat(),
-        color = SparkColors[i % SparkColors.size],
+        color = CelebrationColors[i % CelebrationColors.size],
         radius = if (i % 3 == 0) 4.5f else 3.5f,
         reach = if (i % 2 == 0) 1f else 0.78f,
     )

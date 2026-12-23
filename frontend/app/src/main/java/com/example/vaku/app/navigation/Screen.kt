@@ -5,6 +5,13 @@ import kotlinx.serialization.Serializable
 @Serializable
 sealed class Screen {
 
+    // ---- First launch gates (terms, then photo access) ----
+    @Serializable
+    data object ConsentScreen : Screen()
+
+    @Serializable
+    data object PhotoAccessScreen : Screen()
+
     // ---- Auth ----
     @Serializable
     data object LoginScreen : Screen()

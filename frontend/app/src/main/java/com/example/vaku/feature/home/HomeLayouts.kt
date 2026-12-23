@@ -1,5 +1,8 @@
 package com.example.vaku.feature.home
 
+import com.example.vaku.ui.theme.VakuShape
+import com.example.vaku.core.util.plural
+import com.example.vaku.ui.theme.StarGold
 import android.text.format.Formatter
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -46,7 +49,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.vaku.R
 import com.example.vaku.domain.model.MediaImage
-import com.example.vaku.feature.collections.plural
 import com.example.vaku.ui.components.MediaThumbnail
 import com.example.vaku.ui.selection.SelectionBadge
 import com.example.vaku.ui.components.ThumbTier
@@ -63,7 +65,6 @@ import java.util.Locale
 import androidx.compose.ui.semantics.onClick as semanticsOnClick
 import com.example.vaku.feature.search.label
 
-internal val StarGold = Color(0xFFFFC83D)
 
 /** Small "★ 4" label in the corner of a grid tile. [compact] for the tiny tiles. */
 @Composable
@@ -184,7 +185,7 @@ private fun PhotoRow(
                 contentDescription = photo.name,
                 sizePx = ThumbTier.Small,
                 hero = 12.dp,
-                modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(12.dp)),
+                modifier = Modifier.fillMaxSize().clip(VakuShape.Small),
             )
             if (uploading) UploadingOverlay()
         }

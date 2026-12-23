@@ -1,5 +1,9 @@
 package com.example.vaku.feature.home
 
+import com.example.vaku.data.repository.TagLoad
+import com.example.vaku.data.repository.TagSyncManager
+import com.example.vaku.di.AuthState
+import com.example.vaku.di.AuthStateManager
 import androidx.compose.runtime.Immutable
 import com.example.vaku.core.util.allTagsByUse
 import androidx.lifecycle.ViewModel
@@ -76,6 +80,9 @@ data class HomeUiState(
     val tagCounts: Map<String, Int> = emptyMap(),
     /** Tags Home is filtered to: photos with any of them are shown. */
     val tagFilter: Set<String> = emptySet(),
+    val tagsEnabled: Boolean = false,
+    val hasTags: Boolean = false,
+    val tagLoad: TagLoad = TagLoad.Ready,
     val synced: Set<Long> = emptySet(),
     val upload: UploadState = UploadState(),
     val indexing: IndexProgress = IndexProgress(),
@@ -124,6 +131,9 @@ private data class TagInfo(
     val all: List<String>,
     val counts: Map<String, Int>,
     val filter: Set<String>,
+    val enabled: Boolean,
+    /** Some photo has a tag, whether or not tags are switched on. */
+    val hasTags: Boolean,
 )
 
 private data class Criteria(
@@ -149,6 +159,8 @@ class HomeViewModel @Inject constructor(
     private val pref: VakuPref,
 
     indexer: PhotoHashIndexer,
+    authStateManager: AuthStateManager,
+    tagSync: TagSyncManager,
 ) : ViewModel() {
 
     private val filter = MutableStateFlow(HomeFilter.All)
@@ -265,22 +277,32 @@ class HomeViewModel @Inject constructor(
         counts
     }.flowOn(Dispatchers.Default)
 
-    private val tagInfo = combine(visibleTags, activeTagFilter, tagCounts) { tags, tf, counts ->
-        TagInfo(allTagsByUse(tags), counts, tf)
+    private val tagInfo = combine(
+        visibleTags, activeTagFilter, tagCounts, tagsEnabled, activity.tags,
+    ) { tags, tf, counts, on, saved ->
+        TagInfo(allTagsByUse(tags), counts, tf, on, saved.values.any { it.isNotEmpty() })
     }
 
     private val ratingInfo = combine(
         ratingsEnabled, activity.ratings, ratingFilter, ratingCounts,
     ) { enabled, ratings, rf, counts -> RatingInfo(enabled, ratings, rf, counts) }
 
+    // Nothing to wait for when signed out or when tag sync is off
+    private val tagLoad = combine(
+        authStateManager.authState, pref.observeTagSyncEnabled(), tagSync.load,
+    ) { auth, sync, load -> if (auth is AuthState.Authenticated && sync) load else TagLoad.Ready }
+
     val uiState: StateFlow<HomeUiState> = combine(
-        base, privacy.customCollections, activity.favorites, syncInfo, combine(ratingInfo, tagInfo) { r, t -> r to t },
+        base, privacy.customCollections, activity.favorites, syncInfo, combine(ratingInfo, tagInfo, tagLoad) { r, t, l -> Triple(r, t, l) },
     ) { s, collections, favs, sync, extra ->
-        val (rating, tagState) = extra
+        val (rating, tagState, load) = extra
         s.copy(
             allTags = tagState.all,
             tagCounts = tagState.counts,
             tagFilter = tagState.filter,
+            tagsEnabled = tagState.enabled,
+            hasTags = tagState.hasTags,
+            tagLoad = load,
             collections = collections,
             favorites = favs,
             ratingsEnabled = rating.enabled,
@@ -341,6 +363,10 @@ class HomeViewModel @Inject constructor(
             if (set.any { it.equals(tag, ignoreCase = true) }) set.filterNot { it.equals(tag, ignoreCase = true) }.toSet()
             else set + tag
         }
+    }
+
+    fun enableTags() {
+        viewModelScope.launch { pref.setTagsEnabled(true) }
     }
 
     /** Replaces the whole tag filter (the sheet's Clear). */

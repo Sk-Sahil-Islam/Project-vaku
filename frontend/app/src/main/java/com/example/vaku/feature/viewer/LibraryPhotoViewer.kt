@@ -74,10 +74,9 @@ fun LibraryPhotoViewer(
                 onDismiss()
             }
         },
-        onHide = { photo ->
-            viewModel.hide(photo.id)
-            onDismiss()
-        },
+        // Stays open on the next photo, so Undo can be offered; it closes by itself when no photo is left
+        onHide = { photo -> viewModel.hide(photo.id) },
+        onUnhide = { photo -> viewModel.unhide(photo.id) },
     )
 
     pickerId?.let { id ->

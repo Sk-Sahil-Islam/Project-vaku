@@ -1,5 +1,8 @@
 package com.example.vaku.feature.upload
 
+import com.example.vaku.ui.components.VakuSwitch
+import com.example.vaku.ui.theme.VakuShape
+import com.example.vaku.core.util.plural
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.animateFloatAsState
@@ -49,7 +52,6 @@ import androidx.compose.ui.unit.sp
 import com.example.vaku.R
 import com.example.vaku.feature.collections.AlbumUi
 import com.example.vaku.feature.collections.CollectionsUiState
-import com.example.vaku.feature.collections.plural
 import com.example.vaku.ui.components.GlassPill
 import com.example.vaku.ui.components.MediaThumbnail
 import com.example.vaku.ui.components.glass
@@ -354,7 +356,7 @@ internal fun AlbumRow(
     onInclude: (Boolean) -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
-    val shape = RoundedCornerShape(18.dp)
+    val shape = VakuShape.Medium
     val waiting = (album.count - album.syncedCount).coerceAtLeast(0)
     Row(
         Modifier
@@ -371,7 +373,7 @@ internal fun AlbumRow(
             .padding(12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(Modifier.size(52.dp).clip(RoundedCornerShape(12.dp))) {
+        Box(Modifier.size(52.dp).clip(VakuShape.Small)) {
             album.cover?.let { MediaThumbnail(it, Modifier.fillMaxSize()) }
         }
         Spacer(Modifier.width(12.dp))
@@ -389,7 +391,7 @@ internal fun AlbumRow(
         }
         if (!selecting) {
             Spacer(Modifier.width(12.dp))
-            Switch(checked = album.included, onCheckedChange = onInclude)
+            VakuSwitch(album.included, onInclude)
         }
     }
 }

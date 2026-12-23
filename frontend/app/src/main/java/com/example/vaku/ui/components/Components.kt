@@ -1,11 +1,7 @@
 package com.example.vaku.ui.components
 
+import com.example.vaku.ui.theme.VakuShape
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.scaleIn
@@ -13,7 +9,6 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.keyframes
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.Image
@@ -90,13 +85,6 @@ fun VakuTextField(
 ) {
     var visible by remember { mutableStateOf(false) }
     val focus = LocalFocusManager.current
-    val interaction = remember { MutableInteractionSource() }
-    val focused by interaction.collectIsFocusedAsState()
-    val primary = MaterialTheme.colorScheme.primary
-
-    // A soft halo that fades in around the field while it has focus
-    val glow by animateFloatAsState(if (focused && !error) 1f else 0f, tween(Motion.Medium), label = "fieldGlow")
-
     // Side-to-side shake for a rejected entry
     val shake = remember { Animatable(0f) }
     LaunchedEffect(shakeKey) {
@@ -118,22 +106,10 @@ fun VakuTextField(
         onValueChange = onValueChange,
         modifier = modifier
             .fillMaxWidth()
-            .graphicsLayer { translationX = shake.value.dp.toPx() }
-            .drawBehind {
-                if (glow > 0f) {
-                    val grow = 4.dp.toPx()
-                    drawRoundRect(
-                        color = primary.copy(alpha = 0.16f * glow),
-                        topLeft = Offset(-grow, -grow),
-                        size = Size(size.width + 2 * grow, size.height + 2 * grow),
-                        cornerRadius = CornerRadius(22.dp.toPx()),
-                    )
-                }
-            },
+            .graphicsLayer { translationX = shake.value.dp.toPx() },
         label = { Text(label) },
         leadingIcon = { Icon(icon, null) },
         isError = error,
-        interactionSource = interaction,
         trailingIcon = if (isPassword) {
             {
                 IconButton(onClick = { visible = !visible }) {
@@ -151,7 +127,7 @@ fun VakuTextField(
                     enter = scaleIn(Motion.bouncy(), initialScale = 0.3f) + fadeIn(tween(Motion.Short)),
                     exit = scaleOut(tween(Motion.Short)) + fadeOut(tween(Motion.Short)),
                 ) {
-                    DrawnCheck(primary, size = 22.dp)
+                    DrawnCheck(MaterialTheme.colorScheme.primary, size = 22.dp)
                 }
             }
         } else null,
@@ -162,12 +138,12 @@ fun VakuTextField(
             onNext = { focus.moveFocus(FocusDirection.Down) },
             onDone = { focus.clearFocus(); onDone() },
         ),
-        shape = RoundedCornerShape(18.dp),
+        shape = VakuShape.Medium,
         colors = OutlinedTextFieldDefaults.colors(
             focusedBorderColor = MaterialTheme.colorScheme.primary,
             unfocusedBorderColor = MaterialTheme.colorScheme.outline,
-            focusedContainerColor = MaterialTheme.colorScheme.surface,
-            unfocusedContainerColor = MaterialTheme.colorScheme.surface,
+            focusedContainerColor = Color.Transparent,
+            unfocusedContainerColor = Color.Transparent,
         ),
     )
 }
@@ -189,7 +165,7 @@ fun PrimaryButton(
             .fillMaxWidth()
             .height(56.dp)
             .pressScale(interaction),
-        shape = RoundedCornerShape(18.dp),
+        shape = CircleShape,
         colors = ButtonDefaults.buttonColors(
             containerColor = MaterialTheme.colorScheme.primary,
             contentColor = MaterialTheme.colorScheme.onPrimary,

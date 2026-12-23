@@ -1,5 +1,9 @@
 package com.example.vaku.feature.metadata
 
+import com.example.vaku.ui.theme.VakuShape
+import com.example.vaku.ui.theme.DangerRed
+import com.example.vaku.ui.theme.DarkPanel
+import com.example.vaku.ui.theme.MapDotBlue
 import androidx.compose.foundation.layout.requiredSize
 import kotlin.math.roundToInt
 import androidx.compose.ui.unit.IntOffset
@@ -98,8 +102,6 @@ import org.maplibre.android.maps.MapLibreMap
 import org.maplibre.android.maps.MapView
 import com.example.vaku.ui.components.rememberReduceMotion
 
-private val PanelColor = Color(0xFF1C1C1E)
-private val PinColor = Color(0xFFFF453A)
 
 /** Roughly the middle of India, zoomed out: where the map opens when there is nothing to start from. */
 private const val DEFAULT_LATITUDE = 21.0
@@ -157,7 +159,7 @@ private fun MyLocationDot(point: Offset) {
         animationSpec = infiniteRepeatable(tween(1800, easing = LinearEasing), RepeatMode.Restart),
         label = "myLocationPulse",
     )
-    val blue = Color(0xFF3B82F6)
+    val blue = MapDotBlue
     Canvas(
         Modifier
             .offset { IntOffset((point.x - 24.dp.toPx()).roundToInt(), (point.y - 24.dp.toPx()).roundToInt()) }
@@ -368,7 +370,7 @@ fun LocationMapPickerDialog(
                     .align(Alignment.Center)
                     .offset(y = (-22).dp)
                     .size(44.dp),
-                tint = PinColor,
+                tint = DangerRed,
             )
 
             // Top: close + search, with the results listed underneath
@@ -378,8 +380,8 @@ fun LocationMapPickerDialog(
                     .statusBarsPadding()
                     .padding(12.dp)
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(28.dp))
-                    .background(PanelColor.copy(alpha = 0.94f)),
+                    .clip(VakuShape.Dialog)
+                    .background(DarkPanel.copy(alpha = 0.94f)),
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     IconButton(onClick = onDismiss) {
@@ -443,7 +445,7 @@ fun LocationMapPickerDialog(
                             .weight(1f, fill = false)
                             .padding(end = 12.dp)
                             .clip(RoundedCornerShape(8.dp))
-                            .background(PanelColor.copy(alpha = 0.7f))
+                            .background(DarkPanel.copy(alpha = 0.7f))
                             .padding(horizontal = 6.dp, vertical = 2.dp),
                         color = Color.White.copy(alpha = 0.85f),
                         style = MaterialTheme.typography.labelSmall,
@@ -454,7 +456,7 @@ fun LocationMapPickerDialog(
                         Modifier
                             .requiredSize(48.dp)
                             .clip(CircleShape)
-                            .background(PanelColor.copy(alpha = 0.96f))
+                            .background(DarkPanel.copy(alpha = 0.96f))
                             .clickable {
                                 if (hasLocationPermission(context)) goToMyLocation()
                                 else permissionLauncher.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
@@ -470,7 +472,7 @@ fun LocationMapPickerDialog(
                         .padding(16.dp)
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(24.dp))
-                        .background(PanelColor.copy(alpha = 0.96f))
+                        .background(DarkPanel.copy(alpha = 0.96f))
                         .padding(18.dp),
                     verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {

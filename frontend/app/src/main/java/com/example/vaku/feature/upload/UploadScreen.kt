@@ -1,5 +1,16 @@
 package com.example.vaku.feature.upload
 
+import com.example.vaku.ui.theme.VakuShape
+import com.example.vaku.ui.theme.isDark
+import com.example.vaku.ui.components.SelectionDim
+import com.example.vaku.ui.components.UploadedCheck
+import com.example.vaku.feature.collections.AmbientHazeBackdrop
+import com.example.vaku.ui.components.HazeBackdrop
+import com.example.vaku.ui.components.HeaderContainer
+import com.example.vaku.ui.components.Reveal
+import com.example.vaku.core.util.plural
+import com.example.vaku.ui.components.rememberHeaderEstimatePx
+import com.example.vaku.ui.components.rememberNotifier
 import com.example.vaku.feature.vakusearch.PendingVakuQuery
 import com.example.vaku.ui.components.VakuSnackbarHost
 import androidx.activity.compose.BackHandler
@@ -124,7 +135,7 @@ import com.example.vaku.ui.components.MediaThumbnail
 import com.example.vaku.ui.components.NameDialog
 import com.example.vaku.feature.upload.UploadingOverlay
 import com.example.vaku.ui.selection.rememberMediaDeleter
-import com.example.vaku.feature.splash.SplashProgressColors
+import com.example.vaku.ui.theme.SplashProgressColors
 import com.example.vaku.ui.theme.onSuccess
 import com.example.vaku.ui.theme.success
 import android.content.Intent
@@ -154,13 +165,9 @@ import com.example.vaku.feature.collections.AlbumDetailUi
 import com.example.vaku.feature.collections.AlbumTile
 import com.example.vaku.feature.collections.AlbumUi
 import com.example.vaku.feature.collections.CollectionsViewModel
-import com.example.vaku.feature.collections.HazeBackdrop
-import com.example.vaku.feature.collections.HeaderContainer
-import com.example.vaku.feature.collections.Reveal
 import com.example.vaku.feature.collections.SectionHeader
 import com.example.vaku.feature.collections.SummaryCard
 import com.example.vaku.feature.collections.UploadQueueCard
-import com.example.vaku.feature.collections.plural
 
 /**
  * Everything about getting photos to the Vaku account lives here, so Home and Collections can stay plain
@@ -181,17 +188,7 @@ fun UploadScreen(
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
 
-    fun notify(message: String, undo: (() -> Unit)? = null) {
-        scope.launch {
-            snackbar.currentSnackbarData?.dismiss()
-            val result = snackbar.showSnackbar(
-                message,
-                actionLabel = if (undo != null) "Undo" else null,
-                duration = SnackbarDuration.Short,
-            )
-            if (result == SnackbarResult.ActionPerformed) undo?.invoke()
-        }
-    }
+    val notify = rememberNotifier(snackbar)
 
     LaunchedEffect(Unit) { viewModel.uploadEvents.collect { notify(it) } }
 
@@ -199,7 +196,7 @@ fun UploadScreen(
     // The album list has its own screen, so the main one stays uncluttered
     var albumsOpen by rememberSaveable { mutableStateOf(false) }
     var aboutOpen by rememberSaveable { mutableStateOf(false) }
-    // Signed out, tapping the search field points at "Get started" instead of opening search
+    // Signed out, tapping the search field points at "Create account" instead of opening search
     var guestGlow by remember { mutableStateOf(false) }
     val context = LocalContext.current
 
@@ -233,7 +230,7 @@ fun UploadScreen(
     val uploadCount = toUpload.sumOf { it.pendingCount }
 
     // Starts from an estimate (status bar + header row) so the loading skeleton is in the right place on the first frame
-    val headerEstimate = WindowInsets.statusBars.getTop(LocalDensity.current) + with(LocalDensity.current) { 64.dp.roundToPx() }
+    val headerEstimate = rememberHeaderEstimatePx()
     var headerPx by remember { mutableIntStateOf(headerEstimate) }
     val headerHeight = with(LocalDensity.current) { headerPx.toDp() }
     // The intro plays once; coming back to this tab shows everything already in place
@@ -268,7 +265,7 @@ fun UploadScreen(
             )
         }
     } else if (albumsOpen && isSignedIn) Box(Modifier.fillMaxSize()) {
-        HazeBackdrop(hazeState, dark) {
+        AmbientHazeBackdrop(hazeState, dark) {
             LazyVerticalGrid(
                 state = scrollMemory.grid("upload_albums"),
                 columns = GridCells.Fixed(1),
@@ -389,8 +386,8 @@ fun UploadScreen(
             Modifier.align(Alignment.BottomCenter).padding(bottom = bottomInset).padding(16.dp),
         )
     } else Box(Modifier.fillMaxSize()) {
-        // Not HazeBackdrop: that one adds the gradient glow. The header still blurs this box.
-        Box(Modifier.fillMaxSize().hazeSource(state = hazeState).background(MaterialTheme.colorScheme.background)) {
+        // Not AmbientHazeBackdrop: that one adds the gradient glow. The header still blurs this box.
+        HazeBackdrop(hazeState) {
             ContourBackground()
             AnimatedContent(
                 targetState = state.isLoading,
@@ -553,7 +550,7 @@ private fun ringColor(index: Int): Color {
 @Composable
 private fun ContourBackground() {
     // The bright colours are a bit faint on a pale screen, so the lines are stronger there
-    val alpha = if (MaterialTheme.colorScheme.background.luminance() > 0.5f) 0.55f else 0.35f
+    val alpha = if (!MaterialTheme.colorScheme.isDark) 0.55f else 0.35f
     // Only its alpha matters: it masks the lines
     val mask = MaterialTheme.colorScheme.scrim
     // Offscreen, so the fade below only erases the lines and not the screen behind them
@@ -587,7 +584,7 @@ private fun ChooseAlbumsRow(albums: List<AlbumUi>, onClick: () -> Unit) {
         Modifier
             .fillMaxWidth()
             .heightIn(min = 56.dp)
-            .clip(RoundedCornerShape(16.dp))
+            .clip(VakuShape.Control)
             .clickable(onClick = onClick),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -637,7 +634,7 @@ private fun AlbumPicker(
     val gap = 2.dp
 
     Box(Modifier.fillMaxSize()) {
-        HazeBackdrop(hazeState, dark) {
+        AmbientHazeBackdrop(hazeState, dark) {
             LazyVerticalGrid(
                 state = gridState,
                 columns = GridCells.Fixed(3),
@@ -666,7 +663,7 @@ private fun AlbumPicker(
                             Modifier
                                 .padding(horizontal = 16.dp, vertical = 6.dp)
                                 .fillMaxWidth()
-                                .clip(RoundedCornerShape(16.dp))
+                                .clip(VakuShape.Control)
                                 .background(MaterialTheme.colorScheme.surfaceVariant)
                                 .padding(start = 16.dp, end = 8.dp, top = 6.dp, bottom = 6.dp),
                             verticalAlignment = Alignment.CenterVertically,
@@ -677,7 +674,7 @@ private fun AlbumPicker(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.weight(1f),
                             )
-                            TextButton(onClick = onInclude) { Text("Include") }
+                            TextButton(onClick = onInclude, shape = CircleShape) { Text("Include") }
                         }
                     }
                 }
@@ -765,7 +762,6 @@ private fun UploadPickCell(
     uploading: Boolean,
     onToggle: () -> Unit,
 ) {
-    val dim by animateFloatAsState(if (selected) 0.4f else 0f, label = "selectDim")
     // Taps and press-and-hold are handled by the grid's gridDragSelect; onToggle is only for accessibility.
     Box(
         Modifier
@@ -776,17 +772,9 @@ private fun UploadPickCell(
             val unavailable = !selectable && !uploaded && !uploading   // e.g. the album is left out
             MediaThumbnail(photo.uri, Modifier.fillMaxSize().alpha(if (unavailable) 0.4f else 1f), photo.name)
         }
-        // Selected: the photo just dims (no shrinking); the circle in the corner shows the selection
-        if (dim > 0f) Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.scrim.copy(alpha = dim)))
+        SelectionDim(selected)
         if (uploading) UploadingOverlay()
-        if (uploaded) {
-            Box(
-                Modifier.align(Alignment.BottomEnd).padding(6.dp).size(18.dp).clip(CircleShape).background(MaterialTheme.colorScheme.success),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(painterResource(R.drawable.rounded_check_24), "Ready to search", Modifier.size(12.dp), tint = MaterialTheme.colorScheme.onSuccess)
-            }
-        }
+        if (uploaded) UploadedCheck()
         if (selectable) SelectionBadge(selected, Modifier.align(Alignment.TopStart).padding(6.dp))
     }
 }

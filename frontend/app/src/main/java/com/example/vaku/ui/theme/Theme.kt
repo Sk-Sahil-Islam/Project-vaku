@@ -22,27 +22,19 @@ import androidx.compose.ui.unit.sp
 import com.example.vaku.ui.theme.Typography
 
 
-// ---- Vaku palette: navy first, one cool accent ----
-val Navy950 = Color(0xFF121212)
-val Navy900 = Color(0xFF071336)
-val Navy800 = Color(0xFF216EBE)
-val Navy700 = Color(0xFF102A7A)
-val Navy600 = Color(0xFF1C3FA0)
-val Sky = Color(0xFF6BB3FF)
-val Ice = Color(0xFFE9F0FF)
-val Mint = Color(0xFF3DDBB0)
-val Rose = Color(0xFFFF6B81)
-val ErrorColor = Color(0xFFFF3333)
-
 val NavyGradient = Brush.verticalGradient(listOf(Navy700, Navy900, Navy950))
 val AccentGradient = Brush.linearGradient(listOf(Navy600, Sky))
 
 // Theme colors Material has no slot for
-private val ColorScheme.isDarkScheme: Boolean get() = background.luminance() < 0.5f
+/**
+ * Whether the app is showing its dark look. Decided by the colours actually on screen, so it follows the in-app theme
+ * switch (not the system theme). Read this instead of passing a `dark` flag down or re-checking the luminance.
+ */
+val ColorScheme.isDark: Boolean get() = background.luminance() < 0.5f
 
 /** "Ready to search" mint. Deeper in light mode, where bright mint is too faint. */
-val ColorScheme.success: Color get() = if (isDarkScheme) Mint else Color(0xFF0F8F6F)
-val ColorScheme.onSuccess: Color get() = if (isDarkScheme) Color(0xFF0A1F5C) else Color.White
+val ColorScheme.success: Color get() = if (isDark) Mint else SuccessLight
+val ColorScheme.onSuccess: Color get() = if (isDark) OnNavy else Color.White
 
 /** Spinners and icons on top of a dimmed photo. */
 val ColorScheme.onScrim: Color get() = Color.White
@@ -52,24 +44,24 @@ private val DarkColorScheme = darkColorScheme(
     onPrimary = Navy950,
     primaryContainer = Navy700,
     onPrimaryContainer = Ice,
-    secondary = Color(0xFF8FB8FF),
+    secondary = DarkSecondary,
     onSecondary = Navy950,
     tertiary = Mint,
     background = Navy950,
-    onBackground = Color(0xFFFFFFFF),
-    surface = Color(0xFF0A111C),
-    onSurface = Color(0xFFE8EEFF),
-    surfaceVariant = Color(0xFF0B131C),
-    onSurfaceVariant = Color(0xFFFFFFFF),
-    outline = Color(0xFF2A3C75),
+    onBackground = Color.White,
+    surface = DarkSurface,
+    onSurface = DarkOnSurface,
+    surfaceVariant = DarkSurfaceVariant,
+    onSurfaceVariant = Color.White,
+    outline = DarkOutline,
     error = Rose,
 
     // Dialogs, menus and sheets read these. Left unset, Material falls back to a grey-purple.
-    surfaceContainerLowest = Color(0xFF0A0A0A),
-    surfaceContainerLow = Color(0xFF141414),
-    surfaceContainer = Color(0xFF181818),
-    surfaceContainerHigh = Color(0xFF1C1C1C),   // dialogs
-    surfaceContainerHighest = Color(0xFF242424),
+    surfaceContainerLowest = DarkSurfaceContainerLowest,
+    surfaceContainerLow = DarkSurfaceContainerLow,
+    surfaceContainer = DarkSurfaceContainer,
+    surfaceContainerHigh = DarkSurfaceContainerHigh,   // dialogs
+    surfaceContainerHighest = DarkSurfaceContainerHighest,
 )
 
 private val LightColorScheme = lightColorScheme(
@@ -80,31 +72,21 @@ private val LightColorScheme = lightColorScheme(
     secondary = Navy600,
     onSecondary = Color.White,
     tertiary = Mint,
-    background = Color(0xFFFAFAFA),
-    onBackground = Color(0xFF000000),
+    background = LightBackground,
+    onBackground = Color.Black,
     surface = Color.White,
     onSurface = Navy900,
-    surfaceVariant = Color(0xFFE6ECFA),
-    onSurfaceVariant = Color(0xFF000000),
-    outline = Color(0xFFC3CDE6),
+    surfaceVariant = LightSurfaceVariant,
+    onSurfaceVariant = Color.Black,
+    outline = LightOutline,
     error = ErrorColor,
 
     // Dialogs, menus and sheets read these. Left unset, Material falls back to a grey-purple.
     surfaceContainerLowest = Color.White,
-    surfaceContainerLow = Color(0xFFFCFCFD),
-    surfaceContainer = Color(0xFFF8F9FC),
+    surfaceContainerLow = LightSurfaceContainerLow,
+    surfaceContainer = LightSurfaceContainer,
     surfaceContainerHigh = Color.White,         // dialogs
-    surfaceContainerHighest = Color(0xFFF2F4F9),
-
-    /* Other default colors to override
-    background = Color(0xFFFFFBFE),
-    surface = Color(0xFFFFFBFE),
-    onPrimary = Color.White,
-    onSecondary = Color.White,
-    onTertiary = Color.White,
-    onBackground = Color(0xFF1C1B1F),
-    onSurface = Color(0xFF1C1B1F),
-    */
+    surfaceContainerHighest = LightSurfaceContainerHighest,
 )
 
 private val VakuTypography = androidx.compose.material3.Typography(
@@ -153,9 +135,9 @@ fun VakuTheme(
         colorScheme = colorScheme,
         typography = VakuTypography,
         shapes = Shapes(
-            small = RoundedCornerShape(12.dp),
-            medium = RoundedCornerShape(18.dp),
-            large = RoundedCornerShape(28.dp),
+            small = VakuShape.Small,
+            medium = VakuShape.Medium,
+            large = VakuShape.Dialog,
         ),
         content = content,
     )

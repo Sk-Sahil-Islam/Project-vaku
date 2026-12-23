@@ -1,5 +1,9 @@
 package com.example.vaku.feature.search
 
+import androidx.compose.foundation.layout.navigationBarsPadding
+import com.example.vaku.ui.components.rememberNotifier
+import com.example.vaku.ui.components.VakuSnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import kotlinx.coroutines.delay
 import androidx.compose.animation.EnterExitState
 import androidx.compose.animation.core.CubicBezierEasing
@@ -180,6 +184,8 @@ fun SearchScreen(
     // The start page is built one frame after the first one, so the very first frame of the animation (when the screen is
     // created, which is the heaviest) has less to do. It is invisible for the first moments anyway.
     var bodyReady by remember { mutableStateOf(false) }
+    val snackbar = remember { SnackbarHostState() }
+    val notify = rememberNotifier(snackbar)
 
     // The viewer gets its own copy of the list: while photos are still being analysed the results change under it, and a
     // pager whose page count shrinks while it is open crashes (IndexOutOfBounds).
@@ -207,7 +213,12 @@ fun SearchScreen(
                     state = state,
                     modifier = Modifier.fillMaxSize().padding(top = headerHeight, bottom = bottomPadding),
                     onRecent = { viewModel.onSuggestionClick(it); focus.clearFocus() },
-                    onClearRecent = viewModel::clearRecent,
+                    onClearRecent = {
+                        val cleared = state.recent
+                        viewModel.clearRecent()
+                        notify("Recent searches cleared") { viewModel.restoreRecent(cleared) }
+                    },
+                    onRemoveRecent = viewModel::removeRecent,
                 )
 
                 state.results.isEmpty() -> Column(Modifier.fillMaxSize().padding(top = headerHeight)) {
@@ -287,6 +298,9 @@ fun SearchScreen(
                 .padding(horizontal = 16.dp)
                 .padding(bottom = bottomPadding),
         )
+
+        // Above the keyboard when it is open
+        VakuSnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().imePadding())
     }
 
     state.viewerIndex?.let { index ->
@@ -304,6 +318,7 @@ private fun SearchStart(
     state: SearchUiState,
     onRecent: (String) -> Unit,
     onClearRecent: () -> Unit,
+    onRemoveRecent: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     Column(modifier) {
@@ -323,11 +338,11 @@ private fun SearchStart(
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.SemiBold,
                     )
-                    TextButton(onClick = onClearRecent) { Text("Clear") }
+                    TextButton(onClick = onClearRecent, shape = CircleShape) { Text("Clear") }
                 }
                 state.recent.forEach { text ->
                     Row(
-                        Modifier.fillMaxWidth().height(48.dp).clickable { onRecent(text) }.padding(horizontal = 16.dp),
+                        Modifier.fillMaxWidth().height(48.dp).clickable { onRecent(text) }.padding(start = 16.dp, end = 4.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Icon(
@@ -336,7 +351,14 @@ private fun SearchStart(
                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                         Spacer(Modifier.width(16.dp))
-                        Text(text, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyLarge)
+                        Text(text, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyLarge)
+                        IconButton(onClick = { onRemoveRecent(text) }) {
+                            Icon(
+                                painterResource(R.drawable.rounded_close_24), "Remove $text from recent searches",
+                                Modifier.size(18.dp),
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
                     }
                 }
                 Box(Modifier.fillMaxWidth().padding(vertical = 40.dp), contentAlignment = Alignment.Center) {

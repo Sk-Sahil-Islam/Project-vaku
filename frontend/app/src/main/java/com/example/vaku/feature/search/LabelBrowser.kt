@@ -1,5 +1,7 @@
 package com.example.vaku.feature.search
 
+import com.example.vaku.ui.theme.VakuShape
+import com.example.vaku.ui.theme.isDark
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.selection.toggleable
@@ -66,7 +68,7 @@ private fun ChipRow(content: @Composable RowScope.() -> Unit) = Row(
 fun FilterBar(state: SearchUiState, onFilters: (SearchFilters) -> Unit, onLabels: () -> Unit) {
     val f = state.filters
     // The in-app light / dark switch decides the background colour, so the glass follows it
-    val dark = MaterialTheme.colorScheme.background.luminance() < 0.5f
+    val dark = MaterialTheme.colorScheme.isDark
     Column(Modifier.padding(horizontal = 12.dp)) {
         ChipRow {
             Menu(f.sort.title, dark) { close ->
@@ -112,9 +114,13 @@ private val HeaderTop = 8.dp
 private val HeaderRow = 48.dp
 private val HeaderGap = 8.dp
 private val HeaderBottom = 12.dp
-private val HeaderExpanded = HeaderTop + HeaderRow + HeaderGap + HeaderRow + HeaderBottom
-/** How far the title row scrolls away before "Find a label" sticks. */
-private val HeaderCollapse = HeaderRow + HeaderGap
+/** The "Most photos" / "Clear" line under the title. */
+private val HeaderActions = 40.dp
+/** How far the title and actions scroll away before "Find a label" sticks. */
+private val HeaderCollapse = HeaderRow + HeaderActions + HeaderGap
+private val HeaderExpanded = HeaderTop + HeaderCollapse + HeaderRow + HeaderBottom
+private val LabelCardHeight = 68.dp
+private val LabelGridGap = 8.dp
 
 /** Lives outside the photo grid, so it stays open while the results change under it. */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -157,11 +163,10 @@ fun LabelSheet(
     // Pixels of the title row that have scrolled away. Only read during layout, so scrolling doesn't recompose.
     fun Density.collapsed(): Int {
         val max = HeaderCollapse.roundToPx()
-        return when {
-            !showGrid -> 0
-            gridState.firstVisibleItemIndex > 0 -> max
-            else -> gridState.firstVisibleItemScrollOffset.coerceAtMost(max)
-        }
+        if (!showGrid) return 0
+        // The header is taller than one row of cards, so count the rows already passed (3 cards per row)
+        val passed = gridState.firstVisibleItemIndex / 3 * (LabelCardHeight.roundToPx() + LabelGridGap.roundToPx())
+        return (passed + gridState.firstVisibleItemScrollOffset).coerceAtMost(max)
     }
     fun Density.progress(): Float = collapsed().toFloat() / HeaderCollapse.roundToPx()
 
@@ -189,8 +194,8 @@ fun LabelSheet(
                             columns = GridCells.Fixed(3),
                             state = gridState,
                             modifier = Modifier.fillMaxSize(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                            horizontalArrangement = Arrangement.spacedBy(LabelGridGap),
+                            verticalArrangement = Arrangement.spacedBy(LabelGridGap),
                             // Starts below the header, then scrolls up behind it
                             contentPadding = PaddingValues(
                                 start = 16.dp, end = 16.dp, top = HeaderExpanded, bottom = 8.dp,
@@ -231,9 +236,22 @@ fun LabelSheet(
                             .padding(start = 16.dp, end = 56.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Text("Labels", Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
-                        TextButton(onClick = { byCount = !byCount }) { Text(if (byCount) "Most photos" else "A–Z") }
-                        TextButton(onClick = { draft = emptySet() }) { Text("Clear") }
+                        Text("Labels", style = MaterialTheme.typography.titleLarge)
+                    }
+                    // Sort and clear, on their own line: scrolls away with the title
+                    Row(
+                        Modifier
+                            .offset { IntOffset(0, (HeaderTop + HeaderRow).roundToPx() - collapsed()) }
+                            .graphicsLayer { alpha = (1f - progress() * 1.5f).coerceAtLeast(0f) }
+                            .fillMaxWidth()
+                            .height(HeaderActions)
+                            // The buttons have their own inner padding, so their text lines up with the title
+                            .padding(horizontal = 4.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        TextButton(onClick = { byCount = !byCount }, shape = CircleShape) { Text(if (byCount) "Most photos" else "A–Z") }
+                        TextButton(onClick = { draft = emptySet() }, shape = CircleShape) { Text("Clear") }
                     }
                     // The same glass pill as the search bar. Sticks at the top and makes room for the close icon.
                     val focus = LocalFocusManager.current
@@ -271,6 +289,7 @@ fun LabelSheet(
             Button(
                 onClick = { onFilters(f.copy(labels = draft)); close() },
                 modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 8.dp),
+                shape = CircleShape,
             ) {
                 Text(
                     when {
@@ -286,10 +305,10 @@ fun LabelSheet(
 
 @Composable
 private fun LabelCard(name: String, count: Int, selected: Boolean, onToggle: () -> Unit) {
-    val shape = RoundedCornerShape(16.dp)
+    val shape = VakuShape.Control
     val accent = MaterialTheme.colorScheme.primary
     Box(
-        Modifier.fillMaxWidth().height(68.dp).clip(shape)
+        Modifier.fillMaxWidth().height(LabelCardHeight).clip(shape)
             .background(MaterialTheme.colorScheme.surfaceVariant),
     ) {
         LabelArt(name, Modifier.fillMaxSize())

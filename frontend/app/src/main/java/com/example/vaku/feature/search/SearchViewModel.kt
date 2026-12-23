@@ -203,6 +203,15 @@ class SearchViewModel @Inject constructor(
         if (q.isNotEmpty()) submitted.update { Submitted(q, it.nonce + 1) }
     }
 
+    fun removeRecent(text: String) {
+        viewModelScope.launch { privacy.removeRecentSearch(text) }
+    }
+
+    /** Undo of "Clear". [items] is newest first, so they are added back oldest first. */
+    fun restoreRecent(items: List<String>) {
+        viewModelScope.launch { items.asReversed().forEach { privacy.addRecentSearch(it) } }
+    }
+
     fun clearRecent() {
         viewModelScope.launch { privacy.clearRecentSearches() }
     }

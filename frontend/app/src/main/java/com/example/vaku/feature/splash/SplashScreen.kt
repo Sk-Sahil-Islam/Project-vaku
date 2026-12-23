@@ -1,5 +1,8 @@
 package com.example.vaku.feature.splash
 
+import com.example.vaku.ui.theme.Ice
+import com.example.vaku.ui.theme.SplashBg
+import com.example.vaku.ui.theme.SplashProgressColors
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
@@ -77,15 +80,8 @@ enum class SplashPhase {
 
 // Must be the same colour as windowSplashScreenBackground (colors.xml: vaku_splash_bg) so the hand-over from the
 // system splash is invisible.
-private val SplashBg = Color(0xFF0A1230)
-private val Ice = Color(0xFFE9F0FF)
-private val Mint = Color(0xFF52E9D3)
-private val Sky = Color(0xFF6BB3FF)
-private val Violet = Color(0xFF7B5CFF)
-private val Pink = Color(0xFFFF5C95)
 
 /** The colours of the progress bar, in order. Other screens use the same ones so the app feels like one piece. */
-internal val SplashProgressColors = listOf(Mint, Sky, Violet, Pink)
 
 private const val WORDMARK = "vaku"
 private const val TAGLINE = "Find any photo, just by describing it"

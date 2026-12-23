@@ -1,5 +1,9 @@
 package com.example.vaku.ui.components
 
+import com.example.vaku.ui.theme.isDark
+import com.example.vaku.ui.theme.EmptyArtPaperOnBlack
+import com.example.vaku.ui.theme.MintOnLight
+import com.example.vaku.ui.theme.SkyOnLight
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -73,15 +77,15 @@ fun EmptyArtCanvas(
     onBlack: Boolean = false,
 ) {
     val colors = MaterialTheme.colorScheme
-    val dark = colors.background.luminance() < 0.5f
+    val dark = colors.isDark
     val pal = remember(dark, onBlack, colors.surface, colors.onSurface) {
         Pal(
             line = if (onBlack) Color.White.copy(alpha = 0.6f) else colors.onSurface.copy(alpha = 0.55f),
-            paper = if (onBlack) Color(0xFF1E1E1E) else colors.surface,
+            paper = if (onBlack) EmptyArtPaperOnBlack else colors.surface,
             mint = if (dark || onBlack) Mint else Mint.copy(alpha = 0.9f),
-            mintLine = if (dark || onBlack) Mint else Color(0xFF08785A),
+            mintLine = if (dark || onBlack) Mint else MintOnLight,
             sky = Sky.copy(alpha = if (dark || onBlack) 0.55f else 0.5f),
-            skyLine = if (dark || onBlack) Sky else Color(0xFF2D6FB8),
+            skyLine = if (dark || onBlack) Sky else SkyOnLight,
         )
     }
 

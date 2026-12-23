@@ -1,5 +1,20 @@
 package com.example.vaku.feature.splash
 
+import com.example.vaku.ui.theme.LogoBlueStops
+import com.example.vaku.ui.theme.LogoDarkStops
+import com.example.vaku.ui.theme.LogoDot
+import com.example.vaku.ui.theme.LogoGlossStops
+import com.example.vaku.ui.theme.LogoHandleStops
+import com.example.vaku.ui.theme.LogoHillStops
+import com.example.vaku.ui.theme.LogoLensStops
+import com.example.vaku.ui.theme.LogoMainStops
+import com.example.vaku.ui.theme.LogoPinkStops
+import com.example.vaku.ui.theme.LogoRingOutline
+import com.example.vaku.ui.theme.LogoRingStops
+import com.example.vaku.ui.theme.LogoShadowStops
+import com.example.vaku.ui.theme.LogoShineStops
+import com.example.vaku.ui.theme.LogoSkyStops
+import com.example.vaku.ui.theme.LogoSunStops
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.infiniteRepeatable
@@ -101,7 +116,7 @@ private val SKY = Card(
     393.1f, 793.7f, 258.9f, 568.9f, -52.0f, 75.2f,
     vertical(
         568.9f,
-        0f to Color(0xFF4BB2FC), 0.40f to Color(0xFF1E5CFB), 0.75f to Color(0xFF1A2ACE), 1f to Color(0xFF1921C1),
+        *LogoSkyStops,
     ),
 )
 
@@ -109,7 +124,7 @@ private val BLUE = Card(
     478.7f, 670.5f, 431.5f, 694.4f, -38.0f, 87.1f,
     diagonal(
         Offset(-431.5f / 2f, -694.4f / 2f), Offset(431.5f * 0.2f, 694.4f / 2f),
-        0f to Color(0xFF7DB6FB), 0.30f to Color(0xFF4A62F3), 0.65f to Color(0xFF4030DF), 1f to Color(0xFF3A22D0),
+        *LogoBlueStops,
     ),
 )
 
@@ -117,7 +132,7 @@ private val PINK = Card(
     878.0f, 603.0f, 360.0f, 594.0f, 23.9f, 56.0f,
     diagonal(
         Offset(360f / 2f, -594f / 2f), Offset(-360f / 3f, 594f / 2f),
-        0f to Color(0xFFFF8E98), 0.35f to Color(0xFFF45BA8), 0.70f to Color(0xFF8E2BA8), 1f to Color(0xFF6A1F96),
+        *LogoPinkStops,
     ),
 )
 
@@ -125,8 +140,7 @@ private val MAIN = Card(
     658.8f, 598.3f, 589.7f, 795.9f, -15.2f, 86.0f,
     vertical(
         795.9f,
-        0f to Color(0xFF6AEBDA), 0.12f to Color(0xFF49D5DA), 0.30f to Color(0xFF2DBEDF),
-        0.60f to Color(0xFF1D6FD0), 1f to Color(0xFF6F3BFA),
+        *LogoMainStops,
     ),
 )
 
@@ -186,21 +200,20 @@ private val MAIN_CLIP: Path by lazy {
 }
 
 private val HILL_BRUSH = Brush.linearGradient(
-    0f to Color(0xFF0F85B4), 0.25f to Color(0xFF0A5A9A), 0.55f to Color(0xFF1546A8),
-    0.75f to Color(0xFF2438BF), 1f to Color(0xFF5E35F8),
+    *LogoHillStops,
     start = Offset(0f, -200f), end = Offset(0f, 400f),
 )
 
 private val SUN_LOCAL: Offset by lazy { MAIN.toLocal(510f, 390f) }
 private val SUN_BRUSH: Brush by lazy {
     Brush.linearGradient(
-        0f to Color(0xFFE4FBF4), 1f to Color(0xFFB4F2FA),
+        *LogoSunStops,
         start = SUN_LOCAL - Offset(45f, 45f), end = SUN_LOCAL + Offset(45f, 45f),
     )
 }
 
 private val GLOSS_BRUSH = Brush.radialGradient(
-    0f to Color(0x66FFFFFF), 1f to Color(0x00FFFFFF),
+    *LogoGlossStops,
     center = Offset(-260f, -340f), radius = 280f,
 )
 
@@ -208,33 +221,30 @@ private val LENS_CENTER = Offset(LOGO_LENS_X, LOGO_LENS_Y)
 private val HANDLE_END = Offset(1053f, 1055f)
 
 private val SHADOW_BRUSH = Brush.radialGradient(
-    0f to Color(0x99030A2E), 0.73f to Color(0x8C030A2E), 1f to Color(0x00030A2E),
+    *LogoShadowStops,
     center = LENS_CENTER + Offset(-8f, 14f), radius = 380f,
 )
 
 private val HANDLE_BRUSH = Brush.linearGradient(
-    0f to Color(0xFFBAE2FB), 0.45f to Color(0xFFC9CCFB), 1f to Color(0xFFF8A6E3),
+    *LogoHandleStops,
     start = Offset(900f, 900f), end = Offset(1100f, 1100f),
 )
 
 private val RING_BRUSH = Brush.linearGradient(
-    0f to Color(0xFFF8FEFF), 0.5f to Color(0xFFE6F4FC), 1f to Color(0xFFBFE2FB),
+    *LogoRingStops,
     start = Offset(500f, 500f), end = Offset(1000f, 1000f),
 )
 
 private val DARK_BRUSH = Brush.linearGradient(
-    0f to Color(0xFF051D50), 1f to Color(0xFF030A36),
+    *LogoDarkStops,
     start = Offset(560f, 560f), end = Offset(930f, 930f),
 )
 
 private val LENS_BRUSH = Brush.linearGradient(
-    0f to Color(0xFF52E9D3), 0.35f to Color(0xFF1966BD), 0.55f to Color(0xFF2746B4),
-    0.72f to Color(0xFF6E3CB2), 0.90f to Color(0xFFF34FA2), 1f to Color(0xFFFF5C95),
+    *LogoLensStops,
     start = Offset(620f, 620f), end = Offset(870f, 870f),
 )
 
-private val RING_OUTLINE = Color(0xFF8AC7EE)
-private val DOT_COLOR = Color(0xFFD2F5FC)
 
 // ---------------------------------------------------------------------------------------------------------------
 // Drawing
@@ -350,7 +360,7 @@ private fun DrawScope.drawMagnifier(p: LogoPose) {
 
         // Ring, dark band, glass
         drawCircle(brush = RING_BRUSH, radius = 277f, center = LENS_CENTER, alpha = a)
-        drawCircle(color = RING_OUTLINE, radius = 276f, center = LENS_CENTER, style = Stroke(2.5f), alpha = a * 0.7f)
+        drawCircle(color = LogoRingOutline, radius = 276f, center = LENS_CENTER, style = Stroke(2.5f), alpha = a * 0.7f)
         drawCircle(brush = DARK_BRUSH, radius = 203f, center = LENS_CENTER, alpha = a)
 
         val glass = (p.lensIn * p.lensOpen).coerceIn(0f, 1f) * a
@@ -363,7 +373,7 @@ private fun DrawScope.drawMagnifier(p: LogoPose) {
             )
             // Reflection that drifts a little as the magnifier moves
             drawCircle(
-                color = DOT_COLOR,
+                color = LogoDot,
                 radius = 41f,
                 center = Offset(682f + p.glint * 12f, 688f + p.glint * 8f),
                 alpha = glass,
@@ -378,7 +388,7 @@ private fun DrawScope.drawShine(position: Float) {
     val centre = -250f + position * 1750f
     val half = 150f
     val band = Brush.linearGradient(
-        0f to Color(0x00FFFFFF), 0.5f to Color(0x80FFFFFF), 1f to Color(0x00FFFFFF),
+        *LogoShineStops,
         start = Offset((centre - half) * d, (centre - half) * d),
         end = Offset((centre + half) * d, (centre + half) * d),
     )

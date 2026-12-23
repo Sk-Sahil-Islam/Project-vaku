@@ -1,5 +1,8 @@
 package com.example.vaku.feature.vakusearch
 
+import com.example.vaku.ui.components.GuestActions
+import com.example.vaku.feature.collections.AmbientHazeBackdrop
+import com.example.vaku.ui.components.HeaderContainer
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -48,8 +51,6 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.vaku.R
 import com.example.vaku.domain.model.MediaImage
-import com.example.vaku.feature.collections.HazeBackdrop
-import com.example.vaku.feature.collections.HeaderContainer
 import com.example.vaku.feature.viewer.LibraryPhotoViewer
 import com.example.vaku.ui.components.CenteredMessage
 import com.example.vaku.ui.components.EmptyArt
@@ -96,7 +97,7 @@ fun VakuSearchScreen(
     }
 
     Box(modifier.fillMaxSize()) {
-        HazeBackdrop(hazeState, dark) {
+        AmbientHazeBackdrop(hazeState, dark) {
             val top = Modifier.fillMaxSize().padding(top = headerHeight)
             when (state.phase) {
                 VakuSearchPhase.Idle -> Box(top) {
@@ -109,9 +110,9 @@ fun VakuSearchScreen(
 
                 VakuSearchPhase.SignedOut -> Box(top) {
                     CenteredMessage(
-                        title = "Sign in to use Vaku Search",
+                        title = "Log in to use Vaku Search",
                         body = "Vaku Search finds the photos you have added to Vaku.",
-                        actionLabel = "Sign in",
+                        actionLabel = GuestActions.LogIn,
                         onAction = onLogin,
                         art = EmptyArt.Vault,
                     )

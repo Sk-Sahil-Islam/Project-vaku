@@ -1,5 +1,8 @@
 package com.example.vaku.feature.auth
 
+import com.example.vaku.ui.theme.VakuShape
+import com.example.vaku.ui.theme.StrengthFair
+import com.example.vaku.ui.theme.StrengthGood
 import com.example.vaku.ui.components.pressScale
 import com.example.vaku.ui.components.Motion
 import com.example.vaku.ui.components.DrawnCheck
@@ -44,7 +47,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
-import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -158,7 +160,7 @@ internal fun AuthPrimaryButton(
         enabled = enabled,
         interactionSource = interaction,
         modifier = modifier.fillMaxWidth().height(54.dp).pressScale(interaction),
-        shape = RoundedCornerShape(16.dp),
+        shape = CircleShape,
     ) {
         // label -> spinner -> check mark, each one popping in as the last one shrinks away
         AnimatedContent(
@@ -186,7 +188,7 @@ internal fun AuthPrimaryButton(
 /** Quiet text button for secondary actions like "Continue as guest". */
 @Composable
 internal fun AuthTextAction(text: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
-    TextButton(onClick = onClick, modifier = modifier.fillMaxWidth().height(48.dp)) {
+    TextButton(onClick = onClick, modifier = modifier.fillMaxWidth().height(48.dp), shape = CircleShape) {
         Text(
             text,
             style = MaterialTheme.typography.labelLarge,
@@ -234,8 +236,8 @@ private fun PasswordStrength(password: String) {
     val fraction by animateFloatAsState(score / 4f, tween(Motion.Long, easing = Motion.Emphasized), label = "strengthFill")
     val target = when (score) {
         0, 1 -> colors.error
-        2 -> Color(0xFFF2A100)
-        3 -> Color(0xFF7CB342)
+        2 -> StrengthFair
+        3 -> StrengthGood
         else -> colors.primary
     }
     val barColor by animateColorAsState(target, tween(Motion.Long), label = "strengthColor")
@@ -263,7 +265,7 @@ internal fun InfoBanner(message: String, icon: Int = R.drawable.rounded_mail_24)
     Row(
         Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
+            .clip(VakuShape.Control)
             .background(colors.surfaceVariant.copy(alpha = 0.6f))
             .padding(horizontal = 14.dp, vertical = 12.dp),
         verticalAlignment = Alignment.Top,
@@ -278,7 +280,7 @@ internal fun InfoBanner(message: String, icon: Int = R.drawable.rounded_mail_24)
 internal fun SwitchLine(prompt: String, action: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
     Row(modifier, verticalAlignment = Alignment.CenterVertically) {
         Text(prompt, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        TextButton(onClick = onClick) {
+        TextButton(onClick = onClick, shape = CircleShape) {
             Text(action, fontWeight = FontWeight.SemiBold)
         }
     }
@@ -337,7 +339,7 @@ fun SignInScreen(
         )
         ErrorBanner(state.error)
 
-        TextButton(onClick = onForgotPassword, modifier = Modifier.align(Alignment.End)) {
+        TextButton(onClick = onForgotPassword, modifier = Modifier.align(Alignment.End), shape = CircleShape) {
             Text("Forgot password?")
         }
 
@@ -400,14 +402,6 @@ fun SignUpScreen(
         )
         PasswordStrength(state.password)
 
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Checkbox(checked = state.agreed, onCheckedChange = viewModel::onAgreedChange)
-            Text(
-                "I agree to the Terms and Privacy Policy. I choose which albums Vaku can read.",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
         ErrorBanner(state.error)
 
         AuthPrimaryButton(

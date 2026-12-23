@@ -1,5 +1,9 @@
 package com.example.vaku.feature.home
 
+import com.example.vaku.ui.theme.VakuShape
+import com.example.vaku.ui.components.FilterSheet
+import com.example.vaku.ui.selection.SelectionBadge
+import com.example.vaku.ui.theme.StarGold
 import com.example.vaku.ui.components.staggerIn
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
@@ -78,96 +82,60 @@ internal fun RatingFilterSheet(
     onSet: (Set<Int>) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    val scope = rememberCoroutineScope()
     val haptics = LocalHapticFeedback.current
     val colors = MaterialTheme.colorScheme
 
     fun tick() = haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
 
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = sheetState,
-        containerColor = colors.surface,
+    FilterSheet(
+        title = "Rating",
+        hasSelection = selected.isNotEmpty(),
+        resultCount = resultCount,
+        onClear = { onSet(emptySet()) },
+        onDismiss = onDismiss,
+        buttonStagger = 4,
     ) {
-        Column(
-            Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 20.dp)
-                .padding(bottom = 16.dp)
-                .navigationBarsPadding(),
-        ) {
-            // Header: title + Clear (only when there is something to clear)
-            Row(Modifier.fillMaxWidth().staggerIn(0), verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text("Rating", style = MaterialTheme.typography.titleLarge)
-                    Text(
-                        "Pick one or more",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = colors.onSurfaceVariant,
-                    )
-                }
-                AnimatedVisibility(visible = selected.isNotEmpty(), enter = fadeIn(tween(150)), exit = fadeOut(tween(150))) {
-                    TextButton(onClick = { tick(); onSet(emptySet()) }) { Text("Clear") }
-                }
+        Spacer(Modifier.height(16.dp))
+
+        // Quick picks
+        Row(Modifier.staggerIn(1), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            QuickPick("4", showStar = true, trail = "& up", selected = selected == BestRated) {
+                tick(); onSet(if (selected == BestRated) emptySet() else BestRated)
             }
-
-            Spacer(Modifier.height(16.dp))
-
-            // Quick picks
-            Row(Modifier.staggerIn(1), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                QuickPick("4", showStar = true, trail = "& up", selected = selected == BestRated) {
-                    tick(); onSet(if (selected == BestRated) emptySet() else BestRated)
-                }
-                QuickPick("All rated", showStar = false, trail = "", selected = selected == AllRated) {
-                    tick(); onSet(if (selected == AllRated) emptySet() else AllRated)
-                }
+            QuickPick("All rated", showStar = false, trail = "", selected = selected == AllRated) {
+                tick(); onSet(if (selected == AllRated) emptySet() else AllRated)
             }
-
-            Spacer(Modifier.height(16.dp))
-
-            // 1..5 stars, left to right
-            Row(Modifier.fillMaxWidth().staggerIn(2), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                (1..5).forEach { level ->
-                    val count = counts[level] ?: 0
-                    val on = level in selected
-                    StarTile(
-                        level = level,
-                        count = count,
-                        selected = on,
-                        enabled = on || count > 0,
-                        onClick = { tick(); onToggle(level) },
-                        modifier = Modifier.weight(1f),
-                    )
-                }
-            }
-
-            Spacer(Modifier.height(8.dp))
-
-            // Unrated sits apart: it is "no stars", not "fewer stars"
-            val unrated = counts[0] ?: 0
-            UnratedRow(
-                count = unrated,
-                selected = 0 in selected,
-                enabled = 0 in selected || unrated > 0,
-                onClick = { tick(); onToggle(0) },
-            )
-
-            Spacer(Modifier.height(20.dp))
-
-            // The result, before you leave
-            val label = when {
-                selected.isEmpty() -> "Done"
-                resultCount == 0 -> "No photos match"
-                resultCount == 1 -> "Show 1 photo"
-                else -> "Show %,d photos".format(resultCount)
-            }
-            Button(
-                onClick = { scope.launch { sheetState.hide() }.invokeOnCompletion { onDismiss() } },
-                modifier = Modifier.fillMaxWidth().height(52.dp).staggerIn(4),
-                shape = RoundedCornerShape(16.dp),
-            ) { Text(label, fontWeight = FontWeight.SemiBold) }
         }
+
+        Spacer(Modifier.height(16.dp))
+
+        // 1..5 stars, left to right
+        Row(Modifier.fillMaxWidth().staggerIn(2), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            (1..5).forEach { level ->
+                val count = counts[level] ?: 0
+                val on = level in selected
+                StarTile(
+                    level = level,
+                    count = count,
+                    selected = on,
+                    enabled = on || count > 0,
+                    onClick = { tick(); onToggle(level) },
+                    modifier = Modifier.weight(1f),
+                )
+            }
+        }
+
+        Spacer(Modifier.height(8.dp))
+
+        // Unrated sits apart: it is "no stars", not "fewer stars"
+        val unrated = counts[0] ?: 0
+        UnratedRow(
+            count = unrated,
+            selected = 0 in selected,
+            enabled = 0 in selected || unrated > 0,
+            onClick = { tick(); onToggle(0) },
+        )
+
     }
 }
 
@@ -200,16 +168,18 @@ private fun StarTile(
 
     Column(
         modifier
-            .height(76.dp)
+            .height(96.dp)
             .alpha(if (enabled) 1f else 0.38f)
-            .clip(RoundedCornerShape(16.dp))
+            .clip(VakuShape.Control)
             .background(bg)
-            .border(BorderStroke(1.5.dp, border), RoundedCornerShape(16.dp))
+            .border(BorderStroke(1.5.dp, border), VakuShape.Control)
             .toggleable(value = selected, enabled = enabled, role = Role.Checkbox, onValueChange = { onClick() })
             .clearAndSetSemantics { contentDescription = desc },
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
+        SelectionBadge(selected, rim = colors.outline)
+        Spacer(Modifier.height(6.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
                 "$level",
@@ -253,9 +223,9 @@ private fun UnratedRow(count: Int, selected: Boolean, enabled: Boolean, onClick:
             .fillMaxWidth()
             .height(52.dp)
             .alpha(if (enabled) 1f else 0.38f)
-            .clip(RoundedCornerShape(16.dp))
+            .clip(VakuShape.Control)
             .background(bg)
-            .border(BorderStroke(1.5.dp, border), RoundedCornerShape(16.dp))
+            .border(BorderStroke(1.5.dp, border), VakuShape.Control)
             .toggleable(value = selected, enabled = enabled, role = Role.Checkbox, onValueChange = { onClick() })
             .clearAndSetSemantics { contentDescription = desc }
             .padding(horizontal = 16.dp),
@@ -268,10 +238,8 @@ private fun UnratedRow(count: Int, selected: Boolean, enabled: Boolean, onClick:
             modifier = Modifier.weight(1f),
         )
         Text(countLabel(count), style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant)
-        if (selected) {
-            Spacer(Modifier.width(10.dp))
-            Icon(painterResource(R.drawable.rounded_check_24), null, Modifier.size(20.dp), tint = StarGold)
-        }
+        Spacer(Modifier.width(10.dp))
+        SelectionBadge(selected, rim = colors.outline)
     }
 }
 
@@ -299,6 +267,8 @@ private fun QuickPick(lead: String, showStar: Boolean, trail: String, selected: 
             .padding(horizontal = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        SelectionBadge(selected, rim = colors.outline)
+        Spacer(Modifier.width(8.dp))
         Text(lead, style = MaterialTheme.typography.labelLarge)
         if (showStar) {
             Spacer(Modifier.width(2.dp))

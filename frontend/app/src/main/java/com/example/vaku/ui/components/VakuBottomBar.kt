@@ -60,7 +60,7 @@ import androidx.compose.ui.unit.dp
 import com.example.vaku.app.navigation.Screen
 import com.example.vaku.ui.theme.Mint
 import dev.chrisbanes.haze.HazeState
-import com.example.vaku.feature.upload.OrbBase
+import com.example.vaku.ui.theme.OrbBase
 import com.example.vaku.feature.upload.UploadTabOrb
 import com.example.vaku.feature.upload.UploadTabStatus
 

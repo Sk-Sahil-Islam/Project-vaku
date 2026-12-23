@@ -50,6 +50,9 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.example.vaku.feature.hashing.PhotoHashIndexer
 import com.example.vaku.app.navigation.Screen
+import com.example.vaku.core.permissions.hasMediaAccess
+import com.example.vaku.feature.onboarding.ConsentScreen
+import com.example.vaku.feature.onboarding.PhotoAccessScreen
 import com.example.vaku.feature.auth.SignInScreen
 import com.example.vaku.feature.auth.SignUpScreen
 import com.example.vaku.feature.auth.WelcomeScreen
@@ -164,8 +167,15 @@ class MainActivity : FragmentActivity() {
                 // ---- Splash ----
                 // Skipped when the process is already warm (rotation, re-opening from recents): shown once per process.
                 var startup by remember { mutableStateOf<AppStartup?>(null) }
-                LaunchedEffect(Unit) {
-                    if (splashShownInThisProcess) return@LaunchedEffect
+
+                // The first-launch gates: terms accepted AND photo access granted. Until both are true the app reads no
+                // photos and makes no network calls. start() and begin() are safe to call again (they ignore repeats).
+                val termsAccepted = session?.termsAccepted == true
+                var mediaGranted by remember { mutableStateOf(this@MainActivity.hasMediaAccess()) }
+                val gatesPassed = termsAccepted && mediaGranted
+
+                LaunchedEffect(gatesPassed) {
+                    if (!gatesPassed) return@LaunchedEffect
                     withFrameNanos { }   // the splash has been drawn once: now (and only now) start the real work
                     startup = withContext(Dispatchers.Default) {
                         hashIndexer.get().start()
@@ -178,7 +188,8 @@ class MainActivity : FragmentActivity() {
                     mutableStateOf(if (splashShownInThisProcess) SplashPhase.Done else SplashPhase.Loading)
                 }
                 val appVisible = splashPhase != SplashPhase.Loading
-                val splashReady = savedDark != null && session != null && startupState.finished
+                // Before the gates are passed there is no startup work to wait for: the splash can end and the consent screen opens
+                val splashReady = savedDark != null && session != null && (startupState.finished || !gatesPassed)
 
                 // Android 13+: ask for the notification permission the first time an upload starts.
                 // Uploads work without it. Only the progress and "uploads paused" notifications stay hidden.
@@ -213,6 +224,8 @@ class MainActivity : FragmentActivity() {
                     val s = session ?: return@LaunchedEffect
                     if (startDestination == null) {
                         startDestination = when {
+                            !s.termsAccepted -> Screen.ConsentScreen                              // fresh install, or the terms changed
+                            !this@MainActivity.hasMediaAccess() -> Screen.PhotoAccessScreen      // photo access missing
                             s.isAuthenticated -> Screen.HomeScreen
                             !s.onboardingDone -> Screen.WelcomeScreen   // first launch only
                             else -> Screen.HomeScreen                    // guest
@@ -243,6 +256,12 @@ class MainActivity : FragmentActivity() {
                 }
                 val goToSignUp: () -> Unit = {
                     navController.navigate(Screen.SignUpScreen) { launchSingleTop = true }
+                }
+
+                // Where the person lands once both first-launch gates are done (same rule as before the gates existed)
+                val afterGates: () -> Screen = {
+                    val s = session
+                    if (s?.isAuthenticated == true || s?.onboardingDone == true) Screen.HomeScreen else Screen.WelcomeScreen
                 }
 
                 val backStackEntry by navController.currentBackStackEntryAsState()
@@ -344,6 +363,35 @@ class MainActivity : FragmentActivity() {
                             popEnterTransition = { vakuPopEnter() },
                             popExitTransition = { vakuPopExit() },
                         ) {
+                            // ========== First-launch gates ==========
+
+                            composable<Screen.ConsentScreen> {
+                                ConsentScreen(
+                                    onAccept = {
+                                        mainViewModel.acceptTerms()
+                                        val next = if (this@MainActivity.hasMediaAccess()) afterGates() else Screen.PhotoAccessScreen
+                                        navController.navigate(next) {
+                                            popUpTo(Screen.ConsentScreen) { inclusive = true }
+                                            launchSingleTop = true
+                                        }
+                                    },
+                                    onDecline = { finish() },
+                                )
+                            }
+
+                            composable<Screen.PhotoAccessScreen> {
+                                PhotoAccessScreen(
+                                    onGranted = {
+                                        mediaGranted = true                     // starts the gallery reading, hashing, etc.
+                                        mainViewModel.onPhotoAccessGranted()
+                                        navController.navigate(afterGates()) {
+                                            popUpTo(Screen.PhotoAccessScreen) { inclusive = true }
+                                            launchSingleTop = true
+                                        }
+                                    },
+                                )
+                            }
+
                             // ========== Onboarding + Auth ==========
 
                             composable<Screen.WelcomeScreen> {

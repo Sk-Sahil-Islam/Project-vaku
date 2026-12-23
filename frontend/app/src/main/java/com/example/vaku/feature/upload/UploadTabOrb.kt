@@ -1,5 +1,8 @@
 package com.example.vaku.feature.upload
 
+import com.example.vaku.ui.theme.OnLiquid
+import com.example.vaku.ui.theme.OrbBase
+import com.example.vaku.ui.theme.PausedLiquid
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
@@ -103,8 +106,6 @@ private enum class Glyph { Cloud, Pause, Check }
 private val OrbSize = 38.dp
 private val GlyphSize = 22.dp
 /** The orb's disc in the dark theme. The bar uses a light neutral disc in the light theme. */
-internal val OrbBase = Color(0xFF142030)
-private val OnLiquid = Color(0xFF06382D)     // dark teal glyph where the mint liquid is behind it
 
 private class LastTabStatus { var value: UploadTabStatus? = null }
 
@@ -148,7 +149,7 @@ fun UploadTabOrb(
         target, tween(if (active) 450 else 600, easing = Motion.Standard), label = "uploadTabLevel",
     )
     val liquid by animateColorAsState(
-        if (paused) lerp(Mint, Color(0xFF8A9A96), 0.6f) else Mint, tween(400), label = "uploadTabLiquid",
+        if (paused) lerp(Mint, PausedLiquid, 0.6f) else Mint, tween(400), label = "uploadTabLiquid",
     )
     val aCloud by animateFloatAsState(if (glyph == Glyph.Cloud) 1f else 0f, tween(220), label = "uCloud")
     val aPause by animateFloatAsState(if (glyph == Glyph.Pause) 1f else 0f, tween(220), label = "uPause")

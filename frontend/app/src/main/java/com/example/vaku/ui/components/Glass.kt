@@ -1,5 +1,6 @@
 package com.example.vaku.ui.components
 
+import com.example.vaku.ui.theme.isDark
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -72,7 +73,7 @@ fun Modifier.glass(
 fun GlassIconButton(
     @DrawableRes icon: Int,
     contentDescription: String?,
-    isDark: Boolean,
+    isDark: Boolean = MaterialTheme.colorScheme.isDark,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     size: Dp = 44.dp,
@@ -96,7 +97,7 @@ fun GlassIconButton(
 /** Glass capsule for short labels and actions. Tappable when [onClick] is given. */
 @Composable
 fun GlassPill(
-    isDark: Boolean,
+    isDark: Boolean = MaterialTheme.colorScheme.isDark,
     modifier: Modifier = Modifier,
     onClick: (() -> Unit)? = null,
     content: @Composable RowScope.() -> Unit,

@@ -127,6 +127,10 @@ class LibraryViewerViewModel @Inject constructor(
         viewModelScope.launch { privacy.setPhotosHidden(setOf(id), true) }
     }
 
+    fun unhide(id: Long) {
+        viewModelScope.launch { privacy.setPhotosHidden(setOf(id), false) }
+    }
+
     /** Older phones: the app's own Recently Deleted. */
     fun trash(id: Long) {
         uploads.dropFromQueue(setOf(id))

@@ -1,5 +1,12 @@
 package com.example.vaku.feature.viewer
 
+import com.example.vaku.ui.components.VakuSwitch
+import com.example.vaku.ui.theme.VakuShape
+import com.example.vaku.ui.components.ConfirmDialog
+import com.example.vaku.ui.components.DialogTone
+import com.example.vaku.ui.components.CapsuleButton
+import com.example.vaku.ui.theme.DarkPanel
+import com.example.vaku.ui.theme.DiscardRed
 import android.graphics.Bitmap
 import android.os.Build
 import androidx.compose.foundation.Canvas
@@ -115,7 +122,6 @@ import kotlin.math.exp
 import kotlin.math.floor
 import kotlin.math.sqrt
 
-private val EditorPanel = Color(0xFF1C1C1E)
 private const val MIN_CROP = 0.1f   // the crop box never gets smaller than 10% of the photo
 
 private enum class EditTool(val label: String, @DrawableRes val icon: Int, val min: Float = -1f) {
@@ -476,9 +482,9 @@ fun PhotoEditor(
                     EditorIconButton(R.drawable.rounded_redo_24, "Redo", redoStack.isNotEmpty() && !saving) { redo() }
                     Spacer(Modifier.weight(1f))
                     if (state.hasChanges && !saving) {
-                        EditorPill("Reset", Color.White.copy(alpha = 0.12f), Color.White, true) { change { state = EditState() } }
+                        CapsuleButton("Reset", Color.White.copy(alpha = 0.12f), Color.White, height = 44.dp, horizontalPadding = 20.dp) { change { state = EditState() } }
                     }
-                    EditorPill("Save", Mint, Color.Black, state.hasChanges && !saving) { askSave = true }
+                    CapsuleButton("Save", Mint, Color.Black, enabled = state.hasChanges && !saving, height = 44.dp, horizontalPadding = 20.dp) { askSave = true }
                 }
 
                 // ── Picture ──
@@ -593,7 +599,7 @@ fun PhotoEditor(
                         Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp))
-                            .background(EditorPanel)
+                            .background(DarkPanel)
                             .navigationBarsPadding()
                             .padding(top = 18.dp, bottom = 12.dp),
                     ) {
@@ -667,49 +673,44 @@ fun PhotoEditor(
     }
 
     if (askSave) {
-        EditorDialog(
+        ConfirmDialog(
+            iconRes = R.drawable.rounded_photo_edit_24,
+            tone = DialogTone.Photo,
             title = "Save a copy",
             message = "Your edits are saved as a new photo. The original stays exactly as it is.",
             confirmLabel = "Save",
             confirmColor = Mint,
             confirmTextColor = Color.Black,
             onConfirm = { save() },
-            onCancel = { askSave = false },
-        ) {
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(16.dp))
-                    .background(Color.White.copy(alpha = 0.08f))
-                    .clickable { keepInfo = !keepInfo }
-                    .padding(start = 16.dp, end = 12.dp, top = 6.dp, bottom = 6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text("Keep location and camera info", color = Color.White, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
-                Switch(
-                    checked = keepInfo,
-                    onCheckedChange = { keepInfo = it },
-                    colors = SwitchDefaults.colors(
-                        checkedThumbColor = Color.Black,
-                        checkedTrackColor = Mint,
-                        uncheckedThumbColor = Color.White.copy(alpha = 0.8f),
-                        uncheckedTrackColor = Color.White.copy(alpha = 0.2f),
-                        uncheckedBorderColor = Color.Transparent,
-                    ),
-                )
-            }
-        }
+            onDismiss = { askSave = false },
+            extra = {
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .clip(VakuShape.Control)
+                        .background(Color.White.copy(alpha = 0.08f))
+                        .clickable { keepInfo = !keepInfo }
+                        .padding(start = 16.dp, end = 12.dp, top = 6.dp, bottom = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text("Keep location and camera info", color = Color.White, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+                    VakuSwitch(keepInfo, { keepInfo = it }, onPhoto = true)
+                }
+            },
+        )
     }
 
     if (askDiscard) {
-        EditorDialog(
+        ConfirmDialog(
+            iconRes = R.drawable.rounded_photo_edit_24,
+            tone = DialogTone.Photo,
             title = "Discard your edits?",
             message = "The changes you made to this photo won't be saved.",
             confirmLabel = "Discard",
-            confirmColor = Color(0xFFFF6B6B),
+            confirmColor = DiscardRed,
             confirmTextColor = Color.Black,
             onConfirm = { askDiscard = false; onDismiss() },
-            onCancel = { askDiscard = false },
+            onDismiss = { askDiscard = false },
         )
     }
 }
@@ -1015,7 +1016,7 @@ private fun FilterTools(
         LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             items(PhotoFilter.entries.toList()) { f ->
                 val on = f == selected
-                val shape = RoundedCornerShape(16.dp)
+                val shape = VakuShape.Control
                 Box(
                     Modifier
                         .size(width = 68.dp, height = 96.dp)
@@ -1076,76 +1077,6 @@ private fun EditorIconButton(@androidx.annotation.DrawableRes iconRes: Int, desc
         contentAlignment = Alignment.Center,
     ) {
         Icon(painterResource(iconRes), description, Modifier.size(20.dp), tint = Color.White.copy(alpha = if (enabled) 1f else 0.35f))
-    }
-}
-
-@Composable
-private fun EditorPill(
-    text: String,
-    container: Color,
-    content: Color,
-    enabled: Boolean,
-    modifier: Modifier = Modifier,
-    onClick: () -> Unit,
-) {
-    Box(
-        modifier
-            .height(44.dp)
-            .clip(CircleShape)
-            .background(if (enabled) container else container.copy(alpha = 0.35f))
-            .clickable(enabled = enabled, onClick = onClick)
-            .padding(horizontal = 20.dp),
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(text, color = if (enabled) content else content.copy(alpha = 0.6f), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
-    }
-}
-
-/** Same look as the viewer's confirm dialogs: dark rounded card, thin rim, pill buttons. */
-@Composable
-private fun EditorDialog(
-    title: String,
-    message: String,
-    confirmLabel: String,
-    confirmColor: Color,
-    confirmTextColor: Color,
-    onConfirm: () -> Unit,
-    onCancel: () -> Unit,
-    extra: (@Composable () -> Unit)? = null,
-) {
-    Dialog(onDismissRequest = onCancel) {
-        Column(
-            Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(28.dp))
-                .background(EditorPanel)
-                .border(1.dp, Color.White.copy(alpha = 0.12f), RoundedCornerShape(28.dp))
-                .padding(24.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            Box(Modifier.size(52.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.1f)), contentAlignment = Alignment.Center) {
-                Icon(painterResource(R.drawable.rounded_photo_edit_24), null, Modifier.size(24.dp), tint = Color.White)
-            }
-            Spacer(Modifier.height(16.dp))
-            Text(title, color = Color.White, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center)
-            Spacer(Modifier.height(8.dp))
-            Text(message, color = Color.White.copy(alpha = 0.7f), style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center)
-            if (extra != null) {
-                Spacer(Modifier.height(16.dp))
-                extra()
-            }
-            Spacer(Modifier.height(24.dp))
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Box(
-                    Modifier.weight(1f).height(48.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.1f)).clickable(onClick = onCancel),
-                    contentAlignment = Alignment.Center,
-                ) { Text("Cancel", color = Color.White, style = MaterialTheme.typography.labelLarge) }
-                Box(
-                    Modifier.weight(1f).height(48.dp).clip(CircleShape).background(confirmColor).clickable(onClick = onConfirm),
-                    contentAlignment = Alignment.Center,
-                ) { Text(confirmLabel, color = confirmTextColor, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold) }
-            }
-        }
     }
 }
 

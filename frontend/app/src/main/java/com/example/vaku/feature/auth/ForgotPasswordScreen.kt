@@ -136,8 +136,8 @@ fun ForgotPasswordScreen(
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            TextButton(onClick = { viewModel.goBack() }) { Text("Change email") }
-                            TextButton(onClick = viewModel::sendCode, enabled = state.canResend) {
+                            TextButton(onClick = { viewModel.goBack() }, shape = CircleShape) { Text("Change email") }
+                            TextButton(onClick = viewModel::sendCode, enabled = state.canResend, shape = CircleShape) {
                                 Text(if (state.resendSeconds > 0) "Resend in ${state.resendSeconds}s" else "Resend code")
                             }
                         }

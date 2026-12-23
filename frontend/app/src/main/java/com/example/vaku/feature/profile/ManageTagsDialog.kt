@@ -1,5 +1,9 @@
 package com.example.vaku.feature.profile
 
+import androidx.compose.foundation.shape.CircleShape
+import com.example.vaku.ui.components.AppDialog
+import com.example.vaku.ui.components.CapsuleButton
+import com.example.vaku.ui.components.NameDialog
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -60,63 +64,50 @@ fun ManageTagsDialog(
     var renaming by remember { mutableStateOf<String?>(null) }
     var deleting by remember { mutableStateOf<Pair<String, Int>?>(null) }
 
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("Tags", fontWeight = FontWeight.SemiBold) },
-        text = {
-            if (tags.isEmpty()) {
-                Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-                    EmptyArtCanvas(EmptyArt.Tags, width = 150.dp)
-                    Spacer(Modifier.height(8.dp))
-                    Text(
-                        "No tags yet. Open a photo, tap Info and choose Add Tags. Tags you add can be searched.",
-                        color = colors.onSurfaceVariant,
-                        textAlign = TextAlign.Center,
-                    )
-                }
-            } else {
-                LazyColumn(Modifier.heightIn(max = 380.dp)) {
-                    items(tags, key = { it.first.lowercase() }) { (tag, count) ->
-                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                            Column(Modifier.weight(1f).padding(vertical = 6.dp)) {
-                                Text(tag, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.Medium)
-                                Text(
-                                    if (count == 1) "1 photo" else "$count photos",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = colors.onSurfaceVariant,
-                                )
-                            }
-                            TagAction(R.drawable.rounded_rename_24, "Rename $tag", colors.primary) { renaming = tag }
-                            Spacer(Modifier.width(8.dp))
-                            TagAction(R.drawable.rounded_delete_24, "Delete $tag", colors.error) { deleting = tag to count }
+    AppDialog(onDismiss) {
+        Text("Tags", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
+        Spacer(Modifier.height(16.dp))
+        if (tags.isEmpty()) {
+            Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+                EmptyArtCanvas(EmptyArt.Tags, width = 150.dp)
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    "No tags yet. Open a photo, tap Info and choose Add Tags. Tags you add can be searched.",
+                    color = colors.onSurfaceVariant,
+                    textAlign = TextAlign.Center,
+                )
+            }
+        } else {
+            LazyColumn(Modifier.heightIn(max = 380.dp)) {
+                items(tags, key = { it.first.lowercase() }) { (tag, count) ->
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f).padding(vertical = 6.dp)) {
+                            Text(tag, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.Medium)
+                            Text(
+                                if (count == 1) "1 photo" else "$count photos",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = colors.onSurfaceVariant,
+                            )
                         }
+                        TagAction(R.drawable.rounded_rename_24, "Rename $tag", colors.primary) { renaming = tag }
+                        Spacer(Modifier.width(8.dp))
+                        TagAction(R.drawable.rounded_delete_24, "Delete $tag", colors.error) { deleting = tag to count }
                     }
                 }
             }
-        },
-        confirmButton = { TextButton(onClick = onDismiss) { Text("Done") } },
-    )
+        }
+        Spacer(Modifier.height(20.dp))
+        CapsuleButton("Done", colors.primary, colors.onPrimary, Modifier.fillMaxWidth(), onClick = onDismiss)
+    }
 
     renaming?.let { old ->
-        var text by remember(old) { mutableStateOf(old) }
-        val done = { onRename(old, text); renaming = null }
-        AlertDialog(
-            onDismissRequest = { renaming = null },
-            title = { Text("Rename tag") },
-            text = {
-                OutlinedTextField(
-                    value = text,
-                    onValueChange = { text = it.take(MAX_TAG_LENGTH) },
-                    singleLine = true,
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                    keyboardActions = KeyboardActions(onDone = { done() }),
-                    modifier = Modifier.fillMaxWidth(),
-                )
-            },
-            confirmButton = {
-                TextButton(onClick = done, enabled = text.isNotBlank()) { Text("Rename", fontWeight = FontWeight.SemiBold) }
-            },
-            dismissButton = { TextButton(onClick = { renaming = null }) { Text("Cancel") } },
+        NameDialog(
+            title = "Rename tag",
+            confirmLabel = "Rename",
+            initial = old,
+            maxLength = MAX_TAG_LENGTH,
+            onDismiss = { renaming = null },
+            onConfirm = { onRename(old, it); renaming = null },
         )
     }
 
@@ -139,7 +130,7 @@ private fun TagAction(iconRes: Int, description: String, accent: Color, onClick:
     Box(
         Modifier
             .size(38.dp)
-            .clip(RoundedCornerShape(11.dp))
+            .clip(CircleShape)
             .background(accent.copy(alpha = 0.12f))
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center,
