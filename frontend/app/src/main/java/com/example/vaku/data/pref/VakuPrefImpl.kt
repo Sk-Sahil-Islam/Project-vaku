@@ -128,6 +128,9 @@ class VakuPrefImpl(
         }
     }
 
+    override fun observeUserId(): Flow<String?> =
+        dataStore.data.map { prefs -> prefs[USER_ID_KEY] }
+
     override suspend fun saveUserEmail(email: String) {
         dataStore.edit { prefs ->
             prefs[USER_EMAIL_KEY] = email

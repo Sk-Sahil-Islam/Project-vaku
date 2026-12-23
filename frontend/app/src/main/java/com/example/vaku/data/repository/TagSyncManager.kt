@@ -13,6 +13,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -29,6 +30,7 @@ import kotlinx.coroutines.sync.withLock
 import javax.inject.Inject
 import javax.inject.Singleton
 import com.example.vaku.domain.repository.PhotoHashRepository
+import com.example.vaku.domain.model.RemoteTags
 import com.example.vaku.domain.model.TagSnapshot
 import com.example.vaku.domain.repository.ActivityRepository
 
@@ -42,8 +44,10 @@ enum class TagLoad { Loading, Ready, Failed }
  *
  *  - PUSH: photos whose tags changed here (ActivityRepository.tagsDirty) are sent with PUT /images/tags, identified by
  *    the photo's SHA-256. Only photos the server already has can be sent; the others wait until they are uploaded.
- *  - PULL: GET /images/tags brings the account's tags down and matches them to local photos by SHA-256.
- *  - CONFLICTS: the newest edit wins (each record carries the time of its last edit).
+ *  - PULL: GET /images/tags brings the account's tags down and matches them to local photos by SHA-256. This happens
+ *    at sign-in and each time the app comes back to the screen.
+ *  - CONFLICTS: the edit that reaches the server last wins. The server numbers the versions; phone clocks are not used.
+ *  - ACCOUNTS: each account's tags are stored separately on the phone.
  *
  * Runs only while the user is signed in, tags are switched on and "Sync tags" is on. Failures are silent: the changes
  * stay marked and go out the next time something triggers a sync.
@@ -65,6 +69,11 @@ class TagSyncManager @Inject constructor(
     private val _load = MutableStateFlow(TagLoad.Loading)
     val load: StateFlow<TagLoad> = _load.asStateFlow()
 
+    private val foreground = MutableStateFlow(0)
+
+    /** The app came back to the screen: another phone may have changed tags meanwhile. */
+    fun onForeground() = foreground.update { it + 1 }
+
     // Only touched inside [mutex] / the single collector below.
     private var needPull = true
     private var lastPullServerTime: Long? = null
@@ -75,22 +84,30 @@ class TagSyncManager @Inject constructor(
         if (started) return
         started = true
         scope.launch {
-            combine(authStateManager.authState, pref.observeTagsEnabled(), pref.observeTagSyncEnabled()) { auth, tags, sync ->
-                auth is AuthState.Authenticated && tags && sync
+            combine(
+                authStateManager.authState, pref.observeTagsEnabled(), pref.observeTagSyncEnabled(), pref.observeUserId(),
+            ) { auth, tags, sync, userId ->
+                userId.takeIf { auth is AuthState.Authenticated && tags && sync }
             }
                 .distinctUntilChanged()
-                .collectLatest { active ->
+                .collectLatest { owner ->
                     _load.value = TagLoad.Loading
-                    if (!active) return@collectLatest
+                    if (owner == null) return@collectLatest
                     // Signed in (or just switched on): start with a full pull
                     needPull = true
                     lastPullServerTime = null
                     var lastSynced: Set<Long> = emptySet()
+                    var lastForeground = foreground.value
                     val indexing = indexer.progress.map { it.running }.distinctUntilChanged()
-                    // Something to send, a photo became "on the server", or the photo check started / finished
-                    combine(activity.tagsDirty, hashes.syncedMediaIds, indexing) { _, synced, busy -> synced to busy }
+                    // Something to send, a photo became "on the server", the photo check started / finished,
+                    // or the app was reopened
+                    combine(activity.tagsDirty, hashes.syncedMediaIds, indexing, foreground) { _, synced, busy, opened ->
+                        Triple(synced, busy, opened)
+                    }
                         .debounce(DEBOUNCE_MS)
-                        .collectLatest { (synced, busy) ->
+                        .collectLatest { (synced, busy, opened) ->
+                            if (opened != lastForeground) needPull = true
+                            lastForeground = opened
                             // A newly matched photo may have tags that are older than the last pull,
                             // so ask for everything again, not only what changed since then
                             if (!lastSynced.containsAll(synced)) {
@@ -99,7 +116,7 @@ class TagSyncManager @Inject constructor(
                             }
                             lastSynced = synced
                             var wait = RETRY_MS
-                            while (!syncNow(busy)) {
+                            while (!syncNow(owner, busy)) {
                                 delay(wait)
                                 wait = (wait * 2).coerceAtMost(MAX_RETRY_MS)
                             }
@@ -109,62 +126,70 @@ class TagSyncManager @Inject constructor(
     }
 
     /** Pull first, so a tag the server refuses can never stop the download. False = try again later. */
-    private suspend fun syncNow(indexing: Boolean): Boolean = mutex.withLock {
+    private suspend fun syncNow(owner: String, indexing: Boolean): Boolean = mutex.withLock {
         try {
-            if (needPull) pull()
+            if (needPull) pull(owner)
             // While photos are still being checked, some tags cannot be matched to their photo yet
             _load.value = if (indexing) TagLoad.Loading else TagLoad.Ready
-            push()
+            push(owner)
             true
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             Log.w(TAG, "Tag sync failed, will retry: ${e.message}")
-            if (needPull) _load.value = TagLoad.Failed
+            if (needPull && lastPullServerTime == null) _load.value = TagLoad.Failed
             false
         }
     }
 
-    private suspend fun push() {
-        val dirty = activity.dirtyTagSnapshots()
-        if (dirty.isEmpty()) return
+    private suspend fun push(owner: String) {
+        val pending = activity.pendingTagSnapshots(owner)
+        if (pending.isEmpty()) return
 
-        val shaByMedia = hashes.hashesForMediaIds(dirty.map { it.id })
+        val shaByMedia = hashes.hashesForMediaIds(pending.map { it.id })
         val onServer = hashes.serverHashes()
 
-        // One record per sha: if several local copies of the same bytes were edited, the newest edit is sent
+        // One record per sha. Of several local copies of the same bytes, a real edit beats a resend, then the latest
         val bySha = HashMap<String, TagSnapshot>()
-        for (d in dirty) {
+        for (d in pending) {
             val sha = shaByMedia[d.id] ?: continue          // not hashed yet
             if (sha !in onServer) continue                   // not uploaded yet: stays marked
             val current = bySha[sha]
-            if (current == null || d.stamp > current.stamp) bySha[sha] = d
+            val better = current == null ||
+                    (current.onlyIfMissing && !d.onlyIfMissing) ||
+                    (current.onlyIfMissing == d.onlyIfMissing && d.stamp > current.stamp)
+            if (better) bySha[sha] = d
         }
         if (bySha.isEmpty()) return
 
+        val sentStamps = pending.associate { it.id to it.stamp }
         for (chunk in bySha.entries.chunked(PUT_CHUNK)) {
-            val response = api.putTags(PutTagsRequest(chunk.map { (sha, snap) -> TagRecordDto(sha, snap.tags, snap.stamp) }))
-            // The answer is the final state (the account may already have had a newer edit): adopt it
-            applyFromServer(response.items)
+            if (pref.getUserId() != owner) return            // never send one account's tags to another
+            val response = api.putTags(PutTagsRequest(chunk.map { (sha, snap) ->
+                TagRecordDto(sha, snap.tags, onlyIfMissing = snap.onlyIfMissing)
+            }))
+            // The answer is the final state: adopt it
+            applyFromServer(owner, response.items, sentStamps)
         }
     }
 
-    private suspend fun pull() {
+    private suspend fun pull(owner: String) {
         val response = api.getTags(since = lastPullServerTime)
-        applyFromServer(response.items)
+        if (pref.getUserId() != owner) return
+        applyFromServer(owner, response.items)
         lastPullServerTime = response.serverTime ?: lastPullServerTime
         needPull = false
     }
 
-    private suspend fun applyFromServer(items: List<TagRecordDto>) {
+    private suspend fun applyFromServer(owner: String, items: List<TagRecordDto>, sentStamps: Map<Long, Long> = emptyMap()) {
         if (items.isEmpty()) return
         val localBySha = hashes.mediaIdsBySha(items.map { it.shaId })
-        val snapshots = items.flatMap { item ->
+        val remote = items.flatMap { item ->
             localBySha[item.shaId.trim().lowercase()].orEmpty().map { mediaId ->
-                TagSnapshot(mediaId, item.tags, item.updatedAt)
+                RemoteTags(mediaId, item.tags, item.version, sentStamps[mediaId])
             }
         }
-        activity.applyRemoteTags(snapshots)
+        activity.applyRemoteTags(owner, remote)
     }
 
     private companion object {

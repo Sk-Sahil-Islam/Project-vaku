@@ -10,8 +10,10 @@ data class TagRecordDto(
     @SerializedName("sha_id") val shaId: String,
     /** All tags of the photo. An empty list means "all tags removed" (the server must keep that record). */
     val tags: List<String> = emptyList(),
-    /** When the tags were last edited, epoch milliseconds, set by the phone that edited them. Newest edit wins. */
-    @SerializedName("updated_at") val updatedAt: Long = 0L,
+    /** Set by the server each time the tags change. A higher number is newer. Ignored when sending. */
+    val version: Long = 0L,
+    /** When sending: keep the server's tags if it already has some for this photo. */
+    @SerializedName("only_if_missing") val onlyIfMissing: Boolean = false,
 )
 
 /** PUT /images/tags */

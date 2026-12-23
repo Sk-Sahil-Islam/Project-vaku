@@ -4,6 +4,7 @@ import androidx.compose.runtime.Immutable
 import androidx.lifecycle.ViewModel
 import com.example.vaku.core.common.Resource
 import com.example.vaku.data.remote.dto.image.SearchImagesResponse
+import com.example.vaku.data.remote.dto.image.SearchQuotaDto
 import com.example.vaku.di.AuthState
 import com.example.vaku.di.AuthStateManager
 import com.example.vaku.domain.repository.ActivityRepository
@@ -19,6 +20,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flow
@@ -26,10 +28,11 @@ import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
 import javax.inject.Inject
 
 /** Where the Vaku search for the text in the box stands. */
-enum class VakuSearchPhase { Idle, SignedOut, Searching, Failed, Done }
+enum class VakuSearchPhase { Idle, SignedOut, Searching, Failed, LimitReached, Done }
 
 @Immutable
 data class VakuSearchUiState(
@@ -50,6 +53,7 @@ private sealed interface Remote {
     /** [mediaIds] are the LOCAL photos that match, best first. */
     data class Done(val query: String, val mediaIds: List<Long>) : Remote
     data class Failed(val query: String) : Remote
+    data class LimitReached(val query: String) : Remote
 }
 
 /**
@@ -74,6 +78,14 @@ class VakuSearchViewModel @Inject constructor(
     private val submitted = MutableStateFlow(Submitted("", 0))
     private val viewerIndex = MutableStateFlow<Int?>(null)
 
+    /** The testing-phase daily limit. Null while unknown, or when there is none. */
+    private val _quota = MutableStateFlow<SearchQuotaDto?>(null)
+    val quota: StateFlow<SearchQuotaDto?> = _quota.asStateFlow()
+
+    /** The last answer. The flow restarts after the app was in the background, and that must not use up a search. */
+    @Volatile
+    private var answered: Pair<Submitted, Remote.Done>? = null
+
     /** Photos in Recently Deleted do not show up in the results. */
     private val liveImages = combine(gallery.visibleImages, activity.trashed) { images, trashed ->
         if (trashed.isEmpty()) images else images.filter { it.id !in trashed }
@@ -91,18 +103,31 @@ class VakuSearchViewModel @Inject constructor(
                     emit(Remote.SignedOut(q))
                     return@flow
                 }
+                answered?.let { (previous, done) ->
+                    if (previous == sub) {
+                        emit(done)
+                        return@flow
+                    }
+                }
                 emit(Remote.Loading(q))
                 var response: SearchImagesResponse? = null
+                var errorCode: Int? = null
                 photos.searchImages(q, SEARCH_LIMIT).collect { r ->
                     if (r is Resource.Success) response = r.data
+                    if (r is Resource.Error) errorCode = r.httpCode
                 }
                 val resp = response
                 if (resp == null) {
-                    emit(Remote.Failed(q))
+                    val latest = loadQuota()
+                    val usedUp = errorCode == 429 && latest?.remaining == 0
+                    emit(if (usedUp) Remote.LimitReached(q) else Remote.Failed(q))
                 } else {
+                    _quota.value = resp.quota
                     // Keep the server's order (best match first)
                     val shaIds = resp.results.orEmpty().mapNotNull { it.shaId }
-                    emit(Remote.Done(q, hashes.mediaIdsFor(shaIds)))
+                    val done = Remote.Done(q, hashes.mediaIdsFor(shaIds))
+                    answered = sub to done
+                    emit(done)
                 }
             }
         }
@@ -124,11 +149,25 @@ class VakuSearchViewModel @Inject constructor(
             }
             r is Remote.SignedOut && r.query == trimmed -> VakuSearchUiState(query, VakuSearchPhase.SignedOut, viewerIndex = viewer)
             r is Remote.Failed && r.query == trimmed -> VakuSearchUiState(query, VakuSearchPhase.Failed, viewerIndex = viewer)
+            r is Remote.LimitReached && r.query == trimmed -> VakuSearchUiState(query, VakuSearchPhase.LimitReached, viewerIndex = viewer)
             // Sent, and the server has not answered yet
             else -> VakuSearchUiState(query, VakuSearchPhase.Searching, viewerIndex = viewer)
         }
     }.flowOn(Dispatchers.Default)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), VakuSearchUiState())
+
+    /** Called when the screen opens, so the limit is shown before the first search. */
+    fun refreshQuota() {
+        if (authStateManager.authState.value !is AuthState.Authenticated) return
+        viewModelScope.launch { loadQuota() }
+    }
+
+    /** Keeps the last known value if the server cannot be reached. */
+    private suspend fun loadQuota(): SearchQuotaDto? {
+        val response = photos.searchQuota() ?: return _quota.value
+        _quota.value = response.quota
+        return response.quota
+    }
 
     fun onQueryChange(text: String) {
         rawQuery.value = text

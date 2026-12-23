@@ -202,7 +202,7 @@ class PhotoLabelRepositoryImpl @Inject constructor(
         // `images` is newest first, so the photos people look at most become searchable first
         val todo = images.filter { known[it.id] != it.dateModified }
         val total = images.size
-        var done = total - todo.size
+        val done = total - todo.size
         if (todo.isEmpty()) {
             _progress.value = LabelProgress(done = total, total = total, running = false)
             return false
@@ -219,8 +219,6 @@ class PhotoLabelRepositoryImpl @Inject constructor(
                     dao.upsert(rows)
                     failedBatches = 0
                     labelledAny = true
-                    done += rows.size
-                    _progress.value = LabelProgress(done, total, running = true)
                 } else if (++failedBatches >= MAX_FAILED_BATCHES) {
                     return false // the model is not working right now: do not hammer it, try again on the next change
                 }
@@ -234,7 +232,14 @@ class PhotoLabelRepositoryImpl @Inject constructor(
     private suspend fun labelBatch(batch: List<MediaImage>): List<PhotoLabelEntity> = coroutineScope {
         // A few at a time: some photos are decoded while others are analysed
         val gate = Semaphore(CONCURRENCY)
-        batch.map { img -> async { gate.withPermit { labelOne(img) } } }.awaitAll().filterNotNull()
+        // Progress moves photo by photo (not once per saved batch), so the time estimate can start within seconds
+        batch.map { img ->
+            async {
+                gate.withPermit {
+                    labelOne(img)?.also { _progress.update { p -> p.copy(done = p.done + 1) } }
+                }
+            }
+        }.awaitAll().filterNotNull()
     }
 
     /**

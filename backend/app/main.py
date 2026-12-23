@@ -18,6 +18,7 @@ from app.services.token_cleanup import refresh_token_cleanup_loop
 from app.models.user import User  # noqa: F401
 from app.models.refresh_token import RefreshToken  # noqa: F401
 from app.models.image_tag import ImageTag  # noqa: F401
+from app.models.search_usage import SearchUsage  # noqa: F401
 
 
 logger = logging.getLogger(__name__)

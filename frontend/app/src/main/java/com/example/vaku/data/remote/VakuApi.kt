@@ -8,6 +8,7 @@ import com.example.vaku.data.remote.dto.image.RehashRequest
 import com.example.vaku.data.remote.dto.image.RehashResponse
 import com.example.vaku.data.remote.dto.image.SearchImagesRequest
 import com.example.vaku.data.remote.dto.image.SearchImagesResponse
+import com.example.vaku.data.remote.dto.image.SearchQuotaResponse
 import com.example.vaku.data.remote.dto.image.TagsResponse
 import okhttp3.MultipartBody
 import retrofit2.http.Body
@@ -32,6 +33,9 @@ interface VakuApi {
 
     @POST("images/search")
     suspend fun searchImages(@Body request: SearchImagesRequest): SearchImagesResponse
+
+    @GET("images/search/quota")
+    suspend fun getSearchQuota(): SearchQuotaResponse
 
     /** Tags of the user's photos. [since] = server_time of the previous pull: only records changed after it. */
     @GET("images/tags")

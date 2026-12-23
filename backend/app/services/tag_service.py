@@ -1,11 +1,10 @@
-"""Database side of photo tags: save with "newest edit wins", read, and move a record to a new hash."""
+"""Database side of photo tags: save (the last save wins), read, and move a record to a new hash."""
 from sqlalchemy.orm import Session
 
 from app.models.image_tag import ImageTag
 from app.schemas.tags import RejectedTag, TagRecord
 from app.services.tag_rules import (
     SINCE_LOOKBACK_MS,
-    clamp_updated_at,
     clean_tags,
     incoming_wins,
     normalize_sha,
@@ -35,9 +34,9 @@ def put_tags(
         if sha not in owned:
             rejected.append(RejectedTag(sha_id=item.sha_id, reason="unknown_image"))
             continue
-        # The same photo twice in one request: the newest edit counts
+        # The same photo twice in one request: the later one counts, but a resend never replaces a real edit
         current = wanted.get(sha)
-        if current is None or item.updated_at > current.updated_at:
+        if current is None or current.only_if_missing or not item.only_if_missing:
             wanted[sha] = item
 
     if not wanted:
@@ -53,20 +52,15 @@ def put_tags(
     result: list[ImageTag] = []
     for sha, item in wanted.items():
         row = stored.get(sha)
-        updated_at = clamp_updated_at(item.updated_at, now_ms)
+        tags = clean_tags(item.tags)
         if row is None:
-            row = ImageTag(
-                user_id=user_id,
-                sha_id=sha,
-                tags=clean_tags(item.tags),
-                updated_at=updated_at,
-                modified_at=now_ms,
-            )
+            row = ImageTag(user_id=user_id, sha_id=sha, tags=tags, updated_at=now_ms, modified_at=now_ms)
             db.add(row)
-        elif incoming_wins(updated_at, row.updated_at):
-            row.tags = clean_tags(item.tags)
-            row.updated_at = updated_at
-            row.modified_at = now_ms
+        elif not item.only_if_missing and tags != row.tags:
+            row.tags = tags
+            row.updated_at = now_ms
+            # Always higher than before, even if the server clock was stepped back
+            row.modified_at = max(now_ms, row.modified_at + 1)
         result.append(row)
 
     return result, rejected
@@ -103,5 +97,5 @@ def move_tag_record(db: Session, user_id: str, old_sha: str, new_sha: str, now_m
     elif incoming_wins(old.updated_at, new.updated_at):
         new.tags = list(old.tags or [])
         new.updated_at = old.updated_at
-        new.modified_at = now_ms
+        new.modified_at = max(now_ms, new.modified_at + 1)
     db.delete(old)

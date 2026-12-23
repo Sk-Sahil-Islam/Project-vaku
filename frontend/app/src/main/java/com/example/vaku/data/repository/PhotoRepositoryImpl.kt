@@ -5,6 +5,7 @@ import com.example.vaku.data.remote.VakuApi
 import com.example.vaku.data.remote.dto.image.ImageEncodeResponse
 import com.example.vaku.data.remote.dto.image.SearchImagesRequest
 import com.example.vaku.data.remote.dto.image.SearchImagesResponse
+import com.example.vaku.data.remote.dto.image.SearchQuotaResponse
 import com.example.vaku.domain.repository.PhotoRepository
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -50,6 +51,15 @@ class PhotoRepositoryImpl(private val api: VakuApi) : PhotoRepository {
             emit(Resource.Error(message = e.message ?: "An unexpected error occurred"))
         }
     }.flowOn(Dispatchers.IO)
+
+    override suspend fun searchQuota(): SearchQuotaResponse? =
+        try {
+            api.getSearchQuota()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            null
+        }
 
     private fun <T> HttpException.toError(default: String): Resource.Error<T> =
         Resource.Error(

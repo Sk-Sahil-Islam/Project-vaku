@@ -23,6 +23,7 @@ interface VakuPref {
     suspend fun saveUserId(userId: String)
     suspend fun getUserId(): String?
     suspend fun clearUserId()
+    fun observeUserId(): Flow<String?>
 
     suspend fun saveUserEmail(email: String)
     suspend fun clearUserEmail()

@@ -233,7 +233,10 @@ class MainActivity : FragmentActivity() {
                     }
                 }
 
-                LifecycleEventEffect(Lifecycle.Event.ON_START) { mainViewModel.verifySession() }
+                LifecycleEventEffect(Lifecycle.Event.ON_START) {
+                    mainViewModel.verifySession()
+                    mainViewModel.refreshTags()
+                }
 
                 // Signed out (or token expired) after being logged in -> back to Log in
                 var wasAuthenticated by remember { mutableStateOf<Boolean?>(null) }

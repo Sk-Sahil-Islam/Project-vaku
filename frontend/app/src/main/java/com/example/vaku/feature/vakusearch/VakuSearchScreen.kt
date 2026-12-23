@@ -6,6 +6,7 @@ import com.example.vaku.ui.components.HeaderContainer
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -50,6 +51,7 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.vaku.R
+import com.example.vaku.data.remote.dto.image.SearchQuotaDto
 import com.example.vaku.domain.model.MediaImage
 import com.example.vaku.feature.viewer.LibraryPhotoViewer
 import com.example.vaku.ui.components.CenteredMessage
@@ -57,6 +59,8 @@ import com.example.vaku.ui.components.EmptyArt
 import com.example.vaku.ui.components.GlassIconButton
 import com.example.vaku.ui.components.MediaThumbnail
 import dev.chrisbanes.haze.HazeState
+import java.text.DateFormat
+import java.util.Date
 
 /**
  * Vaku search: describe a photo in your own words and the server finds it. Opened from the Vaku tab. This is the
@@ -72,6 +76,7 @@ fun VakuSearchScreen(
     viewModel: VakuSearchViewModel = hiltViewModel(),
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val quota by viewModel.quota.collectAsStateWithLifecycle()
     val focus = LocalFocusManager.current
     val focusRequester = remember { FocusRequester() }
 
@@ -83,6 +88,7 @@ fun VakuSearchScreen(
     var viewerPhotos by remember { mutableStateOf(emptyList<MediaImage>()) }
 
     LaunchedEffect(Unit) {
+        viewModel.refreshQuota()
         val example = PendingVakuQuery.take()
         if (example == null) focusRequester.requestFocus()
         else {
@@ -99,7 +105,13 @@ fun VakuSearchScreen(
     Box(modifier.fillMaxSize()) {
         AmbientHazeBackdrop(hazeState, dark) {
             val top = Modifier.fillMaxSize().padding(top = headerHeight)
-            when (state.phase) {
+            // With nothing left, say so up front instead of inviting another search
+            val phase = if (state.phase == VakuSearchPhase.Idle && quota?.remaining == 0) {
+                VakuSearchPhase.LimitReached
+            } else {
+                state.phase
+            }
+            when (phase) {
                 VakuSearchPhase.Idle -> Box(top) {
                     CenteredMessage(
                         title = "Search in your own words",
@@ -127,6 +139,16 @@ fun VakuSearchScreen(
                         actionLabel = "Try again",
                         onAction = ::search,
                         art = EmptyArt.Offline,
+                    )
+                }
+
+                VakuSearchPhase.LimitReached -> Box(top) {
+                    val resets = quota?.let { " You can search again after ${resetTime(it)}." }.orEmpty()
+                    CenteredMessage(
+                        title = "That’s all your searches for today",
+                        body = "We’re still testing Vaku Search, so there is a daily limit.$resets " +
+                                "The search on Home still works.",
+                        art = EmptyArt.AskInWords,
                     )
                 }
 
@@ -178,24 +200,27 @@ fun VakuSearchScreen(
             hazeState = hazeState,
             modifier = Modifier.align(Alignment.TopCenter).onSizeChanged { headerPx = it.height },
         ) {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                GlassIconButton(R.drawable.rounded_arrow_back_ios_24, "Back", dark, onBack)
-                Spacer(Modifier.width(12.dp))
-                TextField(
-                    value = state.query,
-                    onValueChange = viewModel::onQueryChange,
-                    modifier = Modifier.weight(1f).focusRequester(focusRequester),
-                    singleLine = true,
-                    placeholder = { Text("Describe the photo") },
-                    shape = CircleShape,
-                    colors = TextFieldDefaults.colors(
-                        focusedIndicatorColor = Color.Transparent,
-                        unfocusedIndicatorColor = Color.Transparent,
-                        disabledIndicatorColor = Color.Transparent,
-                    ),
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                    keyboardActions = KeyboardActions(onSearch = { search() }),
-                )
+            Column(Modifier.fillMaxWidth()) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    GlassIconButton(R.drawable.rounded_arrow_back_ios_24, "Back", dark, onBack)
+                    Spacer(Modifier.width(12.dp))
+                    TextField(
+                        value = state.query,
+                        onValueChange = viewModel::onQueryChange,
+                        modifier = Modifier.weight(1f).focusRequester(focusRequester),
+                        singleLine = true,
+                        placeholder = { Text("Describe the photo") },
+                        shape = CircleShape,
+                        colors = TextFieldDefaults.colors(
+                            focusedIndicatorColor = Color.Transparent,
+                            unfocusedIndicatorColor = Color.Transparent,
+                            disabledIndicatorColor = Color.Transparent,
+                        ),
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                        keyboardActions = KeyboardActions(onSearch = { search() }),
+                    )
+                }
+                quota?.let { QuotaNotice(it) }
             }
         }
     }
@@ -206,3 +231,23 @@ fun VakuSearchScreen(
         }
     }
 }
+
+/** Tells testers about the daily limit and how many searches they have left. */
+@Composable
+private fun QuotaNotice(quota: SearchQuotaDto) {
+    val left = if (quota.remaining > 0) {
+        "${quota.remaining} of ${quota.limit} left today."
+    } else {
+        "None left until ${resetTime(quota)}."
+    }
+    Text(
+        "We’re in testing, so Vaku Search is limited to ${quota.limit} searches a day. $left",
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.padding(start = 4.dp, end = 4.dp, top = 8.dp),
+    )
+}
+
+/** The reset moment as a time of day on this phone. */
+private fun resetTime(quota: SearchQuotaDto): String =
+    DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(quota.resetsAt))

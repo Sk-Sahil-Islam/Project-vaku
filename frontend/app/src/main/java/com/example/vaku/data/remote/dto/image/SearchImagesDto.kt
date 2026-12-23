@@ -11,6 +11,20 @@ data class SearchImagesRequest(
 data class SearchImagesResponse(
     val query: String? = null,
     val results: List<SearchResultDto>? = null,
+    /** Testing-phase daily limit. Null when the server has no limit. */
+    @SerializedName("quota") val quota: SearchQuotaDto? = null,
+)
+
+data class SearchQuotaDto(
+    @SerializedName("limit") val limit: Int = 0,
+    @SerializedName("remaining") val remaining: Int = 0,
+    /** When the count starts again, epoch ms. */
+    @SerializedName("resets_at") val resetsAt: Long = 0,
+)
+
+/** GET /images/search/quota */
+data class SearchQuotaResponse(
+    @SerializedName("quota") val quota: SearchQuotaDto? = null,
 )
 
 data class SearchResultDto(

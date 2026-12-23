@@ -47,6 +47,11 @@ class Settings(BaseSettings):
     # (0 or less = no cutoff).
     SEARCH_MIN_SCORE: float = 0.2
 
+    # Testing phase: Vaku searches (POST /images/search) each user can make per day. 0 = no limit.
+    SEARCH_DAILY_LIMIT: int = 5
+    # When the day rolls over. 330 = midnight India time (UTC+05:30); 0 = midnight UTC.
+    SEARCH_LIMIT_UTC_OFFSET_MINUTES: int = 330
+
     # Throttling of login, register and the password-reset routes (in memory, per server process).
     RATE_LIMIT_ENABLED: bool = True
     # Set to true only behind a proxy you control: the client IP is then taken from X-Forwarded-For.

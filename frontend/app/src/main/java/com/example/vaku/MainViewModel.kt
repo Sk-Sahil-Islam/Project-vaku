@@ -11,6 +11,7 @@ import com.example.vaku.domain.repository.PrivacyRepository
 import com.example.vaku.feature.upload.UploadManager
 import com.example.vaku.feature.upload.UploadState
 import com.example.vaku.data.pref.VakuPref
+import com.example.vaku.data.repository.TagSyncManager
 import com.example.vaku.di.AuthState
 import com.example.vaku.di.AuthStateManager
 import com.example.vaku.di.SessionRefresher
@@ -39,6 +40,7 @@ class MainViewModel @Inject constructor(
     private val uploads: UploadManager,
     private val privacy: PrivacyRepository,
     private val media: MediaRepository,
+    private val tagSync: TagSyncManager,
     indexer: PhotoHashIndexer,
 ) : ViewModel() {
 
@@ -122,6 +124,9 @@ class MainViewModel @Inject constructor(
     fun verifySession() {
         viewModelScope.launch { sessionRefresher.verify() }
     }
+
+    /** The app came back to the screen: fetch tag changes made on other phones. */
+    fun refreshTags() = tagSync.onForeground()
 
     /** The person accepted the Terms + Privacy Policy on the first-launch screen. Remembered with the version. */
     fun acceptTerms() {

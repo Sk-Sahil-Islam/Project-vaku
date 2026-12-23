@@ -29,9 +29,11 @@ from app.schemas.image import (
     ImageSearchResponse,
     ImageSearchResult,
     ImageUploadResponse,
+    SearchQuotaResponse,
     UploadResult,
     UploadStatus,
 )
+from app.services import search_quota
 from app.services.clip_service import get_clip_service
 from app.services.qdrant_service import (
     existing_image_hashes,
@@ -465,33 +467,62 @@ async def search_images(
             detail="Search query cannot be blank.",
         )
 
-    loop = asyncio.get_running_loop()
+    user_id = str(current_user.id)
 
-    # Same pool as uploads, so the blocking API call stays off the event loop.
-    text_embedding = await loop.run_in_executor(
-        CLIP_POOL,
-        _encode_text,
-        query,
-    )
+    # Counted before the paid embedding call, so a user over the limit costs nothing.
+    allowed, day, quota = await run_in_threadpool(search_quota.reserve, user_id)
+    if not allowed:
+        raise HTTPException(
+            status_code=429,
+            detail=(
+                f"We're in testing, so Vaku Search is limited to {quota['limit']} searches a day. "
+                "You've used them all for today."
+            ),
+        )
 
-    # Qdrant only searches images belonging to this user.
-    results = await run_in_threadpool(
-        search_user_images,
-        user_id=str(current_user.id),
-        embedding=text_embedding,
-        limit=request.limit,
-        min_score=settings.SEARCH_MIN_SCORE,
-    )
+    try:
+        loop = asyncio.get_running_loop()
 
-    results.sort(
-        key=lambda result: result["score"],
-        reverse=True,
-    )
+        # Same pool as uploads, so the blocking API call stays off the event loop.
+        text_embedding = await loop.run_in_executor(
+            CLIP_POOL,
+            _encode_text,
+            query,
+        )
+
+        # Qdrant only searches images belonging to this user.
+        results = await run_in_threadpool(
+            search_user_images,
+            user_id=user_id,
+            embedding=text_embedding,
+            limit=request.limit,
+            min_score=settings.SEARCH_MIN_SCORE,
+        )
+
+        results.sort(
+            key=lambda result: result["score"],
+            reverse=True,
+        )
+    except BaseException:
+        # The user got no results, so this one doesn't count. (Not awaited: it must also run on cancellation.)
+        search_quota.refund(user_id, day)
+        raise
 
     return ImageSearchResponse(
         query=query,
         results=[ImageSearchResult(**result) for result in results],
+        quota=quota,
     )
+
+
+@router.get(
+    "/search/quota",
+    response_model=SearchQuotaResponse,
+)
+def search_quota_status(
+    current_user: User = Depends(get_current_user),
+):
+    return SearchQuotaResponse(quota=search_quota.get_quota(str(current_user.id)))
 
 
 @router.get(

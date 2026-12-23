@@ -1,5 +1,6 @@
 package com.example.vaku.domain.repository
 
+import com.example.vaku.domain.model.RemoteTags
 import com.example.vaku.domain.model.Stamped
 import com.example.vaku.domain.model.TagSnapshot
 import kotlinx.coroutines.flow.Flow
@@ -38,7 +39,7 @@ interface ActivityRepository {
     /** [stars] 1..5 sets the rating, 0 clears it. */
     suspend fun setRating(id: Long, stars: Int)
 
-    /** Replaces all tags of one photo. Remembers when it was edited: the newest edit wins when the account is synced. */
+    /** Replaces all tags of one photo. Marks the photo to be sent to the account. */
     suspend fun setTags(id: Long, tags: List<String>)
 
     /** Renames a tag on every photo. If a photo already had the new name the two merge. */
@@ -47,16 +48,14 @@ interface ActivityRepository {
     /** Removes a tag from every photo. */
     suspend fun deleteTag(tag: String)
 
-    /** Photos whose tags still have to be sent to the account, with their tags (empty = all tags removed) and edit time. */
-    suspend fun dirtyTagSnapshots(): List<TagSnapshot>
+    /** What [owner]'s account still has to receive (empty tags = all tags removed). */
+    suspend fun pendingTagSnapshots(owner: String): List<TagSnapshot>
 
-    /**
-     * Merges what the account has into the phone: for each photo the NEWEST edit wins.
-     *  - account newer  -> its tags replace the local ones (nothing left to send for this photo)
-     *  - same time      -> already in sync
-     *  - phone newer    -> kept, and (still) waiting to be sent
-     */
-    suspend fun applyRemoteTags(items: List<TagSnapshot>)
+    /** Takes over what [owner]'s account has. An edit made here that is still waiting to be sent is kept. */
+    suspend fun applyRemoteTags(owner: String, items: List<RemoteTags>)
+
+    /** The photo's file changed: send its tags again, without replacing any the account already has. */
+    suspend fun markTagsForResend(id: Long)
 
     /** Call after photos were permanently deleted from the device. */
     suspend fun forget(ids: Set<Long>)

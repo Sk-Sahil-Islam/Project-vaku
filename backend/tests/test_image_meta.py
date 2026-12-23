@@ -53,70 +53,67 @@ def put(client, headers, *items):
     return client.put("/images/tags", json={"items": list(items)}, headers=headers)
 
 
-def rec(sha, tags, at):
-    return {"sha_id": sha, "tags": tags, "updated_at": at}
+def rec(sha, tags, only_if_missing=False):
+    return {"sha_id": sha, "tags": tags, "only_if_missing": only_if_missing}
+
+
+def plain(items):
+    return {i["sha_id"]: i["tags"] for i in items}
 
 
 # ---------------------------------------------------------------- tags
 
 def test_requires_login(meta):
     assert meta.get("/images/tags").status_code == 401
-    assert put(meta, {}, rec(SHA_A, ["x"], 1)).status_code == 401
+    assert put(meta, {}, rec(SHA_A, ["x"])).status_code == 401
 
 
 def test_put_then_get_roundtrip(meta):
     h = auth(meta)
-    resp = put(meta, h, rec(SHA_A, ["Goa", "beach"], 1000))
+    resp = put(meta, h, rec(SHA_A, ["Goa", "beach"]))
     assert resp.status_code == 200, resp.text
-    assert resp.json()["items"] == [rec(SHA_A, ["beach", "Goa"], 1000)]
-    assert resp.json()["server_time"] > 0
-
-    got = meta.get("/images/tags", headers=h).json()
-    assert got["items"] == [rec(SHA_A, ["beach", "Goa"], 1000)]
+    assert plain(resp.json()["items"]) == {SHA_A: ["beach", "Goa"]}
+    assert resp.json()["items"][0]["version"] > 0
+    assert plain(meta.get("/images/tags", headers=h).json()["items"]) == {SHA_A: ["beach", "Goa"]}
 
 
 def test_tags_are_cleaned(meta):
     h = auth(meta)
-    long_tag = "x" * 80
-    items = put(meta, h, rec(SHA_A, ["  Beach ", "beach", "", "Big   Sky", long_tag], 5)).json()["items"]
+    items = put(meta, h, rec(SHA_A, ["  Beach ", "beach", "", "Big   Sky", "x" * 80])).json()["items"]
     assert items[0]["tags"] == ["Beach", "Big Sky", "x" * 40]
 
 
 def test_photo_that_is_not_the_users_is_rejected_not_fatal(meta):
     h = auth(meta)
-    resp = put(meta, h, rec(SHA_A, ["ok"], 1), rec(SHA_C, ["nope"], 1), rec("zzz", ["bad"], 1))
+    resp = put(meta, h, rec(SHA_A, ["ok"]), rec(SHA_C, ["nope"]), rec("zzz", ["bad"]))
     assert resp.status_code == 200
     body = resp.json()
     assert [i["sha_id"] for i in body["items"]] == [SHA_A]
     assert {(r["sha_id"], r["reason"]) for r in body["rejected"]} == {(SHA_C, "unknown_image"), ("zzz", "invalid_sha")}
 
 
-def test_newest_edit_wins_and_answer_is_the_stored_state(meta):
+def test_last_save_wins_and_version_rises_even_if_the_clock_goes_back(meta, monkeypatch):
     h = auth(meta)
-    put(meta, h, rec(SHA_A, ["new"], 2000))
+    clock = {"now": 2_000_000}
+    monkeypatch.setattr(image_meta, "_now_ms", lambda: clock["now"])
+    first = put(meta, h, rec(SHA_A, ["first"])).json()["items"][0]
+    clock["now"] = 1_000_000
+    second = put(meta, h, rec(SHA_A, ["second"])).json()["items"][0]
+    assert second["tags"] == ["second"] and second["version"] > first["version"]
 
-    older = put(meta, h, rec(SHA_A, ["old"], 1000)).json()["items"]
-    assert older == [rec(SHA_A, ["new"], 2000)]          # the phone adopts this
 
-    newer = put(meta, h, rec(SHA_A, ["newest"], 3000)).json()["items"]
-    assert newer == [rec(SHA_A, ["newest"], 3000)]
-
-    same_time = put(meta, h, rec(SHA_A, ["other"], 3000)).json()["items"]
-    assert same_time == [rec(SHA_A, ["newest"], 3000)]   # equal time keeps what is stored
+def test_resend_never_replaces(meta):
+    h = auth(meta)
+    put(meta, h, rec(SHA_A, ["kept"]))
+    items = put(meta, h, rec(SHA_A, ["stale"], True), rec(SHA_B, ["added"], True)).json()["items"]
+    assert plain(items) == {SHA_A: ["kept"], SHA_B: ["added"]}
 
 
 def test_removing_all_tags_keeps_the_record(meta):
     h = auth(meta)
-    put(meta, h, rec(SHA_A, ["x"], 1000))
-    put(meta, h, rec(SHA_A, [], 2000))
-    assert meta.get("/images/tags", headers=h).json()["items"] == [rec(SHA_A, [], 2000)]
-
-
-def test_future_edit_time_is_clamped(meta):
-    h = auth(meta)
-    far_future = 4_000_000_000_000
-    stored = put(meta, h, rec(SHA_A, ["x"], far_future)).json()
-    assert stored["items"][0]["updated_at"] <= stored["server_time"] + 5 * 60 * 1000
+    put(meta, h, rec(SHA_A, ["x"]))
+    put(meta, h, rec(SHA_A, []))
+    assert plain(meta.get("/images/tags", headers=h).json()["items"]) == {SHA_A: []}
 
 
 def test_since_only_returns_what_changed(meta, monkeypatch):
@@ -124,9 +121,9 @@ def test_since_only_returns_what_changed(meta, monkeypatch):
     clock = {"now": 1_000_000}
     monkeypatch.setattr(image_meta, "_now_ms", lambda: clock["now"])
 
-    put(meta, h, rec(SHA_A, ["a"], 1))
+    put(meta, h, rec(SHA_A, ["a"]))
     clock["now"] = 2_000_000
-    put(meta, h, rec(SHA_B, ["b"], 2))
+    put(meta, h, rec(SHA_B, ["b"]))
 
     recent = meta.get("/images/tags", params={"since": 1_500_000}, headers=h).json()["items"]
     assert [i["sha_id"] for i in recent] == [SHA_B]
@@ -138,7 +135,7 @@ def test_since_only_returns_what_changed(meta, monkeypatch):
 def test_users_never_see_each_others_tags(meta):
     a = auth(meta, "a@example.com")
     b = auth(meta, "b@example.com")
-    put(meta, a, rec(SHA_A, ["private"], 1))
+    put(meta, a, rec(SHA_A, ["private"]))
     assert meta.get("/images/tags", headers=b).json()["items"] == []
 
 
@@ -150,7 +147,7 @@ def rehash(client, headers, *items):
 
 def test_rehash_moves_photo_and_its_tags(meta):
     h = auth(meta)
-    put(meta, h, rec(SHA_A, ["beach"], 1000))
+    put(meta, h, rec(SHA_A, ["beach"]))
 
     resp = rehash(meta, h, {"old_sha_id": SHA_A, "new_sha_id": SHA_C})
     assert resp.status_code == 200, resp.text
@@ -158,7 +155,7 @@ def test_rehash_moves_photo_and_its_tags(meta):
 
     tags = {i["sha_id"]: i for i in meta.get("/images/tags", headers=h).json()["items"]}
     assert SHA_A not in tags
-    assert tags[SHA_C]["tags"] == ["beach"] and tags[SHA_C]["updated_at"] == 1000
+    assert tags[SHA_C]["tags"] == ["beach"]
 
 
 def test_rehash_twice_is_harmless(meta):
@@ -185,9 +182,13 @@ def test_rehash_rename_only(meta):
     assert meta.state["rekey"][-1] == [(SHA_A, SHA_A, "Holiday.jpg")]   # path part removed
 
 
-def test_rehash_tags_merge_newest_wins(meta):
+def test_rehash_tags_merge_newest_wins(meta, monkeypatch):
     h = auth(meta)
-    put(meta, h, rec(SHA_A, ["from-old"], 1000), rec(SHA_B, ["from-new"], 5000))
+    clock = {"now": 1_000_000}
+    monkeypatch.setattr(image_meta, "_now_ms", lambda: clock["now"])
+    put(meta, h, rec(SHA_A, ["from-old"]))
+    clock["now"] = 2_000_000
+    put(meta, h, rec(SHA_B, ["from-new"]))
     rehash(meta, h, {"old_sha_id": SHA_A, "new_sha_id": SHA_B})
 
     tags = {i["sha_id"]: i for i in meta.get("/images/tags", headers=h).json()["items"]}

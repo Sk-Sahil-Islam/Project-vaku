@@ -29,6 +29,7 @@ import javax.inject.Inject
 import javax.inject.Singleton
 import com.example.vaku.domain.model.MediaImage
 import com.example.vaku.core.util.FileHasher
+import com.example.vaku.domain.repository.ActivityRepository
 import com.example.vaku.domain.repository.PhotoHashRepository
 import com.example.vaku.feature.metadata.ImageFormat
 import com.example.vaku.feature.metadata.ImageMetadata
@@ -72,6 +73,7 @@ class MetadataRepositoryImpl @Inject constructor(
     @ApplicationContext private val context: Context,
     private val hashes: PhotoHashRepository,
     private val api: VakuApi,
+    private val activity: ActivityRepository,
 ) : MetadataRepository {
     private val resolver: ContentResolver get() = context.contentResolver
     private val mutex = Mutex()   // one edit at a time
@@ -302,6 +304,8 @@ class MetadataRepositoryImpl @Inject constructor(
         }
         val (size, modified) = fileState(uri)
         hashes.replaceHash(mediaId, newSha, size, modified, onServer = onServer)
+        // The bytes changed: make sure the account has the tags under the new hash
+        if (onServer) activity.markTagsForResend(mediaId)
     }
 
     /** Puts the original back. If that worked the journal is done; if not it stays, so the next start can try again. */

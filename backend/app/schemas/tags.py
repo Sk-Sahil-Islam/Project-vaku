@@ -9,8 +9,12 @@ class TagRecord(BaseModel):
     sha_id: str
     # The raw list is cleaned on the server (trim, dedupe, 40 chars, 100 tags). The cap here only bounds the request.
     tags: list[str] = Field(default_factory=list, max_length=500)
-    # Epoch ms of the edit, set by the phone.
-    updated_at: int = Field(default=0, ge=0)
+    # Set by the server on every change. Ignored in requests.
+    version: int = 0
+    # Server time of the last change. Only for app versions that do not read `version`; ignored in requests.
+    updated_at: int = 0
+    # Do not replace tags the server already has for this photo.
+    only_if_missing: bool = False
 
 
 class PutTagsRequest(BaseModel):

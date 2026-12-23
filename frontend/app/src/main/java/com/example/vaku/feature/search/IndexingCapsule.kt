@@ -98,7 +98,7 @@ private class EtaTracker {
         val dt = now - lastAt
         if (dd <= 0 || dt < 400) return // wait for a real step
         val instant = dd.toFloat() / dt
-        rate = if (samples == 0) instant else 0.3f * instant + 0.7f * rate
+        rate = if (samples == 0) instant else 0.15f * instant + 0.85f * rate
         samples++
         lastDone = done
         lastAt = now
@@ -106,7 +106,7 @@ private class EtaTracker {
 
     /** null until there are enough steps to say something sensible. */
     fun remainingMs(total: Int, done: Int): Long? =
-        if (samples < 2 || rate <= 0f) null else ((total - done) / rate).toLong().coerceAtLeast(0L)
+        if (samples < 3 || rate <= 0f) null else ((total - done) / rate).toLong().coerceAtLeast(0L)
 }
 
 private fun etaLabel(ms: Long): String {

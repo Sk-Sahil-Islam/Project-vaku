@@ -3,8 +3,6 @@ import re
 
 MAX_TAG_LENGTH = 40
 MAX_TAGS_PER_PHOTO = 100
-# An edit time further in the future than this is clamped, so one phone with a wrong clock can't win forever.
-MAX_FUTURE_SKEW_MS = 5 * 60 * 1000
 # GET /images/tags?since= looks this far back, so a record committed while the previous pull was running is not missed.
 SINCE_LOOKBACK_MS = 5_000
 
@@ -35,10 +33,6 @@ def clean_tags(tags: list[str] | None) -> list[str]:
         out.append(tag)
     out.sort(key=str.casefold)
     return out[:MAX_TAGS_PER_PHOTO]
-
-
-def clamp_updated_at(updated_at: int, now_ms: int) -> int:
-    return max(0, min(updated_at, now_ms + MAX_FUTURE_SKEW_MS))
 
 
 def incoming_wins(incoming: int, stored: int | None) -> bool:

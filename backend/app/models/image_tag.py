@@ -21,10 +21,10 @@ class ImageTag(Base):
 
     tags: Mapped[list] = mapped_column(JSON, nullable=False, default=list)
 
-    # When the tags were last edited, epoch ms, set by the phone that edited them. Decides "newest edit wins".
+    # When the tags were last edited, epoch ms, set by the server. Decides which record survives a rehash.
     updated_at: Mapped[int] = mapped_column(BigInteger, nullable=False)
 
-    # When the SERVER last changed this record, epoch ms. Decides what ?since= returns.
+    # When the SERVER last changed this record, epoch ms. Decides what ?since= returns, and is sent as the version.
     modified_at: Mapped[int] = mapped_column(BigInteger, nullable=False)
 
     __table_args__ = (

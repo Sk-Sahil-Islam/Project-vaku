@@ -40,9 +40,20 @@ class ImageSearchResult(BaseModel):
     score: float
 
 
+class SearchQuota(BaseModel):
+    limit: int
+    remaining: int
+    resets_at: int  # epoch ms
+
+
+class SearchQuotaResponse(BaseModel):
+    quota: SearchQuota | None = None  # None = no limit
+
+
 class ImageSearchResponse(BaseModel):
     query: str
     results: list[ImageSearchResult]
+    quota: SearchQuota | None = None
 
 
 class ImageIdsResponse(BaseModel):

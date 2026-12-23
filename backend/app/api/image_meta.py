@@ -1,7 +1,7 @@
 """Tags and hash updates for photos.
 
   GET  /images/tags     tags of the user's photos (for syncing to a new phone)
-  PUT  /images/tags     save tags, newest edit wins
+  PUT  /images/tags     save tags, the last save wins (the server numbers the versions)
   POST /images/rehash   a photo was edited in place on the phone: give it its new hash (and optionally a new name)
 
 The Qdrant calls are wrapped in tiny functions that import lazily: importing qdrant_service connects to Qdrant, and
@@ -48,7 +48,7 @@ def _now_ms() -> int:
 
 
 def _to_record(row) -> TagRecord:
-    return TagRecord(sha_id=row.sha_id, tags=list(row.tags or []), updated_at=row.updated_at)
+    return TagRecord(sha_id=row.sha_id, tags=list(row.tags or []), version=row.modified_at, updated_at=row.updated_at)
 
 
 @router.get("/tags", response_model=TagsResponse)
@@ -73,7 +73,7 @@ def put_tags(
     owned = _existing_hashes(user.id, list(set(shas))) if shas else set()
 
     # Two phones saving tags for the same new photo at the same moment both see "no row yet" and both insert: the
-    # loser hits the primary key. Retrying once makes it see the winner's row and take the newest-edit-wins path.
+    # loser hits the primary key. Retrying once makes it see the winner's row and update it.
     for attempt in range(2):
         try:
             rows, rejected = tag_service.put_tags(db, user.id, body.items, owned, now)
