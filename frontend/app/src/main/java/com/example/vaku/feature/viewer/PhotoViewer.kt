@@ -381,24 +381,11 @@ fun PhotoViewer(
     var askTagsOn by remember { mutableStateOf(false) }
     val snackbar = remember { SnackbarHostState() }
     val notify = rememberNotifier(snackbar)
-    var toast by remember { mutableStateOf<String?>(null) }
-    var toastTick by remember { mutableIntStateOf(0) }
-    fun showToast(message: String) {
-        toast = message
-        toastTick++
-    }
-    LaunchedEffect(toastTick) {
-        if (toastTick > 0) {
-            delay(2200)
-            toast = null
-        }
-    }
-
     // Edit name / location and remove metadata IN PLACE (permission prompt, progress and result message included)
-    val metadata = rememberMetadataEditor(onMessage = { showToast(it) })
+    val metadata = rememberMetadataEditor(onMessage = { notify(it) })
 
     // Upload results ("Already uploaded…", errors). The Home snackbar is hidden behind this dialog.
-    LaunchedEffect(events) { events?.collect { showToast(it) } }
+    LaunchedEffect(events) { events?.collect { notify(it) } }
     LaunchedEffect(pagerState.currentPage) {
         zoomed = false
         delay(700)
@@ -707,7 +694,7 @@ fun PhotoViewer(
                             ViewerMenuItem("Copy", R.drawable.rounded_content_copy_24) {
                                 menuOpen = false
                                 val ok = copyPhoto(context, current)
-                                showToast(if (ok) "Photo copied" else "Couldn't copy this photo")
+                                notify(if (ok) "Photo copied" else "Couldn't copy this photo")
                             }
                             ViewerMenuItem("Edit photo", R.drawable.rounded_photo_edit_24) {
                                 menuOpen = false
@@ -767,30 +754,11 @@ fun PhotoViewer(
                     }
                 }
 
-                // ── Undo after hiding. Inside the viewer, because the screen's snackbar is behind this dialog ──
+                // ── Messages and Undo. Inside the viewer, because the screen's snackbar is behind this dialog ──
                 VakuSnackbarHost(
                     snackbar,
                     Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 88.dp),
                 )
-
-                // ── Toast ──
-                AnimatedVisibility(
-                    visible = toast != null,
-                    modifier = Modifier.align(Alignment.Center),
-                    enter = fadeIn(),
-                    exit = fadeOut(),
-                ) {
-                    Text(
-                        toast.orEmpty(),
-                        color = Color.White,
-                        style = MaterialTheme.typography.labelLarge,
-                        modifier = Modifier
-                            .padding(horizontal = 32.dp)
-                            .clip(RoundedCornerShape(20.dp))
-                            .background(Color.Black.copy(alpha = 0.6f))
-                            .padding(horizontal = 16.dp, vertical = 10.dp),
-                    )
-                }
 
                 // ── Bottom: date + the 1-3-1 action row ──
                 AnimatedVisibility(
@@ -889,7 +857,7 @@ fun PhotoViewer(
                                         IconButton(onClick = {
                                             when {
                                                 synced || inFlight -> Unit
-                                                uploadLocked -> showToast("Still checking your photos…")
+                                                uploadLocked -> notify("Still checking your photos…")
                                                 else -> pendingAction = ViewerAction.Upload
                                             }
                                         }) {
@@ -967,7 +935,7 @@ fun PhotoViewer(
         PhotoEditor(
             photo = current,
             onDismiss = { showPhotoEditor = false },
-            onResult = { showToast(it) },
+            onResult = { notify(it) },
         )
     }
 
@@ -975,7 +943,7 @@ fun PhotoViewer(
         WallpaperEditor(
             photo = current,
             onDismiss = { showWallpaper = false },
-            onResult = { showToast(it) },
+            onResult = { notify(it) },
         )
     }
 
@@ -1055,7 +1023,7 @@ fun PhotoViewer(
                 onConfirm = {
                     close()
                     onHide?.invoke(current)
-                    showToast("Moved 1 photo to Hidden")
+                    notify("Moved 1 photo to Hidden")
                 },
                 onDismiss = close,
             )

@@ -24,6 +24,8 @@ import com.example.vaku.ui.theme.Typography
 
 val NavyGradient = Brush.verticalGradient(listOf(Navy700, Navy900, Navy950))
 val AccentGradient = Brush.linearGradient(listOf(Navy600, Sky))
+/** Behind the initial-letter avatar: the same sky-to-mint as the Welcome screen's button, in both themes. */
+val LetterAvatarGradient = Brush.horizontalGradient(listOf(Sky, Mint))
 
 // Theme colors Material has no slot for
 /**

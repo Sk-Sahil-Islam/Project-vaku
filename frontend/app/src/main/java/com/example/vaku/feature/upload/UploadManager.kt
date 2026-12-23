@@ -3,10 +3,7 @@ package com.example.vaku.feature.upload
 import android.content.Context
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
-import android.os.Handler
-import android.os.Looper
 import android.util.Log
-import android.widget.Toast
 import androidx.compose.runtime.Immutable
 import androidx.work.ExistingWorkPolicy
 import com.example.vaku.core.common.Resource
@@ -666,12 +663,12 @@ class UploadManager @Inject constructor(
         val job = last.job
         announce(
             when {
-                error != null -> "${job.done} of ${job.total} ready · $error"
+                error != null -> "${job.done} of ${job.total} ready · $error" +
+                        if (failures.isEmpty()) "" else "\nFailed: ${describe(failures.toList())}"
                 failures.isEmpty() -> "${count(job.done)} ready to search"
-                else -> "${count(job.done)} ready · ${failures.size} failed"
+                else -> "${count(job.done)} ready · ${failures.size} failed\n${describe(failures.toList())}"
             }
         )
-        if (failures.isNotEmpty()) showFailureToast(failures.toList())
         return JobResult.Finished
     }
 
@@ -894,12 +891,11 @@ class UploadManager @Inject constructor(
 
     private fun count(n: Int) = "$n photo${if (n == 1) "" else "s"}"
 
-    /** Toast (not the snackbar) so it is visible on whichever screen the user is on. Lists at most 5 photos. */
-    private fun showFailureToast(failures: List<Failure>) {
-        val lines = failures.take(MAX_TOAST_LINES).joinToString("\n") { "• ${it.name}: ${it.reason}" }
-        val more = if (failures.size > MAX_TOAST_LINES) "\n…and ${failures.size - MAX_TOAST_LINES} more" else ""
-        val text = "Couldn't add ${count(failures.size)}:\n$lines$more"
-        Handler(Looper.getMainLooper()).post { Toast.makeText(context, text, Toast.LENGTH_LONG).show() }
+    /** The first failure and its reason, plus how many more there are. Short enough for the snackbar. */
+    private fun describe(failures: List<Failure>): String {
+        val first = failures.first()
+        val more = if (failures.size > 1) " · +${failures.size - 1} more" else ""
+        return "${first.reason} (${first.name})$more"
     }
 
     /**
@@ -945,7 +941,6 @@ class UploadManager @Inject constructor(
         /** Ids per SQL statement (SQLite limits the number of "?" in one statement). */
         private const val DB_CHUNK = 500
 
-        private const val MAX_TOAST_LINES = 5
         private const val FILE_FIELD = "files"
 
         /** Repeated once per file, in the same order as the files. Must match what your backend reads. */

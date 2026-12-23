@@ -1,5 +1,8 @@
 package com.example.vaku.ui.components
 
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.foundation.layout.BoxWithConstraints
 import com.example.vaku.ui.theme.isDark
 import com.example.vaku.ui.theme.MintOnLight
 import androidx.compose.foundation.background
@@ -22,7 +25,9 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.example.vaku.R
-import com.example.vaku.ui.theme.AccentGradient
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.layout.fillMaxSize
+import com.example.vaku.ui.theme.LetterAvatarGradient
 import com.example.vaku.ui.theme.Mint
 
 /** Person icon on the soft mint avatar in light mode: a deeper mint, since the bright one fades on a pale disc. */
@@ -39,7 +44,7 @@ fun ProfileAvatar(isSignedIn: Boolean, initial: String?, size: Dp, onClick: () -
             .clip(CircleShape)
             .background(
                 when {
-                    showLetter -> AccentGradient
+                    showLetter -> LetterAvatarGradient
                     // Not logged in: a soft mint tint with a thin mint ring, calm but still visible on light and dark.
                     !isSignedIn -> Mint.copy(alpha = if (dark) 0.18f else 0.24f).let { Brush.linearGradient(listOf(it, it)) }
                     else -> Brush.linearGradient(listOf(colors.onSurface.copy(alpha = 0.12f), colors.onSurface.copy(alpha = 0.12f)))
@@ -49,8 +54,11 @@ fun ProfileAvatar(isSignedIn: Boolean, initial: String?, size: Dp, onClick: () -
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
-        if (showLetter) {
-            Text(initial.orEmpty(), color = Color.White, style = MaterialTheme.typography.titleSmall)
+        val avatar = if (isSignedIn) avatarFor(CurrentAvatar.id) else null
+        if (avatar != null) {
+            Image(painterResource(avatar.res), "Profile", Modifier.fillMaxSize())
+        } else if (showLetter) {
+            InitialLetter(initial.orEmpty())
         } else {
             Icon(
                 painterResource(R.drawable.rounded_person_24), "Profile",
@@ -60,5 +68,22 @@ fun ProfileAvatar(isSignedIn: Boolean, initial: String?, size: Dp, onClick: () -
                 tint = if (isSignedIn) colors.onSurface.copy(alpha = 1f) else if (dark) Mint else MintOnLight,
             )
         }
+    }
+}
+/** Letter height as a share of the circle's diameter, the same for every letter avatar in the app. */
+private const val LETTER_TO_CIRCLE = 0.56f
+
+/** The initial of a letter avatar. Fills the circle it is put in and sizes the letter from it. */
+@Composable
+fun InitialLetter(initial: String) {
+    BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        // Converted from dp, so the phone's font size setting can't push the letter out of the circle
+        val size = with(LocalDensity.current) { (maxWidth * LETTER_TO_CIRCLE).toSp() }
+        Text(
+            initial,
+            color = MaterialTheme.colorScheme.background,
+            style = MaterialTheme.typography.titleSmall.copy(fontSize = size, lineHeight = size),
+            fontWeight = FontWeight.SemiBold,
+        )
     }
 }

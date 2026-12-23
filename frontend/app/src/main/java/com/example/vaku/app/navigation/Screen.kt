@@ -37,6 +37,14 @@ sealed class Screen {
     @Serializable
     data object ProfileScreen : Screen()
 
+    /** Name and avatar. Opened from Profile, signed-in users only. */
+    @Serializable
+    data object EditProfileScreen : Screen()
+
+    /** Opened from Profile, signed-in users only. */
+    @Serializable
+    data object ChangePasswordScreen : Screen()
+
     /** Vaku search (server, "describe the photo"). Opened from the Vaku tab. */
     @Serializable
     data object VakuSearchScreen : Screen()

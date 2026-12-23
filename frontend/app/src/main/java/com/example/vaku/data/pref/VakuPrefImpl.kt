@@ -9,6 +9,8 @@ import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 
@@ -155,6 +157,27 @@ class VakuPrefImpl(
             prefs.remove(USER_NAME_KEY)
         }
     }
+
+    private fun nameKey(userId: String) = stringPreferencesKey("profile_name_$userId")
+    private fun avatarKey(userId: String) = stringPreferencesKey("profile_avatar_$userId")
+
+    private fun observeProfileValue(key: (String) -> Preferences.Key<String>): Flow<String?> =
+        combine(observeUserId(), settings.data) { userId, prefs -> userId?.let { prefs[key(it)] } }
+            .distinctUntilChanged()
+
+    override fun observeProfileName(): Flow<String?> = observeProfileValue(::nameKey)
+
+    override fun observeProfileAvatar(): Flow<String?> = observeProfileValue(::avatarKey)
+
+    override suspend fun saveProfile(name: String, avatarId: String?) {
+        val userId = getUserId() ?: return
+        settings.edit {
+            if (name.isBlank()) it.remove(nameKey(userId)) else it[nameKey(userId)] = name.trim()
+            if (avatarId == null) it.remove(avatarKey(userId)) else it[avatarKey(userId)] = avatarId
+        }
+    }
+
+    override suspend fun clearProfile() = saveProfile("", null)
 
     override suspend fun getAcceptedTermsVersion(): Int =
         dataStore.data.map { it[TERMS_VERSION_KEY] ?: 0 }.first()

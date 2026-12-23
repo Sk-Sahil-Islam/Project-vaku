@@ -210,6 +210,7 @@ fun ConfirmDialog(
     confirmColor: Color? = null,
     confirmTextColor: Color? = null,
     extra: (@Composable () -> Unit)? = null,
+    confirmEnabled: Boolean = true,
 ) {
     val colors = MaterialTheme.colorScheme
     val photo = tone == DialogTone.Photo
@@ -282,7 +283,10 @@ fun ConfirmDialog(
         Spacer(Modifier.height(24.dp))
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             CancelButton(onDismiss, Modifier.weight(1f), tone, cancelLabel)
-            CapsuleButton(confirmLabel, confirmColor ?: accent, confirmTextColor ?: onAccent, Modifier.weight(1f), onClick = onConfirm)
+            CapsuleButton(
+                confirmLabel, confirmColor ?: accent, confirmTextColor ?: onAccent, Modifier.weight(1f),
+                enabled = confirmEnabled, onClick = onConfirm,
+            )
         }
     }
 }

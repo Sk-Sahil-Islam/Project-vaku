@@ -60,6 +60,26 @@ def _upload_in_progress(user_id: str) -> bool:
     return user_id in _user_active
 
 
+def delete_vectors_or_fail(user_id: str) -> None:
+    """Shared by "delete my data" and "delete account". Raises 409 or 503 and leaves everything else untouched."""
+    # An upload that is still being processed would save its photos again after the delete
+    if _upload_in_progress(user_id):
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Photos are still uploading. Try again in a moment.",
+        )
+
+    # Qdrant first: if it fails nothing else is deleted, and the user can simply try again
+    try:
+        _delete_vectors(user_id)
+    except Exception:
+        logger.exception("Could not delete the user's data from Qdrant")
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Couldn't delete your data. Please try again.",
+        )
+
+
 def _now_ms() -> int:
     return int(time.time() * 1000)
 
@@ -165,22 +185,7 @@ def delete_my_data(
     db: Session = Depends(get_db),
 ):
     # Today's search count is kept on purpose: deleting must not reset the limit
-    # An upload that is still being processed would save its photos again after the delete
-    if _upload_in_progress(user.id):
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail="Photos are still uploading. Try again in a moment.",
-        )
-
-    # Qdrant first: if it fails nothing else is touched, and the user can simply try again
-    try:
-        _delete_vectors(user.id)
-    except Exception:
-        logger.exception("Could not delete the user's data from Qdrant")
-        raise HTTPException(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail="Couldn't delete your data. Please try again.",
-        )
+    delete_vectors_or_fail(user.id)
 
     db.query(ImageTag).filter(ImageTag.user_id == user.id).delete(synchronize_session=False)
     db.commit()

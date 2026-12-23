@@ -20,6 +20,15 @@ interface AuthRepository {
     /** Tells the server to end this session. Touches nothing on the phone. True once the server confirmed. */
     suspend fun revokeSession(refreshToken: String): Boolean
 
+    /**
+     * Permanently deletes the signed-in account on the server. Touches nothing on the phone.
+     * [onUploadsRunning] is called when the password was accepted but an upload is still in the way.
+     */
+    suspend fun deleteAccount(password: String, onUploadsRunning: () -> Unit): Resource<Unit>
+
+    /** Changes the password. Other devices are signed out; this one gets (and saves) a new session. */
+    suspend fun changePassword(currentPassword: String, newPassword: String): Resource<Unit>
+
     suspend fun refreshToken(refreshToken: String): Flow<Resource<AuthResponse>>
 
     suspend fun forgotPassword(email: String): Flow<Resource<DetailResponse>>

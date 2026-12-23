@@ -6,6 +6,9 @@ import com.example.vaku.core.common.Validation
 import com.example.vaku.data.pref.VakuPref
 import com.example.vaku.data.remote.AuthApi
 import com.example.vaku.data.remote.dto.auth.AuthResponse
+import com.example.vaku.data.remote.dto.auth.ChangePasswordRequest
+import com.example.vaku.di.SessionRefresher
+import com.example.vaku.data.remote.dto.auth.DeleteAccountRequest
 import com.example.vaku.data.remote.dto.auth.LoginRequest
 import com.example.vaku.data.remote.dto.auth.LogoutResponse
 import com.example.vaku.data.remote.dto.auth.RefreshTokenRequest
@@ -26,7 +29,8 @@ import retrofit2.HttpException
 
 class AuthRepositoryImpl(
     private val authApi: AuthApi,
-    private val pref: VakuPref
+    private val pref: VakuPref,
+    private val sessionRefresher: SessionRefresher,
 ) : AuthRepository {
 
     companion object {
@@ -158,6 +162,33 @@ class AuthRepositoryImpl(
     } catch (e: Exception) {
         Log.w(TAG, "Could not revoke the session yet: ${e.message}")
         false
+    }
+
+    override suspend fun deleteAccount(password: String, onUploadsRunning: () -> Unit): Resource<Unit> = try {
+        val response = authApi.deleteAccount(DeleteAccountRequest(password))
+        if (response.code() == 409) onUploadsRunning()
+        if (response.isSuccessful) Resource.Success(Unit)
+        else Resource.Error(message = parseErrorMessage(response.errorBody()?.string()))
+    } catch (e: kotlinx.coroutines.CancellationException) {
+        throw e
+    } catch (e: java.io.IOException) {
+        Resource.Error(message = "Couldn't reach the server. Check your connection.")
+    } catch (e: Exception) {
+        Resource.Error(message = "Couldn't delete your account")
+    }
+
+    override suspend fun changePassword(currentPassword: String, newPassword: String): Resource<Unit> = try {
+        val response = sessionRefresher.replaceSession { api, authorization ->
+            api.changePassword(authorization, ChangePasswordRequest(currentPassword, newPassword))
+        }
+        if (response.isSuccessful) Resource.Success(Unit)
+        else Resource.Error(message = parseErrorMessage(response.errorBody()?.string()))
+    } catch (e: kotlinx.coroutines.CancellationException) {
+        throw e
+    } catch (e: java.io.IOException) {
+        Resource.Error(message = "Couldn't reach the server. Check your connection.")
+    } catch (e: Exception) {
+        Resource.Error(message = "Couldn't change your password")
     }
 
     override suspend fun refreshToken(refreshToken: String): Flow<Resource<AuthResponse>> = flow {

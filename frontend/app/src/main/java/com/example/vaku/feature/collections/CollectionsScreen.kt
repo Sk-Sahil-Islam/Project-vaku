@@ -216,8 +216,8 @@ fun CollectionsScreen(
     viewModel: CollectionsViewModel = hiltViewModel(),
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
-    val email by viewModel.userEmail.collectAsStateWithLifecycle()
-    val initial = email?.trim()?.firstOrNull()?.uppercase()
+    val avatarText by viewModel.avatarText.collectAsStateWithLifecycle()
+    val initial = avatarText?.trim()?.firstOrNull()?.uppercase()
     val locationAccess by viewModel.locationAccess.collectAsStateWithLifecycle()
     val locationLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
         androidx.activity.result.contract.ActivityResultContracts.RequestPermission(),

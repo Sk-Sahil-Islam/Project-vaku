@@ -1,5 +1,11 @@
 package com.example.vaku.feature.profile
 
+import com.example.vaku.ui.components.InitialLetter
+import com.example.vaku.ui.theme.LetterAvatarGradient
+import androidx.compose.runtime.LaunchedEffect
+import com.example.vaku.ui.components.VakuTextField
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.ImeAction
 import com.example.vaku.ui.theme.VakuShape
 import com.example.vaku.ui.theme.isDark
 import com.example.vaku.ui.components.GroupedCard
@@ -96,6 +102,9 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.vaku.R
+import com.example.vaku.ui.components.BackHeader
+import com.example.vaku.ui.components.avatarFor
+import androidx.compose.foundation.Image
 import com.example.vaku.ui.components.ConfirmDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.ui.window.DialogProperties
@@ -120,6 +129,9 @@ fun ProfileScreen(
     onLogin: () -> Unit,
     onSignUp: () -> Unit,
     onSignOut: () -> Unit,
+    onChangePassword: () -> Unit,
+    onEditProfile: () -> Unit,
+    onMessage: (String) -> Unit, // the app's snackbar
     viewModel: ProfileViewModel = hiltViewModel(),
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -151,7 +163,7 @@ fun ProfileScreen(
             iconRes = R.drawable.rounded_delete_24,
             title = "Delete your data?",
             message = "Everything Vaku saved for search, including synced tags, will be permanently deleted. " +
-                "Uploads in progress will be cancelled.",
+                    "Uploads in progress will be cancelled.",
             note = "This data can't be recovered. Photos and tags on this phone stay, and so does your account.",
             confirmLabel = "Delete",
             destructive = true,
@@ -163,6 +175,62 @@ fun ProfileScreen(
         )
     }
     DeleteDataDialogs(deleteState, onRetry = viewModel::deleteMyData, onDismiss = viewModel::dismissDeleteResult)
+
+    var confirmDeleteAccount by remember { mutableStateOf(false) }
+    val accountState by viewModel.deleteAccount.collectAsStateWithLifecycle()
+
+    if (confirmDeleteAccount) {
+        // Forgotten as soon as the dialog closes
+        var password by remember { mutableStateOf("") }
+        val submit = {
+            if (password.isNotEmpty()) {
+                confirmDeleteAccount = false
+                viewModel.deleteAccount(password)
+            }
+        }
+        ConfirmDialog(
+            iconRes = R.drawable.rounded_delete_24,
+            title = "Delete your account?",
+            message = "Your account and everything Vaku saved for it, including synced tags, will be permanently " +
+                    "deleted. You will be signed out on all devices.",
+            note = "Your account and data can't be recovered. Photos on this phone stay.",
+            confirmLabel = "Delete account",
+            destructive = true,
+            extra = {
+                VakuTextField(
+                    value = password,
+                    onValueChange = { password = it },
+                    label = "Password",
+                    icon = painterResource(R.drawable.rounded_lock_24),
+                    isPassword = true,
+                    keyboardType = KeyboardType.Password,
+                    imeAction = ImeAction.Done,
+                    onDone = submit,
+                )
+            },
+            confirmEnabled = password.isNotEmpty(),
+            onConfirm = submit,
+            onDismiss = { confirmDeleteAccount = false },
+        )
+    }
+    LaunchedEffect(accountState) {
+        if (accountState == DeleteDataState.Deleted) {
+            onMessage("Account deleted")
+            viewModel.dismissAccountResult()
+            onSignOut()
+        }
+    }
+    DeleteDataDialogs(
+        // A deleted account needs no dialog: the effect above signs out
+        state = if (accountState == DeleteDataState.Deleted) DeleteDataState.Idle else accountState,
+        // Back to the password prompt
+        onRetry = {
+            viewModel.dismissAccountResult()
+            confirmDeleteAccount = true
+        },
+        onDismiss = viewModel::dismissAccountResult,
+        deletingText = "Deleting your account…",
+    )
 
     Box(Modifier.fillMaxSize()) {
         HazeBackdrop(hazeState) {
@@ -180,9 +248,9 @@ fun ProfileScreen(
 
                     SectionLabel("Account")
                     GroupedCard {
-                        SettingRow(R.drawable.rounded_person_24, "Edit profile")
+                        SettingRow(R.drawable.rounded_person_24, "Edit profile", onClick = onEditProfile)
                         GroupedDivider(68.dp, 16.dp)
-                        SettingRow(R.drawable.rounded_lock_24, "Change password")
+                        SettingRow(R.drawable.rounded_lock_24, "Change password", onClick = onChangePassword)
                     }
                 } else {
                     GuestHero(onSignUp = onSignUp, onLogin = onLogin)
@@ -273,6 +341,13 @@ fun ProfileScreen(
                             destructive = true,
                             onClick = { confirmDelete = true },
                         )
+                        GroupedDivider(68.dp, 16.dp)
+                        SettingRow(
+                            R.drawable.rounded_person_24, "Delete account",
+                            subtitle = "Permanently delete your profile and sign out",
+                            destructive = true,
+                            onClick = { confirmDeleteAccount = true },
+                        )
                     }
 
                     Spacer(Modifier.height(24.dp))
@@ -285,7 +360,8 @@ fun ProfileScreen(
         }
 
         // Sibling of the backdrop, NOT a child
-        ProfileHeader(
+        BackHeader(
+            title = "Profile",
             hazeState = hazeState,
             onBack = onBack,
             modifier = Modifier
@@ -299,7 +375,12 @@ fun ProfileScreen(
 
 /** What happens after the delete is confirmed: a wait that can't be dismissed, then the outcome. */
 @Composable
-private fun DeleteDataDialogs(state: DeleteDataState, onRetry: () -> Unit, onDismiss: () -> Unit) {
+private fun DeleteDataDialogs(
+    state: DeleteDataState,
+    onRetry: () -> Unit,
+    onDismiss: () -> Unit,
+    deletingText: String = "Deleting your data…",
+) {
     when (state) {
         DeleteDataState.Idle -> Unit
         DeleteDataState.Deleting -> AppDialog(
@@ -308,7 +389,7 @@ private fun DeleteDataDialogs(state: DeleteDataState, onRetry: () -> Unit, onDis
         ) {
             CircularProgressIndicator(Modifier.align(Alignment.CenterHorizontally))
             Spacer(Modifier.height(16.dp))
-            Text("Deleting your data…", Modifier.align(Alignment.CenterHorizontally))
+            Text(deletingText, Modifier.align(Alignment.CenterHorizontally))
         }
         DeleteDataState.Deleted -> ConfirmDialog(
             iconRes = R.drawable.rounded_delete_24,
@@ -331,21 +412,6 @@ private fun DeleteDataDialogs(state: DeleteDataState, onRetry: () -> Unit, onDis
     }
 }
 
-// ───────────────────────────── Header ─────────────────────────────
-
-/** Same floating blurred header as Home and Collections. */
-@Composable
-private fun ProfileHeader(hazeState: HazeState, onBack: () -> Unit, modifier: Modifier = Modifier) {
-    val colors = MaterialTheme.colorScheme
-
-    HeaderContainer(hazeState, modifier) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            GlassIconButton(R.drawable.rounded_arrow_back_ios_24, "Back", colors.isDark, onBack)
-            Spacer(Modifier.width(12.dp))
-            Text("Profile", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.SemiBold)
-        }
-    }
-}
 // ───────────────────────────── Pieces ─────────────────────────────
 
 /** Soft gradient card with two faint glows behind the content, shared by the signed-in and guest headers. */
@@ -404,20 +470,19 @@ private fun ProfileHero(state: ProfileUiState, tagCount: Int?) {
                 )
                 .padding(6.dp)
                 .clip(CircleShape)
-                .background(Brush.linearGradient(listOf(colors.primary, colors.secondary))),
+                .background(LetterAvatarGradient),
             contentAlignment = Alignment.Center,
         ) {
             val initial = state.initial
-            if (initial != null) {
-                Text(
-                    initial,
-                    style = MaterialTheme.typography.displaySmall,
-                    color = colors.onPrimary,
-                )
+            val avatar = avatarFor(state.avatarId)
+            if (avatar != null) {
+                Image(painterResource(avatar.res), "Your avatar", Modifier.fillMaxSize())
+            } else if (initial != null) {
+                InitialLetter(initial)
             } else if (state.loaded) {
                 Icon(
                     painterResource(R.drawable.rounded_person_24), null,
-                    Modifier.size(44.dp), tint = colors.onPrimary,
+                    Modifier.size(44.dp), tint = colors.background,
                 )
             }
         }
@@ -429,7 +494,7 @@ private fun ProfileHero(state: ProfileUiState, tagCount: Int?) {
             state.hasEmail -> {
                 val email = state.email.orEmpty().trim()
                 Text(
-                    email.substringBefore('@'),
+                    state.name ?: email.substringBefore('@'),
                     style = MaterialTheme.typography.headlineSmall,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,

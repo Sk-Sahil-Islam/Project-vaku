@@ -64,6 +64,7 @@ import com.example.vaku.feature.upload.JobStatus
 import com.example.vaku.feature.home.HomeScreen
 import com.example.vaku.feature.collections.CollectionsScreen
 import com.example.vaku.feature.upload.UploadScreen
+import com.example.vaku.feature.profile.ChangePasswordScreen
 import com.example.vaku.feature.profile.ProfileScreen
 import com.example.vaku.feature.search.SearchScreen
 import com.example.vaku.feature.vakusearch.VakuSearchScreen
@@ -286,12 +287,25 @@ class MainActivity : FragmentActivity() {
                 val uploadTabStatus = rememberUploadTabStatus(uploadState)
 
                 val snackbarHostState = remember { SnackbarHostState() }
+                val notify = com.example.vaku.ui.components.rememberNotifier(snackbarHostState)
 
                 LaunchedEffect(Unit) {
                     mainViewModel.sessionExpired.filter { it }.collect {
                         mainViewModel.consumeSessionExpired()
-                        snackbarHostState.showSnackbar("Your session expired. Please sign in again.")
+                        notify("Your session expired. Please sign in again.")
                     }
+                }
+
+                // Upload results on screens that don't show them themselves (Home, Collections and Upload do)
+                val screenShowsUploads = listOf(Screen.HomeScreen, Screen.PrivacyScreen, Screen.UploadScreen)
+                    .any { screen -> destination?.hasRoute(screen::class) == true }
+                val showUploadsHere by androidx.compose.runtime.rememberUpdatedState(!screenShowsUploads)
+                LaunchedEffect(Unit) {
+                    mainViewModel.uploadEvents.collect { if (showUploadsHere) notify(it) }
+                }
+
+                LaunchedEffect(Unit) {
+                    mainViewModel.profileAvatar.collect { com.example.vaku.ui.components.CurrentAvatar.id = it }
                 }
 
                 // One fade for every selection badge on screen; Home and Collections both hide the tab bar while selecting
@@ -540,6 +554,27 @@ class MainActivity : FragmentActivity() {
                                     onLogin = goToLogin,
                                     onSignUp = goToSignUp,
                                     onSignOut = mainViewModel::signOut,
+                                    onMessage = { notify(it) },
+                                    onEditProfile = {
+                                        navController.navigate(Screen.EditProfileScreen) { launchSingleTop = true }
+                                    },
+                                    onChangePassword = {
+                                        navController.navigate(Screen.ChangePasswordScreen) { launchSingleTop = true }
+                                    },
+                                )
+                            }
+
+                            composable<Screen.EditProfileScreen> {
+                                com.example.vaku.feature.profile.EditProfileScreen(
+                                    onBack = { navController.popBackStack() },
+                                    onMessage = { notify(it) },
+                                )
+                            }
+
+                            composable<Screen.ChangePasswordScreen> {
+                                ChangePasswordScreen(
+                                    onBack = { navController.popBackStack() },
+                                    onMessage = { notify(it) },
                                 )
                             }
                         }

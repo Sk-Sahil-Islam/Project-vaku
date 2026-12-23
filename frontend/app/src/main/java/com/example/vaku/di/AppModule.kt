@@ -151,9 +151,10 @@ object AppModule {
     @Singleton
     fun provideAuthRepository(
         authApi: AuthApi,
-        vaku: VakuPref
+        vaku: VakuPref,
+        sessionRefresher: SessionRefresher,
     ): AuthRepository {
-        return AuthRepositoryImpl(authApi, vaku)
+        return AuthRepositoryImpl(authApi, vaku, sessionRefresher)
     }
 
     @Provides
