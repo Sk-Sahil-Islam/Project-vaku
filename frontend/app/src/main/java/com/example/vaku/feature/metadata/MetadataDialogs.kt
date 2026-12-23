@@ -114,11 +114,14 @@ fun RemoveMetadataDialog(
     ConfirmDialog(
         iconRes = R.drawable.rounded_shield_24,
         title = "Remove metadata from $what?",
-        message = "Location, camera details and other hidden info are erased from the file. " +
-                "The date taken is kept, and the picture itself doesn't change.",
-        note = "This changes the original file and can't be undone. The way the photo is turned is kept. " +
-                "A Motion Photo's video and HDR data are removed too. Only JPEG and PNG photos can be cleaned. " +
-                "Photos already in Vaku Search stay there and stay in sync.",
+        points = listOf(
+            "Removes location, camera details and hidden info",
+            "Keeps the date taken, rotation and picture",
+            "Removes Motion Photo video and HDR data",
+            "Works only on JPEG and PNG",
+            "Vaku Search copies stay in sync",
+        ),
+        note = "Changes the original file. This can't be undone.",
         confirmLabel = "Remove",
         destructive = true,
         confirmColor = DangerRed,

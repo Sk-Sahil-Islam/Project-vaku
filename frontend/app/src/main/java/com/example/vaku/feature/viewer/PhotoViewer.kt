@@ -1014,9 +1014,11 @@ fun PhotoViewer(
                 tone = DialogTone.Photo,
                 iconRes = R.drawable.rounded_visibility_off_24,
                 title = "Hide this photo?",
-                message = if (onUpload != null) "It will disappear from your gallery and search, and it won't be added to Vaku Search."
-                else "It will disappear from your gallery.",
-                note = "To unhide it later, open Collections → Hidden (you'll unlock it with your fingerprint, face or screen lock), select the photo and tap Unhide.",
+                points = listOfNotNull(
+                    if (onUpload != null) "Removes it from your gallery and search" else "Removes it from your gallery",
+                    if (onUpload != null) "Won't be added to Vaku Search" else null,
+                    "To unhide: Collections → Hidden → unlock → select → Unhide",
+                ),
                 confirmLabel = "Hide Photo",
                 confirmColor = HideRed,
                 confirmTextColor = Color.White,

@@ -677,8 +677,11 @@ fun HomeScreen(
             SelectionAction.Upload -> ConfirmDialog(
                 iconRes = R.drawable.rounded_vaku_search_24,
                 title = "Add $what to Vaku Search?",
-                message = "Find them just by describing them. Works online, and Vaku never saves your photos.",
-                note = "Hidden photos, photos in albums you left out, and ones already added or in progress are skipped.",
+                points = listOf(
+                    "Find photos by describing them",
+                    "Works online; your photos are never saved",
+                    "Skips hidden, left-out, added and in-progress photos",
+                ),
                 confirmLabel = "Add",
                 onConfirm = { close(); uploadSelected(ids) },
                 onDismiss = close,

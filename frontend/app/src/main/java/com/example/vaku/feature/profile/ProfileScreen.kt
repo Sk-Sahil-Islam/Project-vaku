@@ -162,9 +162,12 @@ fun ProfileScreen(
         ConfirmDialog(
             iconRes = R.drawable.rounded_delete_24,
             title = "Delete your data?",
-            message = "Everything Vaku saved for search, including synced tags, will be permanently deleted. " +
-                    "Uploads in progress will be cancelled.",
-            note = "This data can't be recovered. Photos and tags on this phone stay, and so does your account.",
+            points = listOf(
+                "Deletes saved search data and synced tags",
+                "Cancels uploads in progress",
+                "Keeps your account, phone photos and tags",
+            ),
+            note = "This can't be undone.",
             confirmLabel = "Delete",
             destructive = true,
             onConfirm = {
@@ -191,9 +194,12 @@ fun ProfileScreen(
         ConfirmDialog(
             iconRes = R.drawable.rounded_delete_24,
             title = "Delete your account?",
-            message = "Your account and everything Vaku saved for it, including synced tags, will be permanently " +
-                    "deleted. You will be signed out on all devices.",
-            note = "Your account and data can't be recovered. Photos on this phone stay.",
+            points = listOf(
+                "Deletes your account and saved data",
+                "Signs you out on all devices",
+                "Keeps photos on this phone",
+            ),
+            note = "This can't be undone.",
             confirmLabel = "Delete account",
             destructive = true,
             extra = {
