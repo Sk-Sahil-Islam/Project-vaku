@@ -3,18 +3,21 @@
   GET  /images/tags     tags of the user's photos (for syncing to a new phone)
   PUT  /images/tags     save tags, the last save wins (the server numbers the versions)
   POST /images/rehash   a photo was edited in place on the phone: give it its new hash (and optionally a new name)
+  DELETE /images/data   permanently delete everything saved for the user's photos (the account stays)
 
 The Qdrant calls are wrapped in tiny functions that import lazily: importing qdrant_service connects to Qdrant, and
 the tests replace these two wrappers instead.
 """
+import logging
 import time
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_user
 from app.db.database import get_db
+from app.models.image_tag import ImageTag
 from app.models.user import User
 from app.schemas.tags import (
     PutTagsRequest,
@@ -27,6 +30,8 @@ from app.schemas.tags import (
 )
 from app.services import tag_service
 from app.services.tag_rules import clean_filename, normalize_sha
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/images", tags=["images"])
 
@@ -41,6 +46,18 @@ def _rekey(user_id: str, items: list[tuple[str, str, str | None]]) -> list[str]:
     from app.services.qdrant_service import rekey_images
 
     return rekey_images(user_id, items)
+
+
+def _delete_vectors(user_id: str) -> None:
+    from app.services.qdrant_service import delete_user_images
+
+    delete_user_images(user_id)
+
+
+def _upload_in_progress(user_id: str) -> bool:
+    from app.api.images import _user_active
+
+    return user_id in _user_active
 
 
 def _now_ms() -> int:
@@ -116,3 +133,29 @@ def rehash(
         db.commit()
 
     return RehashResponse(results=[r for r in results if r is not None])
+
+@router.delete("/data", status_code=status.HTTP_204_NO_CONTENT)
+def delete_my_data(
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Permanent. The account, the login and today's search count are kept (deleting must not reset the limit)."""
+    # An upload that is still being processed would save its photos again after the delete
+    if _upload_in_progress(user.id):
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Photos are still uploading. Try again in a moment.",
+        )
+
+    # Qdrant first: if it fails nothing else is touched, and the user can simply try again
+    try:
+        _delete_vectors(user.id)
+    except Exception:
+        logger.exception("Could not delete the user's data from Qdrant")
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Couldn't delete your data. Please try again.",
+        )
+
+    db.query(ImageTag).filter(ImageTag.user_id == user.id).delete(synchronize_session=False)
+    db.commit()

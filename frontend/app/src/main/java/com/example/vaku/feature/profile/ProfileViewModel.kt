@@ -6,6 +6,15 @@ import androidx.lifecycle.viewModelScope
 import com.example.vaku.domain.repository.ActivityRepository
 import com.example.vaku.data.pref.VakuPref
 import com.example.vaku.core.util.tagCounts
+import com.example.vaku.core.common.Resource
+import com.example.vaku.domain.repository.PhotoHashRepository
+import com.example.vaku.domain.repository.PhotoRepository
+import com.example.vaku.feature.upload.UploadManager
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.map
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.SharingStarted
@@ -38,11 +47,50 @@ data class ProfileUiState(
     val initial: String? get() = email?.trim()?.firstOrNull()?.uppercase()
 }
 
+/** Where "Delete my data from Vaku" stands, after the user confirmed it. */
+sealed interface DeleteDataState {
+    data object Idle : DeleteDataState
+    data object Deleting : DeleteDataState
+    data object Deleted : DeleteDataState
+    data class Failed(val message: String) : DeleteDataState
+}
+
 @HiltViewModel
 class ProfileViewModel @Inject constructor(
     private val pref: VakuPref,
     private val activity: ActivityRepository,
+    private val photos: PhotoRepository,
+    private val hashes: PhotoHashRepository,
+    private val uploads: UploadManager,
 ) : ViewModel() {
+
+    private val _deleteData = MutableStateFlow<DeleteDataState>(DeleteDataState.Idle)
+    val deleteData: StateFlow<DeleteDataState> = _deleteData.asStateFlow()
+
+    fun deleteMyData() {
+        if (_deleteData.value == DeleteDataState.Deleting) return
+        _deleteData.value = DeleteDataState.Deleting
+        viewModelScope.launch {
+            // Finished even if the screen goes away: the phone must not keep showing deleted photos as uploaded
+            withContext(NonCancellable) {
+                // First, so nothing queued is uploaded again right after the delete
+                uploads.cancelAll()
+                val result = photos.deleteMyData()
+                _deleteData.value = if (result is Resource.Error) {
+                    DeleteDataState.Failed(result.message ?: "Couldn't delete your data")
+                } else {
+                    hashes.clearServerHashes()
+                    // The tags stay on the phone. Send them again if their photos are ever uploaded again
+                    activity.tags.first().keys.forEach { activity.markTagsForResend(it) }
+                    DeleteDataState.Deleted
+                }
+            }
+        }
+    }
+
+    fun dismissDeleteResult() {
+        if (_deleteData.value != DeleteDataState.Deleting) _deleteData.value = DeleteDataState.Idle
+    }
 
     /** Every tag with the number of photos that have it, most used first. */
     val tags: StateFlow<List<Pair<String, Int>>> = activity.tags

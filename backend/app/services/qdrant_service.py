@@ -279,3 +279,21 @@ def rekey_images(
         )
 
     return statuses
+
+def delete_user_images(user_id: str) -> None:
+    """Delete every point (embedding, hash, file name) stored for this user. Safe to repeat."""
+    _ensure_ready()
+    client.delete(
+        collection_name=COLLECTION_NAME,
+        points_selector=models.FilterSelector(
+            filter=models.Filter(
+                must=[
+                    models.FieldCondition(
+                        key="user_id",
+                        match=models.MatchValue(value=str(user_id)),
+                    )
+                ]
+            )
+        ),
+        wait=True,
+    )

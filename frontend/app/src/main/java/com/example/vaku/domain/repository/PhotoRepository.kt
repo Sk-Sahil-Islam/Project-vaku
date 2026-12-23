@@ -16,4 +16,7 @@ interface PhotoRepository {
 
     /** Today's Vaku search limit, or null if the server could not be asked. */
     suspend fun searchQuota(): SearchQuotaResponse?
+
+    /** Permanently deletes everything the server saved for this user's photos (DELETE /images/data). */
+    suspend fun deleteMyData(): Resource<Unit>
 }

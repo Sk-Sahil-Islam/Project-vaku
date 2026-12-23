@@ -97,6 +97,9 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.vaku.R
 import com.example.vaku.ui.components.ConfirmDialog
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.ui.window.DialogProperties
+import com.example.vaku.ui.components.AppDialog
 import com.example.vaku.ui.components.VakuThemeToggle
 import com.example.vaku.ui.components.hazeHeaderBlur
 import com.example.vaku.ui.components.rememberHeaderBlurStyle
@@ -139,6 +142,27 @@ fun ProfileScreen(
             onDismiss = { showTags = false },
         )
     }
+
+    var confirmDelete by remember { mutableStateOf(false) }
+    val deleteState by viewModel.deleteData.collectAsStateWithLifecycle()
+
+    if (confirmDelete) {
+        ConfirmDialog(
+            iconRes = R.drawable.rounded_delete_24,
+            title = "Delete your data?",
+            message = "Everything Vaku saved for search, including synced tags, will be permanently deleted. " +
+                "Uploads in progress will be cancelled.",
+            note = "This data can't be recovered. Photos and tags on this phone stay, and so does your account.",
+            confirmLabel = "Delete",
+            destructive = true,
+            onConfirm = {
+                confirmDelete = false
+                viewModel.deleteMyData()
+            },
+            onDismiss = { confirmDelete = false },
+        )
+    }
+    DeleteDataDialogs(deleteState, onRetry = viewModel::deleteMyData, onDismiss = viewModel::dismissDeleteResult)
 
     Box(Modifier.fillMaxSize()) {
         HazeBackdrop(hazeState) {
@@ -246,6 +270,8 @@ fun ProfileScreen(
                         SettingRow(
                             R.drawable.rounded_delete_24, "Delete my data from Vaku",
                             subtitle = "Remove everything Vaku saved for search",
+                            destructive = true,
+                            onClick = { confirmDelete = true },
                         )
                     }
 
@@ -265,6 +291,42 @@ fun ProfileScreen(
             modifier = Modifier
                 .align(Alignment.TopCenter)
                 .onSizeChanged { headerPx = it.height },
+        )
+    }
+}
+
+// ───────────────────────────── Delete my data ─────────────────────────────
+
+/** What happens after the delete is confirmed: a wait that can't be dismissed, then the outcome. */
+@Composable
+private fun DeleteDataDialogs(state: DeleteDataState, onRetry: () -> Unit, onDismiss: () -> Unit) {
+    when (state) {
+        DeleteDataState.Idle -> Unit
+        DeleteDataState.Deleting -> AppDialog(
+            onDismiss = {},
+            properties = DialogProperties(dismissOnBackPress = false, dismissOnClickOutside = false),
+        ) {
+            CircularProgressIndicator(Modifier.align(Alignment.CenterHorizontally))
+            Spacer(Modifier.height(16.dp))
+            Text("Deleting your data…", Modifier.align(Alignment.CenterHorizontally))
+        }
+        DeleteDataState.Deleted -> ConfirmDialog(
+            iconRes = R.drawable.rounded_delete_24,
+            title = "Data deleted",
+            message = "Everything Vaku saved for search has been removed.",
+            confirmLabel = "Done",
+            cancelLabel = "Close",
+            onConfirm = onDismiss,
+            onDismiss = onDismiss,
+        )
+        is DeleteDataState.Failed -> ConfirmDialog(
+            iconRes = R.drawable.rounded_delete_24,
+            title = "Couldn't delete",
+            message = state.message,
+            confirmLabel = "Try again",
+            destructive = true,
+            onConfirm = onRetry,
+            onDismiss = onDismiss,
         )
     }
 }
