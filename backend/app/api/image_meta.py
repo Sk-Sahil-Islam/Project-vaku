@@ -134,12 +134,37 @@ def rehash(
 
     return RehashResponse(results=[r for r in results if r is not None])
 
-@router.delete("/data", status_code=status.HTTP_204_NO_CONTENT)
+@router.delete(
+    "/data",
+    status_code=status.HTTP_204_NO_CONTENT,
+    summary="Delete my data",
+    description=(
+        "Permanently deletes everything saved for the signed-in user's photos: search embeddings, hashes, file names "
+        "and synced tags. **This cannot be undone.**\n\n"
+        "The account, the login and today's search count are kept. Safe to call again."
+    ),
+    response_description="The data was deleted. No body.",
+    responses={
+        401: {"description": "Missing, invalid or expired access token."},
+        409: {
+            "description": "Photos are still uploading. Try again shortly.",
+            "content": {"application/json": {"example": {
+                "detail": "Photos are still uploading. Try again in a moment."
+            }}},
+        },
+        503: {
+            "description": "The data could not be deleted. Try again.",
+            "content": {"application/json": {"example": {
+                "detail": "Couldn't delete your data. Please try again."
+            }}},
+        },
+    },
+)
 def delete_my_data(
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    """Permanent. The account, the login and today's search count are kept (deleting must not reset the limit)."""
+    # Today's search count is kept on purpose: deleting must not reset the limit
     # An upload that is still being processed would save its photos again after the delete
     if _upload_in_progress(user.id):
         raise HTTPException(
