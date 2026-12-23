@@ -232,7 +232,7 @@ fun SelectionMenu(
     }
     if (askTagsOn) {
         TagsOffDialog(
-            confirmLabel = "Turn on and add tag",
+            confirmLabel = "Turn on",
             onTurnOn = { askTagsOn = false; ratingViewModel.enableTags(); showTags = true },
             onDismiss = { askTagsOn = false },
         )

@@ -499,7 +499,10 @@ fun LocationMapPickerDialog(
                         },
                         modifier = Modifier.fillMaxWidth().height(50.dp),
                         shape = CircleShape,
-                        colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = Color.Black),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = MaterialTheme.colorScheme.primary,
+                            contentColor = MaterialTheme.colorScheme.onPrimary,
+                        ),
                     ) {
                         Text("Use this location", fontWeight = FontWeight.SemiBold)
                     }

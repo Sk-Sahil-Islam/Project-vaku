@@ -1,5 +1,8 @@
 package com.example.vaku.feature.vakusearch
 
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.Immutable
 import androidx.lifecycle.ViewModel
 import com.example.vaku.core.common.Resource
@@ -56,6 +59,9 @@ private sealed interface Remote {
     data class LimitReached(val query: String) : Remote
 }
 
+/** Searching is only allowed once the daily limit is known ([Ready]). */
+enum class QuotaStatus { Loading, Ready, Failed }
+
 /**
  * Vaku search: "find photos by describing them", answered by the server (POST /images/search). It is the only search
  * that calls the API, and it never looks at the on-device labels: the basic search on Home does the opposite
@@ -81,6 +87,12 @@ class VakuSearchViewModel @Inject constructor(
     /** The testing-phase daily limit. Null while unknown, or when there is none. */
     private val _quota = MutableStateFlow<SearchQuotaDto?>(null)
     val quota: StateFlow<SearchQuotaDto?> = _quota.asStateFlow()
+
+    private val _quotaStatus = MutableStateFlow(QuotaStatus.Loading)
+    val quotaStatus: StateFlow<QuotaStatus> = _quotaStatus.asStateFlow()
+
+    /** True once the server has told us the limit (or that there is none). */
+    private var quotaFetched = false
 
     /** The last answer. The flow restarts after the app was in the background, and that must not use up a search. */
     @Volatile
@@ -156,25 +168,45 @@ class VakuSearchViewModel @Inject constructor(
     }.flowOn(Dispatchers.Default)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), VakuSearchUiState())
 
-    /** Called when the screen opens, so the limit is shown before the first search. */
+    /** Called when the screen opens, and by "Try again" when the limit could not be loaded. */
     fun refreshQuota() {
-        if (authStateManager.authState.value !is AuthState.Authenticated) return
+        // Guests have no quota: searching only shows them the login message
+        if (authStateManager.authState.value !is AuthState.Authenticated) {
+            _quotaStatus.value = QuotaStatus.Ready
+            return
+        }
+        if (!quotaFetched) _quotaStatus.value = QuotaStatus.Loading
         viewModelScope.launch { loadQuota() }
     }
 
     /** Keeps the last known value if the server cannot be reached. */
     private suspend fun loadQuota(): SearchQuotaDto? {
-        val response = photos.searchQuota() ?: return _quota.value
+        val response = photos.searchQuota()
+        if (response == null) {
+            if (!quotaFetched) _quotaStatus.value = QuotaStatus.Failed
+            return _quota.value
+        }
         _quota.value = response.quota
+        quotaFetched = true
+        _quotaStatus.value = QuotaStatus.Ready
         return response.quota
     }
 
+    /**
+     * What the search box shows. Compose state, so it changes in the same frame as the keystroke: a box fed from
+     * [uiState] gets the text back late, and the cursor lands in the wrong place.
+     */
+    var queryText by mutableStateOf("")
+        private set
+
     fun onQueryChange(text: String) {
+        queryText = text
         rawQuery.value = text
     }
 
     /** The search key (and "Try again"). */
     fun onSubmit() {
+        if (_quotaStatus.value != QuotaStatus.Ready) return
         val q = rawQuery.value.trim()
         if (q.isNotEmpty()) submitted.update { Submitted(q, it.nonce + 1) }
     }

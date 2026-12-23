@@ -1,5 +1,7 @@
 package com.example.vaku.feature.metadata
 
+import com.example.vaku.ui.theme.progressColors
+import com.example.vaku.ui.components.GradientProgressBar
 import com.example.vaku.ui.theme.VakuShape
 import com.example.vaku.ui.components.DialogActions
 import androidx.compose.foundation.layout.PaddingValues
@@ -44,7 +46,6 @@ import java.util.TimeZone
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
@@ -574,11 +575,11 @@ fun MetadataProgressDialog(done: Int, total: Int) {
             if (total <= 1) {
                 CircularProgressIndicator(Modifier.size(36.dp), color = Color.White, strokeWidth = 3.dp)
             } else {
-                LinearProgressIndicator(
+                GradientProgressBar(
                     progress = { (done.toFloat() / total).coerceIn(0f, 1f) },
-                    modifier = Modifier.fillMaxWidth().height(6.dp).clip(CircleShape),
-                    color = MaterialTheme.colorScheme.primary,
+                    colors = progressColors(dark = true),
                     trackColor = Color.White.copy(alpha = 0.1f),
+                    modifier = Modifier.fillMaxWidth().height(6.dp),
                 )
             }
             Spacer(Modifier.height(16.dp))
@@ -596,4 +597,3 @@ fun MetadataProgressDialog(done: Int, total: Int) {
         }
     }
 }
-

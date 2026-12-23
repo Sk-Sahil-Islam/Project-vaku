@@ -74,7 +74,7 @@ internal fun UploadSkeleton(
     val glint = palette.glint
     val type = MaterialTheme.typography
 
-    // The big search pill (VakuSearchStart): 56dp tall, icon and "Describe a photo…" inside
+    // The big search pill (VakuSearchField): 56dp tall, icon and "Describe a photo…" inside
     @Composable
     fun SearchPill() = Row(
         Modifier.fillMaxWidth().height(56.dp).clip(CircleShape).background(tile).padding(start = 16.dp),
@@ -179,4 +179,3 @@ internal fun UploadSkeleton(
         }
     }
 }
-

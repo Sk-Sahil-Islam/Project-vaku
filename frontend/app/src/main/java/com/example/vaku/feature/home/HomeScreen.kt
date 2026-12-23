@@ -1,5 +1,6 @@
 package com.example.vaku.feature.home
 
+import com.example.vaku.ui.theme.progressColors
 import com.example.vaku.data.repository.TagLoad
 import com.example.vaku.ui.components.NoTagsDialog
 import com.example.vaku.ui.components.TagsLoadingDialog
@@ -1626,7 +1627,7 @@ private fun SearchPill(progress: Float, isDark: Boolean, checking: SearchCheckin
             // Search opens from here: its field starts at this exact spot and grows into place
             .onGloballyPositioned { SearchMorph.pillBounds = it.boundsInWindow() }
             .glass(CircleShape, isDark)
-            .checkRing(check, colors.onSurface.copy(alpha = 0.10f))
+            .checkRing(check, colors.onSurface.copy(alpha = 0.10f), progressColors(isDark))
             .clickable(onClick = onClick),
     ) {
         Row(
@@ -1717,7 +1718,7 @@ private fun SearchPill(progress: Float, isDark: Boolean, checking: SearchCheckin
                 enter = fadeIn(tween(200)),
                 exit = fadeOut(tween(150)),
             ) {
-                CheckingDots(check, Modifier.padding(start = 6.dp, end = 12.dp))
+                CheckingDots(check, progressColors(isDark), Modifier.padding(start = 6.dp, end = 12.dp))
             }
         }
     }

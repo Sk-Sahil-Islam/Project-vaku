@@ -1,5 +1,7 @@
 package com.example.vaku.feature.collections
 
+import com.example.vaku.ui.theme.progressGradient
+import com.example.vaku.ui.components.GradientProgressBar
 import com.example.vaku.ui.components.VakuSwitch
 import com.example.vaku.ui.theme.VakuShape
 import com.example.vaku.ui.components.VakuCard
@@ -85,7 +87,6 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.SnackbarDuration
@@ -1336,13 +1337,11 @@ internal fun SummaryCard(
 
         Spacer(Modifier.height(10.dp))
 
-        LinearProgressIndicator(
+        GradientProgressBar(
             progress = { progress },
-            modifier = Modifier.fillMaxWidth().height(4.dp).clip(CircleShape),
-            color = colors.primary,
+            colors = colors.progressGradient,
             trackColor = colors.onSurface.copy(alpha = 0.10f),
-            gapSize = 0.dp,
-            drawStopIndicator = {},
+            modifier = Modifier.fillMaxWidth().height(4.dp),
         )
 
         // Hashing + server check: uploading is locked while this shows
@@ -1355,13 +1354,11 @@ internal fun SummaryCard(
                     color = colors.onSurfaceVariant,
                 )
                 Spacer(Modifier.height(6.dp))
-                LinearProgressIndicator(
+                GradientProgressBar(
                     progress = { state.indexing.done / state.indexing.total.toFloat() },
-                    modifier = Modifier.fillMaxWidth().height(3.dp).clip(CircleShape),
-                    color = colors.tertiary,
+                    colors = colors.progressGradient,
                     trackColor = colors.onSurface.copy(alpha = 0.10f),
-                    gapSize = 0.dp,
-                    drawStopIndicator = {},
+                    modifier = Modifier.fillMaxWidth().height(3.dp),
                 )
             } else {
                 Text(
@@ -1370,10 +1367,10 @@ internal fun SummaryCard(
                     color = colors.onSurfaceVariant,
                 )
                 Spacer(Modifier.height(6.dp))
-                LinearProgressIndicator(
-                    modifier = Modifier.fillMaxWidth().height(3.dp).clip(CircleShape),
-                    color = colors.tertiary,
+                GradientProgressBar(
+                    colors = colors.progressGradient,
                     trackColor = colors.onSurface.copy(alpha = 0.10f),
+                    modifier = Modifier.fillMaxWidth().height(3.dp),
                 )
             }
         }
@@ -1440,13 +1437,11 @@ internal fun UploadQueueCard(
                     }
                     TextButton(onClick = { onCancel(job.id) }, shape = CircleShape) { Text("Cancel") }
                 }
-                LinearProgressIndicator(
+                GradientProgressBar(
                     progress = { progress },
-                    modifier = Modifier.fillMaxWidth().padding(end = 8.dp).height(4.dp).clip(CircleShape),
-                    color = if (job.status == JobStatus.Paused) colors.onSurfaceVariant else colors.primary,
+                    colors = if (job.status == JobStatus.Paused) List(2) { colors.onSurfaceVariant } else colors.progressGradient,
                     trackColor = colors.onSurface.copy(alpha = 0.10f),
-                    gapSize = 0.dp,
-                    drawStopIndicator = {},
+                    modifier = Modifier.fillMaxWidth().padding(end = 8.dp).height(4.dp),
                 )
                 Spacer(Modifier.height(4.dp))
             }

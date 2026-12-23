@@ -1,5 +1,6 @@
 package com.example.vaku.feature.upload
 
+import com.example.vaku.ui.theme.progressGradient
 import com.example.vaku.ui.components.VakuSwitch
 import com.example.vaku.ui.theme.VakuShape
 import com.example.vaku.core.util.plural
@@ -54,6 +55,7 @@ import com.example.vaku.feature.collections.AlbumUi
 import com.example.vaku.feature.collections.CollectionsUiState
 import com.example.vaku.ui.components.GlassPill
 import com.example.vaku.ui.components.MediaThumbnail
+import com.example.vaku.ui.components.VakuSearchField
 import com.example.vaku.ui.components.glass
 import com.example.vaku.ui.theme.success
 import kotlin.math.abs
@@ -65,26 +67,7 @@ private val Examples = listOf("birthday cake", "dog in the park", "sunset at the
 internal fun VakuSearchStart(isDark: Boolean, showExamples: Boolean = true, onSearch: (String?) -> Unit) {
     val colors = MaterialTheme.colorScheme
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        // Same glass pill as the search bar on Home
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .height(56.dp)
-                .glass(CircleShape, isDark)
-                .clickable { onSearch(null) }
-                .padding(start = 16.dp, end = 6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Icon(painterResource(R.drawable.rounded_vaku_search_24), null, Modifier.size(22.dp), tint = colors.onSurface)
-            Spacer(Modifier.width(12.dp))
-            Text(
-                "Describe a photo…",
-                style = MaterialTheme.typography.bodyLarge,
-                color = colors.onSurface.copy(alpha = 0.72f),
-                maxLines = 1,
-                softWrap = false,
-            )
-        }
+        VakuSearchField(isDark, onClick = { onSearch(null) })
         if (showExamples) Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Examples.forEach { example ->
                 GlassPill(isDark, onClick = { onSearch(example) }) {
@@ -163,6 +146,7 @@ internal fun CoverageCard(
                 val cell = (inner - gap * 9) / 10
                 val spread = 0.4f   // how far apart the squares start moving: row by row
                 val filled = progress.value * 100f
+                val (blue, green) = colors.progressGradient
                 // Squares that have not started moving are clipped to a pill, so the bar has rounded ends
                 val pill = Path().apply {
                     addRoundRect(RoundRect(pad, barY, pad + inner, barY + barH, CornerRadius(barH / 2f)))
@@ -170,7 +154,9 @@ internal fun CoverageCard(
                 val cw = inner / 100f
                 repeat(100) { i ->
                     val p = (t.value * (1f + spread) - (i / 99f) * spread).coerceIn(0f, 1f)
-                    val color = lerpColor(track, mint, (filled - i).coerceIn(0f, 1f))
+                    // Blue at the first square, mint at the last filled one
+                    val shade = lerpColor(blue, green, (i / maxOf(filled - 1f, 1f)).coerceIn(0f, 1f))
+                    val color = lerpColor(track, shade, (filled - i).coerceIn(0f, 1f))
                     val topLeft = Offset(
                         lerp(pad + i * cw, gx + (i % 10) * (cell + gap), p),
                         lerp(barY, gy + (i / 10) * (cell + gap), p),

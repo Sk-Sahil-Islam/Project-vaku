@@ -1,5 +1,7 @@
 package com.example.vaku.feature.onboarding
 
+import com.example.vaku.ui.theme.progressColors
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.foundation.Canvas
 import androidx.compose.runtime.remember
@@ -155,10 +157,17 @@ fun ConsentScreen(
         Button(
             onClick = onAccept,
             enabled = agreed,
-            modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 52.dp)
+                // Only once agreed: until then it keeps the faded disabled fill
+                .then(
+                    if (agreed) Modifier.background(Brush.horizontalGradient(progressColors(dark = true)), CircleShape)
+                    else Modifier
+                ),
             shape = CircleShape,
             colors = ButtonDefaults.buttonColors(
-                containerColor = Color.White,
+                containerColor = Color.Transparent,
                 contentColor = OnNavy,
                 disabledContainerColor = Color.White.copy(alpha = 0.18f),
                 disabledContentColor = Color.White.copy(alpha = 0.45f),

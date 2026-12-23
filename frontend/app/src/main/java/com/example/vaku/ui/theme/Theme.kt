@@ -32,6 +32,11 @@ val AccentGradient = Brush.linearGradient(listOf(Navy600, Sky))
  */
 val ColorScheme.isDark: Boolean get() = background.luminance() < 0.5f
 
+/** Blue to mint, for progress bars: the primary colour of the theme into its mint. */
+fun progressColors(dark: Boolean): List<Color> = if (dark) listOf(Sky, Mint) else listOf(Navy800, MintOnLight)
+
+val ColorScheme.progressGradient: List<Color> get() = progressColors(isDark)
+
 /** "Ready to search" mint. Deeper in light mode, where bright mint is too faint. */
 val ColorScheme.success: Color get() = if (isDark) Mint else SuccessLight
 val ColorScheme.onSuccess: Color get() = if (isDark) OnNavy else Color.White

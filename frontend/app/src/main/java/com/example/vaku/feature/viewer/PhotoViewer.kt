@@ -991,7 +991,7 @@ fun PhotoViewer(
 
     if (askTagsOn) {
         TagsOffDialog(
-            confirmLabel = "Turn on and add tag",
+            confirmLabel = "Turn on",
             tone = DialogTone.Photo,
             onTurnOn = { askTagsOn = false; ratingViewModel.enableTags(); showTagEditor = true },
             onDismiss = { askTagsOn = false },
