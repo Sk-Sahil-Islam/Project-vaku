@@ -1,5 +1,7 @@
 package com.example.vaku.feature.onboarding
 
+import com.example.vaku.ui.theme.progressColors
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Spacer
@@ -185,9 +187,12 @@ fun PhotoAccessScreen(onGranted: () -> Unit) {
                     launcher.launch(mediaPermissions())
                 }
             },
-            modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 52.dp)
+                .background(Brush.horizontalGradient(progressColors(dark = true)), CircleShape),
             shape = CircleShape,
-            colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = OnNavy),
+            colors = ButtonDefaults.buttonColors(containerColor = Color.Transparent, contentColor = OnNavy),
         ) {
             Text(
                 when (ask) {

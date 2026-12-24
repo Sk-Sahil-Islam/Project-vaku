@@ -1,5 +1,8 @@
 package com.example.vaku.feature.search
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import android.net.Uri
 import androidx.compose.runtime.Immutable
 import androidx.lifecycle.ViewModel
@@ -104,6 +107,13 @@ class SearchViewModel @Inject constructor(
     private val labels = photoLabels.labels.throttleLatest(LABEL_THROTTLE_MS)
 
     private val rawQuery = MutableStateFlow("")
+
+    /**
+     * The text in the search box. The box has to get its own typing back at once: [uiState] arrives a moment later
+     * (it is combined from several flows), and an out-of-date text there makes the cursor jump while typing.
+     */
+    var queryText by mutableStateOf("")
+        private set
     private val viewerIndex = MutableStateFlow<Int?>(null)
 
     /** Nothing is searched while typing. The search key (or a tapped suggestion / recent search) sets this. */
@@ -186,6 +196,7 @@ class SearchViewModel @Inject constructor(
     }
 
     fun onQueryChange(text: String) {
+        queryText = text
         rawQuery.value = text
     }
 
@@ -193,7 +204,7 @@ class SearchViewModel @Inject constructor(
     fun onSubmit() = submit(rawQuery.value)
 
     fun onSuggestionClick(text: String) {
-        rawQuery.value = text
+        onQueryChange(text)
         submit(text)
     }
 

@@ -11,7 +11,9 @@ import com.example.vaku.data.remote.dto.image.SearchImagesResponse
 import com.example.vaku.data.remote.dto.image.SearchQuotaResponse
 import com.example.vaku.data.remote.dto.image.TagsResponse
 import okhttp3.MultipartBody
+import retrofit2.Response
 import retrofit2.http.Body
+import retrofit2.http.DELETE
 import retrofit2.http.Multipart
 import retrofit2.http.GET
 import retrofit2.http.POST
@@ -30,6 +32,10 @@ interface VakuApi {
 
     @POST("images/check")
     suspend fun checkImages(@Body request: CheckImagesRequest): CheckImagesResponse
+
+    /** Permanently deletes everything the server saved for this user's photos. The account stays. */
+    @DELETE("images/data")
+    suspend fun deleteMyData(): Response<Unit>
 
     @POST("images/search")
     suspend fun searchImages(@Body request: SearchImagesRequest): SearchImagesResponse

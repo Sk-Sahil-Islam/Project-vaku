@@ -85,6 +85,11 @@ class MainViewModel @Inject constructor(
         .distinctUntilChanged()
         .stateIn(viewModelScope, SharingStarted.Eagerly, false)
 
+    val uploadEvents = uploads.events
+
+    /** Preset avatar of the signed-in account, for the profile button in headers. */
+    val profileAvatar = pref.observeProfileAvatar()
+
     // Pause / resume / cancel the active upload from the Upload tab (long-press)
     fun pauseUpload(jobId: Long) = uploads.pause(jobId)
     fun resumeUpload(jobId: Long) = uploads.resume(jobId)

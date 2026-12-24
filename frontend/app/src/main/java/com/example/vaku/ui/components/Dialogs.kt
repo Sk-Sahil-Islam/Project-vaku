@@ -199,7 +199,7 @@ fun photoTextFieldColors() = OutlinedTextFieldDefaults.colors(
 fun ConfirmDialog(
     @DrawableRes iconRes: Int,
     title: String,
-    message: String,
+    message: String = "",
     confirmLabel: String,
     onConfirm: () -> Unit,
     onDismiss: () -> Unit,
@@ -210,6 +210,8 @@ fun ConfirmDialog(
     confirmColor: Color? = null,
     confirmTextColor: Color? = null,
     extra: (@Composable () -> Unit)? = null,
+    confirmEnabled: Boolean = true,
+    points: List<String> = emptyList(),
 ) {
     val colors = MaterialTheme.colorScheme
     val photo = tone == DialogTone.Photo
@@ -258,13 +260,22 @@ fun ConfirmDialog(
             fontWeight = FontWeight.SemiBold,
         )
         Spacer(Modifier.height(8.dp))
-        Text(
-            message,
-            modifier = Modifier.fillMaxWidth(),
-            textAlign = TextAlign.Center,
-            style = MaterialTheme.typography.bodyMedium,
-            color = bodyColor,
-        )
+        if (message.isNotEmpty()) {
+            Text(
+                message,
+                modifier = Modifier.fillMaxWidth(),
+                textAlign = TextAlign.Center,
+                style = MaterialTheme.typography.bodyMedium,
+                color = bodyColor,
+            )
+        }
+        points.forEach { point ->
+            Row(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+                Text("•", style = MaterialTheme.typography.bodyMedium, color = confirmColor ?: accent)
+                Spacer(Modifier.width(10.dp))
+                Text(point, style = MaterialTheme.typography.bodyMedium, color = bodyColor)
+            }
+        }
         if (note != null) {
             Spacer(Modifier.height(10.dp))
             Text(
@@ -272,7 +283,8 @@ fun ConfirmDialog(
                 modifier = Modifier.fillMaxWidth(),
                 textAlign = TextAlign.Center,
                 style = MaterialTheme.typography.bodyMedium,
-                color = bodyColor,
+                color = if (points.isNotEmpty() && destructive) confirmColor ?: accent else bodyColor,
+                fontWeight = if (points.isNotEmpty()) FontWeight.SemiBold else null,
             )
         }
         if (extra != null) {
@@ -282,7 +294,10 @@ fun ConfirmDialog(
         Spacer(Modifier.height(24.dp))
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             CancelButton(onDismiss, Modifier.weight(1f), tone, cancelLabel)
-            CapsuleButton(confirmLabel, confirmColor ?: accent, confirmTextColor ?: onAccent, Modifier.weight(1f), onClick = onConfirm)
+            CapsuleButton(
+                confirmLabel, confirmColor ?: accent, confirmTextColor ?: onAccent, Modifier.weight(1f),
+                enabled = confirmEnabled, onClick = onConfirm,
+            )
         }
     }
 }

@@ -154,8 +154,9 @@ class PhotoHashRepositoryImpl @Inject constructor(
         }
     }
 
-    /** Logout / session expiry: the cached hashes belong to the previous account. */
-    override suspend fun clearServerHashes() = dao.clearServerState()
+    /** Logout, session expiry or "delete my data": the cached server state is no longer true. */
+    // Under the lock, so a server check that is still running can't write its old answer back afterwards
+    override suspend fun clearServerHashes() = checkMutex.withLock { dao.clearServerState() }
 
     /** Local photos for server sha ids, in the order given. Photos with identical bytes all match. */
     override suspend fun mediaIdsFor(shaIds: List<String>): List<Long> = withContext(Dispatchers.IO) {

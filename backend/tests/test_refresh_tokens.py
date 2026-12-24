@@ -1,3 +1,4 @@
+from tests.helpers import signup
 import threading
 from datetime import datetime, timedelta, timezone
 
@@ -14,10 +15,9 @@ from app.services.token_cleanup import purge_expired_refresh_tokens
 # ---------------------------------------------------------------- helpers
 
 def register(client, email="user@example.com", password="correct-horse-1"):
-    resp = client.post(
-        "/auth/register", json={"email": email, "password": password}
+    resp = signup(client, {"email": email, "password": password}
     )
-    assert resp.status_code == 201, resp.text
+    assert resp.status_code == 200, resp.text
     return resp.json()["tokens"]
 
 

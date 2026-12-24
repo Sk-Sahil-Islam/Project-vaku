@@ -61,6 +61,21 @@ class PhotoRepositoryImpl(private val api: VakuApi) : PhotoRepository {
             null
         }
 
+    override suspend fun deleteMyData(): Resource<Unit> =
+        try {
+            val response = api.deleteMyData()
+            if (!response.isSuccessful) throw HttpException(response)
+            Resource.Success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: HttpException) {
+            e.toError("Couldn't delete your data")
+        } catch (e: IOException) {
+            Resource.Error(message = "Couldn't reach the server. Check your connection.", isNetworkError = true)
+        } catch (e: Exception) {
+            Resource.Error(message = "Couldn't delete your data")
+        }
+
     private fun <T> HttpException.toError(default: String): Resource.Error<T> =
         Resource.Error(
             message = serverMessage(default),

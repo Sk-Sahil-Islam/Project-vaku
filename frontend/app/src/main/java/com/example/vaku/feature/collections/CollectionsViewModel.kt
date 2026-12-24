@@ -295,8 +295,10 @@ class CollectionsViewModel @Inject constructor(
 
     val scrollMemory = ScrollMemory()
 
-    /** Saved email of the signed-in user (null when nothing is saved); its first letter is the profile avatar. */
-    val userEmail: StateFlow<String?> = pref.observeUserEmail()
+    /** Display name, or the email if none was chosen (null when signed out). Its first letter is the profile avatar. */
+    val avatarText: StateFlow<String?> = combine(pref.observeProfileName(), pref.observeUserEmail()) { name, email ->
+        name ?: email
+    }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
     private val baseSnapshot = combine(

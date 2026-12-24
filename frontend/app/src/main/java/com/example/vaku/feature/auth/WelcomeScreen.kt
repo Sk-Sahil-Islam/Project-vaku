@@ -1,5 +1,6 @@
 package com.example.vaku.feature.auth
 
+import com.example.vaku.ui.theme.progressColors
 import com.example.vaku.ui.theme.VakuShape
 import com.example.vaku.ui.components.GuestActions
 import com.example.vaku.ui.components.Reveal
@@ -489,7 +490,7 @@ private fun FeatureCarousel() {
     }
 }
 
-/** White call-to-action with a soft light sweep that passes over it every few seconds. */
+/** The main call-to-action, filled with the same blue to mint gradient as the progress bars. */
 @Composable
 private fun ShimmerButton(text: String, onClick: () -> Unit) {
     val shape = CircleShape
@@ -499,8 +500,8 @@ private fun ShimmerButton(text: String, onClick: () -> Unit) {
         modifier = Modifier
             .fillMaxWidth()
             .height(56.dp)
-            .clip(shape),
+            .background(Brush.horizontalGradient(progressColors(dark = true)), shape),
         shape = CircleShape,
-        colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = OnNavy),
+        colors = ButtonDefaults.buttonColors(containerColor = Color.Transparent, contentColor = OnNavy),
     ) { Text(text, style = MaterialTheme.typography.labelLarge) }
 }

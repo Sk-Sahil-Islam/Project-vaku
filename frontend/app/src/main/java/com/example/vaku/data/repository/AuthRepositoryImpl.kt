@@ -6,6 +6,9 @@ import com.example.vaku.core.common.Validation
 import com.example.vaku.data.pref.VakuPref
 import com.example.vaku.data.remote.AuthApi
 import com.example.vaku.data.remote.dto.auth.AuthResponse
+import com.example.vaku.data.remote.dto.auth.ChangePasswordRequest
+import com.example.vaku.di.SessionRefresher
+import com.example.vaku.data.remote.dto.auth.DeleteAccountRequest
 import com.example.vaku.data.remote.dto.auth.LoginRequest
 import com.example.vaku.data.remote.dto.auth.LogoutResponse
 import com.example.vaku.data.remote.dto.auth.RefreshTokenRequest
@@ -15,6 +18,8 @@ import com.example.vaku.data.remote.dto.auth.ForgotPasswordRequest
 import com.example.vaku.data.remote.dto.auth.ResetPasswordRequest
 import com.example.vaku.data.remote.dto.auth.VerifyResetCodeRequest
 import com.example.vaku.data.remote.dto.auth.VerifyResetCodeResponse
+import com.example.vaku.data.remote.dto.auth.ResendVerificationRequest
+import com.example.vaku.data.remote.dto.auth.VerifyEmailRequest
 import com.example.vaku.domain.repository.AuthRepository
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
@@ -26,44 +31,37 @@ import retrofit2.HttpException
 
 class AuthRepositoryImpl(
     private val authApi: AuthApi,
-    private val pref: VakuPref
+    private val pref: VakuPref,
+    private val sessionRefresher: SessionRefresher,
 ) : AuthRepository {
 
     companion object {
         private const val TAG = "AuthRepositoryImpl"
     }
 
-    override suspend fun signup(signupRequest: SignupRequest): Flow<Resource<AuthResponse>> = flow {
-        emit(Resource.Loading())
-        try {
-            val response = authApi.signup(signupRequest)
+    override suspend fun signup(signupRequest: SignupRequest): Flow<Resource<DetailResponse>> =
+        callApi("signup") { authApi.signup(signupRequest) }
 
-            if (response.isSuccessful && response.body() != null) {
-                val authResponse = response.body()!!
-
-                // Save tokens to preferences
-                authResponse.tokens.accessToken.let { pref.saveAccessToken(it) }
-                authResponse.tokens.refreshToken.let { pref.saveRefreshToken(it) }
-                authResponse.user.id.let { pref.saveUserId(it) }
-                authResponse.user.email.let { pref.saveUserEmail(it) }
-
-                Log.d(TAG, "Signup successful")
-                emit(Resource.Success(authResponse))
-            } else {
-                val errorBody = response.errorBody()?.string()
-                val errorMessage = parseErrorMessage(errorBody)
-                Log.e(TAG, "Signup error: $errorMessage")
-                emit(Resource.Error(message = errorMessage))
+    override suspend fun verifyEmail(
+        email: String,
+        password: String,
+        code: String,
+    ): Flow<Resource<AuthResponse>> = flow {
+        callApi("email verification") { authApi.verifyEmail(VerifyEmailRequest(email, password, code)) }
+            .collect { result ->
+                val session = (result as? Resource.Success)?.data
+                if (session != null) {
+                    pref.saveAccessToken(session.tokens.accessToken)
+                    pref.saveRefreshToken(session.tokens.refreshToken)
+                    pref.saveUserId(session.user.id)
+                    pref.saveUserEmail(session.user.email)
+                }
+                emit(result)
             }
-        } catch (e: HttpException) {
-            val errorMessage = handleHttpException(e, "signup")
-            emit(Resource.Error(message = errorMessage))
-        } catch (e: Exception) {
-            val errorMessage = e.message ?: "An unexpected error occurred during signup"
-            Log.e(TAG, "Signup exception: $errorMessage", e)
-            emit(Resource.Error(message = errorMessage))
-        }
     }.flowOn(Dispatchers.IO)
+
+    override suspend fun resendVerification(email: String): Flow<Resource<DetailResponse>> =
+        callApi("resend verification") { authApi.resendVerification(ResendVerificationRequest(email)) }
 
     override suspend fun login(loginRequest: LoginRequest): Flow<Resource<AuthResponse>> = flow {
         emit(Resource.Loading())
@@ -158,6 +156,33 @@ class AuthRepositoryImpl(
     } catch (e: Exception) {
         Log.w(TAG, "Could not revoke the session yet: ${e.message}")
         false
+    }
+
+    override suspend fun deleteAccount(password: String, onUploadsRunning: () -> Unit): Resource<Unit> = try {
+        val response = authApi.deleteAccount(DeleteAccountRequest(password))
+        if (response.code() == 409) onUploadsRunning()
+        if (response.isSuccessful) Resource.Success(Unit)
+        else Resource.Error(message = parseErrorMessage(response.errorBody()?.string()))
+    } catch (e: kotlinx.coroutines.CancellationException) {
+        throw e
+    } catch (e: java.io.IOException) {
+        Resource.Error(message = "Couldn't reach the server. Check your connection.")
+    } catch (e: Exception) {
+        Resource.Error(message = "Couldn't delete your account")
+    }
+
+    override suspend fun changePassword(currentPassword: String, newPassword: String): Resource<Unit> = try {
+        val response = sessionRefresher.replaceSession { api, authorization ->
+            api.changePassword(authorization, ChangePasswordRequest(currentPassword, newPassword))
+        }
+        if (response.isSuccessful) Resource.Success(Unit)
+        else Resource.Error(message = parseErrorMessage(response.errorBody()?.string()))
+    } catch (e: kotlinx.coroutines.CancellationException) {
+        throw e
+    } catch (e: java.io.IOException) {
+        Resource.Error(message = "Couldn't reach the server. Check your connection.")
+    } catch (e: Exception) {
+        Resource.Error(message = "Couldn't change your password")
     }
 
     override suspend fun refreshToken(refreshToken: String): Flow<Resource<AuthResponse>> = flow {

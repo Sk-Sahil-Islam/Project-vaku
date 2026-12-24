@@ -11,6 +11,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_user
+from app.api.image_meta import delete_vectors_or_fail
 from app.core.config import settings
 from app.core.rate_limit import (
     client_ip,
@@ -37,9 +38,12 @@ from app.core.security import (
     create_password_reset_token,
 )
 from app.db.database import get_db
+from app.models.image_tag import ImageTag
+from app.models.search_usage import SearchUsage
 from app.models.user import User
 from app.models.refresh_token import RefreshToken
 from app.models.password_reset import PasswordResetCode
+from app.models.email_verification import EmailVerificationCode
 from app.schemas.auth import (
     RegisterRequest,
     LoginRequest,
@@ -52,9 +56,12 @@ from app.schemas.auth import (
     VerifyResetCodeRequest,
     VerifyResetCodeResponse,
     ResetPasswordRequest,
-    ChangePasswordRequest
+    ChangePasswordRequest,
+    DeleteAccountRequest,
+    VerifyEmailRequest,
+    ResendVerificationRequest,
 )
-from app.services.email_service import send_password_reset_email
+from app.services.email_service import send_password_reset_email, send_verification_email
 
 
 router = APIRouter(prefix="/auth", tags=["Authentication"])
@@ -132,13 +139,54 @@ def _was_just_rotated(db: Session, token: RefreshToken) -> bool:
     return age <= grace
 
 
+VERIFICATION_SENT_MESSAGE = "We've emailed you a verification code."
+NOT_VERIFIED_MESSAGE = "Email not verified"
+
+
+def send_new_verification_code(
+    user: User,
+    db: Session,
+    background_tasks: BackgroundTasks,
+) -> None:
+    """Email a fresh sign-up code, unless one was sent moments ago. Commits."""
+    now = datetime.now(timezone.utc)
+    latest = (
+        db.query(EmailVerificationCode)
+        .filter(EmailVerificationCode.user_id == user.id)
+        .order_by(EmailVerificationCode.created_at.desc())
+        .first()
+    )
+    cooldown = settings.PASSWORD_RESET_RESEND_COOLDOWN_SECONDS
+    if latest is not None and (now - _as_utc(latest.created_at)).total_seconds() < cooldown:
+        db.commit()
+        return
+
+    # Only the newest code is valid.
+    db.query(EmailVerificationCode).filter(
+        EmailVerificationCode.user_id == user.id,
+        EmailVerificationCode.used.is_(False),
+    ).update({"used": True})
+
+    code = generate_reset_code()
+    db.add(
+        EmailVerificationCode(
+            user_id=user.id,
+            code_hash=hash_reset_code(user.id, code),
+            expires_at=now + timedelta(minutes=settings.PASSWORD_RESET_CODE_EXPIRE_MINUTES),
+        )
+    )
+    db.commit()
+    background_tasks.add_task(send_verification_email, user.email, code)
+
+
 @router.post(
     "/register",
-    response_model=TokenUserResponse,
-    status_code=status.HTTP_201_CREATED,
+    response_model=DetailResponse,
+    status_code=status.HTTP_202_ACCEPTED,
 )
 def register(
     data: RegisterRequest,
+    background_tasks: BackgroundTasks,
     request: Request,
     db: Session = Depends(get_db),
 ):
@@ -147,44 +195,115 @@ def register(
     count_attempt(register_attempts, ip)
 
     email = str(data.email).strip().lower()
+    exists = HTTPException(status_code=409, detail="Email already exists")
 
+    user = db.query(User).filter(User.email == email).first()
 
-    existing_user = db.query(User).filter(
-        User.email == email
-    ).first()
-
-    if existing_user:
-        raise HTTPException(
-            status_code=409,
-            detail="Email already exists",
-        )
-
-    user = User(
-        email=email,
-        password_hash=hash_password(data.password),
-    )
+    if user is not None and user.email_verified:
+        raise exists
 
     try:
-        db.add(user)
-        db.flush()
+        if user is None:
+            user = User(email=email, password_hash=hash_password(data.password))
+            db.add(user)
+            db.flush()
+        else:
+            # Nobody has proved they own this address yet, so the newest sign-up wins
+            user.password_hash = hash_password(data.password)
 
-        tokens = issue_token_pair(user, db)
-        db.commit()
-
-        return tokens
-
+        send_new_verification_code(user, db, background_tasks)
     except IntegrityError:
         db.rollback()
-        raise HTTPException(
-            status_code=409,
-            detail="Email already exists",
+        raise exists
+
+    return DetailResponse(detail=VERIFICATION_SENT_MESSAGE)
+
+
+@router.post("/verify-email", response_model=TokenUserResponse)
+def verify_email(
+    data: VerifyEmailRequest,
+    request: Request,
+    db: Session = Depends(get_db),
+):
+    email = str(data.email).strip().lower()
+    email_key = f"signup|{email}"
+    person_key = f"{email_key}|{client_ip(request)}"
+    reject_if_blocked(verify_attempts, person_key)
+    reject_if_blocked(verify_attempts_by_email, email_key)
+    count_attempt(verify_attempts, person_key)
+    count_attempt(verify_attempts_by_email, email_key)
+
+    user = db.query(User).filter(User.email == email).first()
+
+    # The password is required too: the code alone must not activate an account someone else set up
+    password_ok = verify_password(data.password, user.password_hash if user else DUMMY_HASH)
+    if user is None or not password_ok or user.email_verified:
+        raise _invalid_code()
+
+    record = (
+        db.query(EmailVerificationCode)
+        .filter(
+            EmailVerificationCode.user_id == user.id,
+            EmailVerificationCode.used.is_(False),
         )
-    
+        .order_by(EmailVerificationCode.created_at.desc())
+        .with_for_update()
+        .first()
+    )
+
+    if record is None or _as_utc(record.expires_at) <= datetime.now(timezone.utc):
+        raise _invalid_code()
+
+    # Counted in the database, so parallel guesses can't get past the limit
+    db.execute(
+        update(EmailVerificationCode)
+        .where(EmailVerificationCode.id == record.id)
+        .values(attempts=EmailVerificationCode.attempts + 1)
+        .execution_options(synchronize_session=False)
+    )
+    db.refresh(record)
+
+    if record.attempts > settings.PASSWORD_RESET_MAX_ATTEMPTS:
+        record.used = True
+        db.commit()
+        raise _invalid_code()
+
+    if not hmac.compare_digest(record.code_hash, hash_reset_code(user.id, data.code)):
+        db.commit()
+        raise _invalid_code()
+
+    record.used = True
+    user.email_verified = True
+    tokens = issue_token_pair(user, db)
+    db.commit()
+
+    return tokens
+
+
+@router.post("/resend-verification", response_model=DetailResponse)
+def resend_verification(
+    data: ResendVerificationRequest,
+    background_tasks: BackgroundTasks,
+    request: Request,
+    db: Session = Depends(get_db),
+):
+    ip = client_ip(request)
+    reject_if_blocked(register_attempts, ip)
+    count_attempt(register_attempts, ip)
+
+    email = str(data.email).strip().lower()
+    user = db.query(User).filter(User.email == email).first()
+
+    if user is not None and not user.email_verified:
+        send_new_verification_code(user, db, background_tasks)
+
+    return DetailResponse(detail=VERIFICATION_SENT_MESSAGE)
 
 
 @router.post("/login", response_model=TokenUserResponse)
 def login(
     data: LoginRequest,
+    background_tasks: BackgroundTasks,
     request: Request,
     db: Session = Depends(get_db),
 ):
@@ -214,6 +333,11 @@ def login(
         )
 
     login_failures.reset(person_key)
+
+    if not user.email_verified:
+        send_new_verification_code(user, db, background_tasks)
+        raise HTTPException(status_code=403, detail=NOT_VERIFIED_MESSAGE)
+
     tokens = issue_token_pair(user, db)
     db.commit()
 
@@ -340,6 +464,62 @@ def get_me(
     current_user: User = Depends(get_current_user),
 ):
     return current_user
+
+
+@router.delete(
+    "/me",
+    status_code=status.HTTP_204_NO_CONTENT,
+    summary="Delete my account",
+    description=(
+        "Permanently deletes the signed-in user's account and everything saved for it: search embeddings, hashes, "
+        "file names, synced tags, search counts, reset codes and every login session. **This cannot be undone.**\n\n"
+        "All devices are signed out. The same email can be used to register again.\n\n"
+        "The current password is required in the request body."
+    ),
+    response_description="The account was deleted. No body.",
+    responses={
+        400: {
+            "description": "Wrong password. Nothing was deleted.",
+            "content": {"application/json": {"example": {"detail": "Password is incorrect"}}},
+        },
+        429: {"description": "Too many wrong passwords. Try again later."},
+        401: {"description": "Missing, invalid or expired access token, or the account is already deleted."},
+        409: {
+            "description": "Photos are still uploading. Try again shortly.",
+            "content": {"application/json": {"example": {
+                "detail": "Photos are still uploading. Try again in a moment."
+            }}},
+        },
+        503: {
+            "description": "The data could not be deleted, so the account was kept. Try again.",
+            "content": {"application/json": {"example": {
+                "detail": "Couldn't delete your data. Please try again."
+            }}},
+        },
+    },
+)
+def delete_account(
+    data: DeleteAccountRequest,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    # Same per-account throttle as login and change-password: a stolen access token must not allow endless guessing
+    reject_if_blocked(login_failures, current_user.email)
+
+    # 400, not 401: the Android client would treat 401 as "token expired"
+    if not verify_password(data.password, current_user.password_hash):
+        count_attempt(login_failures, current_user.email)
+        raise HTTPException(status_code=400, detail="Password is incorrect")
+
+    login_failures.reset(current_user.email)
+
+    delete_vectors_or_fail(current_user.id)
+
+    # Deleted one by one: SQLite doesn't apply ON DELETE CASCADE unless it is switched on
+    for model in (ImageTag, SearchUsage, PasswordResetCode, EmailVerificationCode, RefreshToken):
+        db.query(model).filter(model.user_id == current_user.id).delete(synchronize_session=False)
+    db.query(User).filter(User.id == current_user.id).delete(synchronize_session=False)
+    db.commit()
 
 
 FORGOT_PASSWORD_MESSAGE = (
@@ -529,6 +709,8 @@ def reset_password(
         raise invalid
 
     user.password_hash = hash_password(data.new_password)
+    # The reset code went to this address, which proves it is theirs
+    user.email_verified = True
 
     # Sign out every device: a reset usually means the old password leaked.
     db.query(RefreshToken).filter(

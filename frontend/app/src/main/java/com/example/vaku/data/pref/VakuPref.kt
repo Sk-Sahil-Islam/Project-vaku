@@ -31,6 +31,13 @@ interface VakuPref {
 
     suspend fun clearAll()
 
+    /** Display name and preset avatar. Kept on the phone, separately for each account. null = not chosen. */
+    fun observeProfileName(): Flow<String?>
+    fun observeProfileAvatar(): Flow<String?>
+    suspend fun saveProfile(name: String, avatarId: String?)
+    /** Forgets the signed-in account's name and avatar (used when the account is deleted). */
+    suspend fun clearProfile()
+
 
     /** Version of the Terms + Privacy Policy the person accepted (see LegalConfig.TERMS_VERSION). 0 = never accepted. */
     suspend fun getAcceptedTermsVersion(): Int

@@ -25,7 +25,6 @@ import android.content.Context
 import android.content.pm.PackageManager
 import android.location.Location
 import android.location.LocationManager
-import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
@@ -101,6 +100,9 @@ import org.maplibre.android.geometry.LatLng
 import org.maplibre.android.maps.MapLibreMap
 import org.maplibre.android.maps.MapView
 import com.example.vaku.ui.components.rememberReduceMotion
+import com.example.vaku.ui.components.VakuSnackbarHost
+import com.example.vaku.ui.components.rememberNotifier
+import androidx.compose.material3.SnackbarHostState
 
 
 /** Roughly the middle of India, zoomed out: where the map opens when there is nothing to start from. */
@@ -201,6 +203,9 @@ fun LocationMapPickerDialog(
     var lookingUp by remember { mutableStateOf(false) }
     var locating by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
+    // The map is a full-screen dialog, so it needs its own snackbar host
+    val snackbar = remember { SnackbarHostState() }
+    val notify = rememberNotifier(snackbar)
 
     var map by remember { mutableStateOf<MapLibreMap?>(null) }
 
@@ -294,7 +299,7 @@ fun LocationMapPickerDialog(
             val loc = currentLocation(context)
             locating = false
             if (loc == null) {
-                Toast.makeText(context, "Couldn't get your location. Check that location is turned on.", Toast.LENGTH_LONG).show()
+                notify("Couldn't get your location. Check that location is turned on.")
             } else {
                 myLocation = LatLng(loc.latitude, loc.longitude)
                 centeredOnMe = true
@@ -305,7 +310,7 @@ fun LocationMapPickerDialog(
 
     val permissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { result ->
         if (result.values.any { it }) goToMyLocation()
-        else Toast.makeText(context, "Location permission is needed to use your current location.", Toast.LENGTH_SHORT).show()
+        else notify("Location permission is needed to use your current location.")
     }
 
     // Search box: type a place, tap a result, and the map jumps there
@@ -433,6 +438,9 @@ fun LocationMapPickerDialog(
                 Modifier.align(Alignment.BottomCenter).navigationBarsPadding().fillMaxWidth(),
                 horizontalAlignment = Alignment.End,
             ) {
+                // Sits above the location button and the bottom panel, so it covers neither
+                VakuSnackbarHost(snackbar)
+
                 Row(
                     Modifier.fillMaxWidth().padding(horizontal = 16.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -499,7 +507,10 @@ fun LocationMapPickerDialog(
                         },
                         modifier = Modifier.fillMaxWidth().height(50.dp),
                         shape = CircleShape,
-                        colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = Color.Black),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = MaterialTheme.colorScheme.primary,
+                            contentColor = MaterialTheme.colorScheme.onPrimary,
+                        ),
                     ) {
                         Text("Use this location", fontWeight = FontWeight.SemiBold)
                     }

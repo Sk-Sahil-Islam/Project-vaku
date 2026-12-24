@@ -1,4 +1,5 @@
 """A refresh whose answer got lost must not log the phone out (REFRESH_REUSE_GRACE_SECONDS)."""
+from tests.helpers import signup
 from datetime import datetime, timedelta, timezone
 
 import pytest
@@ -12,8 +13,8 @@ PASSWORD = "correct-horse-1"
 
 
 def register(client, email="user@example.com"):
-    resp = client.post("/auth/register", json={"email": email, "password": PASSWORD})
-    assert resp.status_code == 201, resp.text
+    resp = signup(client, {"email": email, "password": PASSWORD})
+    assert resp.status_code == 200, resp.text
     return resp.json()["tokens"]
 
 

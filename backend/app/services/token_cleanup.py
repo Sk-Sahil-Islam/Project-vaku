@@ -5,6 +5,7 @@ from datetime import datetime, timedelta, timezone
 from fastapi.concurrency import run_in_threadpool
 
 from app.db.database import SessionLocal
+from app.models.email_verification import EmailVerificationCode
 from app.models.password_reset import PasswordResetCode
 from app.models.refresh_token import RefreshToken
 
@@ -55,6 +56,25 @@ def purge_old_password_reset_codes() -> int:
         db.close()
 
 
+def purge_old_email_verification_codes() -> int:
+    """Delete sign-up codes that expired more than a day ago."""
+    db = SessionLocal()
+    try:
+        cutoff = datetime.now(timezone.utc) - timedelta(days=1)
+        deleted = (
+            db.query(EmailVerificationCode)
+            .filter(EmailVerificationCode.expires_at < cutoff)
+            .delete(synchronize_session=False)
+        )
+        db.commit()
+        return deleted
+    except Exception:
+        db.rollback()
+        raise
+    finally:
+        db.close()
+
+
 async def refresh_token_cleanup_loop(
     interval: int = CLEANUP_INTERVAL_SECONDS,
 ) -> None:
@@ -66,6 +86,7 @@ async def refresh_token_cleanup_loop(
             old_codes = await run_in_threadpool(purge_old_password_reset_codes)
             if old_codes:
                 logger.info("Purged %d old password reset codes", old_codes)
+            await run_in_threadpool(purge_old_email_verification_codes)
         except asyncio.CancelledError:
             raise
         except Exception:

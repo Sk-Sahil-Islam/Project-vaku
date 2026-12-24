@@ -1,4 +1,5 @@
 """Throttling of login, register and the password-reset routes, and the limiter itself."""
+from tests.helpers import signup
 import pytest
 
 from app.core import rate_limit
@@ -60,8 +61,8 @@ def limits_on(monkeypatch):
 
 
 def register(client, email=EMAIL):
-    resp = client.post("/auth/register", json={"email": email, "password": PASSWORD})
-    assert resp.status_code == 201, resp.text
+    resp = signup(client, {"email": email, "password": PASSWORD})
+    assert resp.status_code == 200, resp.text
 
 
 def login(client, password, email=EMAIL):
@@ -101,7 +102,7 @@ def test_register_is_throttled_per_address(client, limits_on, monkeypatch):
     monkeypatch.setattr(rate_limit.register_attempts, "max_events", 2)
     register(client, "a@example.com")
     register(client, "b@example.com")
-    resp = client.post("/auth/register", json={"email": "c@example.com", "password": PASSWORD})
+    resp = signup(client, {"email": "c@example.com", "password": PASSWORD})
     assert resp.status_code == 429
 
 

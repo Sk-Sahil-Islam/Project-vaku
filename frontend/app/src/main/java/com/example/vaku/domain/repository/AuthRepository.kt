@@ -11,7 +11,12 @@ import kotlinx.coroutines.flow.Flow
 
 interface AuthRepository {
 
-    suspend fun signup(signupRequest: SignupRequest): Flow<Resource<AuthResponse>>
+    /** Creates the account and emails a code. No session until [verifyEmail]. */
+    suspend fun signup(signupRequest: SignupRequest): Flow<Resource<DetailResponse>>
+
+    suspend fun verifyEmail(email: String, password: String, code: String): Flow<Resource<AuthResponse>>
+
+    suspend fun resendVerification(email: String): Flow<Resource<DetailResponse>>
 
     suspend fun login(loginRequest: LoginRequest): Flow<Resource<AuthResponse>>
 
@@ -19,6 +24,15 @@ interface AuthRepository {
 
     /** Tells the server to end this session. Touches nothing on the phone. True once the server confirmed. */
     suspend fun revokeSession(refreshToken: String): Boolean
+
+    /**
+     * Permanently deletes the signed-in account on the server. Touches nothing on the phone.
+     * [onUploadsRunning] is called when the password was accepted but an upload is still in the way.
+     */
+    suspend fun deleteAccount(password: String, onUploadsRunning: () -> Unit): Resource<Unit>
+
+    /** Changes the password. Other devices are signed out; this one gets (and saves) a new session. */
+    suspend fun changePassword(currentPassword: String, newPassword: String): Resource<Unit>
 
     suspend fun refreshToken(refreshToken: String): Flow<Resource<AuthResponse>>
 

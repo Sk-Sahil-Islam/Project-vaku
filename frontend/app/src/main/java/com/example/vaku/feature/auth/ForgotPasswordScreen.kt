@@ -1,5 +1,8 @@
 package com.example.vaku.feature.auth
 
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.Brush
+import com.example.vaku.ui.theme.progressGradient
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.SizeTransform
@@ -191,6 +194,7 @@ fun ForgotPasswordScreen(
 @Composable
 private fun StepBars(step: ResetStep) {
     val colors = MaterialTheme.colorScheme
+    val (blue, green) = colors.progressGradient
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         repeat(3) { i ->
             val fill by animateFloatAsState(
@@ -205,7 +209,12 @@ private fun StepBars(step: ResetStep) {
                     .clip(CircleShape)
                     .background(colors.surfaceVariant),
             ) {
-                Box(Modifier.fillMaxWidth(fill).fillMaxHeight().background(colors.primary))
+                // Each step takes its third of one blue-to-mint gradient
+                Box(
+                    Modifier.fillMaxWidth(fill).fillMaxHeight().background(
+                        Brush.horizontalGradient(listOf(lerp(blue, green, i / 3f), lerp(blue, green, (i + 1) / 3f))),
+                    ),
+                )
             }
         }
     }

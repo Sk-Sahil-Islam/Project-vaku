@@ -21,6 +21,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathMeasure
@@ -31,7 +32,6 @@ import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.unit.dp
 import com.example.vaku.ui.components.Motion
 import com.example.vaku.ui.components.rememberReduceMotion
-import com.example.vaku.ui.theme.Mint
 import kotlin.math.sin
 import kotlinx.coroutines.delay
 import com.example.vaku.feature.home.HomeScreen
@@ -152,7 +152,7 @@ private fun pillPath(w: Float, h: Float, inset: Float): Path {
     }
 }
 
-private fun DrawScope.segment(measure: PathMeasure, dest: Path, from: Float, to: Float, color: Color, width: Float) {
+private fun DrawScope.segment(measure: PathMeasure, dest: Path, from: Float, to: Float, brush: Brush, alpha: Float, width: Float) {
     dest.rewind()
     val len = measure.length
     if (to <= from) return
@@ -163,14 +163,14 @@ private fun DrawScope.segment(measure: PathMeasure, dest: Path, from: Float, to:
         measure.getSegment(from, len, dest, true)
         measure.getSegment(0f, to - len, dest, true)
     }
-    drawPath(dest, color, style = Stroke(width, cap = StrokeCap.Round))
+    drawPath(dest, brush, alpha = alpha.coerceIn(0f, 1f), style = Stroke(width, cap = StrokeCap.Round))
 }
 
 /**
  * Draws the checking ring just inside the pill's rim. Put it AFTER the glass / clip modifiers, so it is clipped to the
  * pill and sits on top of the text.
  */
-fun Modifier.checkRing(ui: CheckUi, trackColor: Color): Modifier = drawWithContent {
+fun Modifier.checkRing(ui: CheckUi, trackColor: Color, colors: List<Color>): Modifier = drawWithContent {
     drawContent()
     val alpha = ui.ringAlpha.value
     if (alpha <= 0.01f) return@drawWithContent
@@ -184,7 +184,8 @@ fun Modifier.checkRing(ui: CheckUi, trackColor: Color): Modifier = drawWithConte
 
     drawPath(path, trackColor.copy(alpha = trackColor.alpha * alpha), style = Stroke(1.5.dp.toPx()))
 
-    val color = lerp(Mint, Color.White, 0.7f * flash).copy(alpha = alpha)
+    // Blue at the left end of the pill, mint at the right; both whiten for the flash on completion
+    val brush = Brush.horizontalGradient(colors.map { lerp(it, Color.White, 0.7f * flash) }, startX = 0f, endX = size.width)
     val clock = ui.clock.value
     val working = ui.phase == CheckPhase.Working
     val waitingForCount = working && (ui.info?.total ?: 0) == 0
@@ -192,27 +193,27 @@ fun Modifier.checkRing(ui: CheckUi, trackColor: Color): Modifier = drawWithConte
         // Nothing counted yet: a short arc orbits the pill
         waitingForCount -> {
             val start = if (ui.reduceMotion) 0f else ((clock * 0.9f) % 1f) * len
-            segment(measure, dest, start, start + len * 0.2f, color, width)
+            segment(measure, dest, start, start + len * 0.2f, brush, alpha, width)
         }
         // Hashing (a real ring), the server check (full and breathing) and complete (full, flashing)
         else -> {
             val breathe = working && ui.info?.measured != true
             val a = if (breathe && !ui.reduceMotion) 0.65f + 0.35f * sin(clock * 3f) else 1f
             val to = (len * ui.fraction.value).coerceAtLeast(len * 0.02f)
-            segment(measure, dest, 0f, to, color.copy(alpha = color.alpha * a), width)
+            segment(measure, dest, 0f, to, brush, alpha * a, width)
         }
     }
 }
 
 /** Three small dots that pulse one after another: "still working". */
 @Composable
-fun CheckingDots(ui: CheckUi, modifier: Modifier = Modifier) {
+fun CheckingDots(ui: CheckUi, colors: List<Color>, modifier: Modifier = Modifier) {
     Canvas(modifier.size(width = 22.dp, height = 8.dp)) {
         val r = 2.5.dp.toPx()
         val clock = ui.clock.value
         repeat(3) { i ->
             val a = if (ui.reduceMotion) 0.8f else 0.3f + 0.7f * (0.5f + 0.5f * sin(clock * 5f - i * 0.9f))
-            drawCircle(Mint.copy(alpha = a), r, Offset(r + i * 8.dp.toPx(), size.height / 2f))
+            drawCircle(lerp(colors.first(), colors.last(), i / 2f).copy(alpha = a), r, Offset(r + i * 8.dp.toPx(), size.height / 2f))
         }
     }
 }

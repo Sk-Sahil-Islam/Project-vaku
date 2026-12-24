@@ -5,6 +5,7 @@ import android.util.Log
 import com.example.vaku.core.common.Constants
 import com.example.vaku.data.pref.VakuPref
 import com.example.vaku.data.remote.AuthApi
+import com.example.vaku.data.remote.dto.auth.AuthResponse
 import com.example.vaku.data.remote.dto.auth.RefreshTokenRequest
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
@@ -12,6 +13,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.logging.HttpLoggingInterceptor
+import retrofit2.Response
 import retrofit2.Retrofit
 import retrofit2.converter.gson.GsonConverterFactory
 import java.util.concurrent.TimeUnit
@@ -48,6 +50,29 @@ class SessionRefresher @Inject constructor(
         val current = vakuPref.getAccessToken()
         // Someone else already refreshed while this request was waiting
         if (!current.isNullOrEmpty() && current != staleToken) current else refreshLocked()
+    }
+
+    /**
+     * For a request that makes the server revoke every session and hand back a new one (change password). It runs
+     * under the same lock as a refresh: a refresh in between would send a revoked token and sign the person out.
+     */
+    suspend fun replaceSession(
+        call: suspend (api: AuthApi, authorization: String) -> Response<AuthResponse>,
+    ): Response<AuthResponse> = withContext(Dispatchers.IO) {
+        mutex.withLock {
+            var response = call(api, "Bearer ${vakuPref.getAccessToken()}")
+            // The access token had run out: refresh it here (the 401 handler would wait for this lock forever)
+            if (response.code() == 401) {
+                refreshLocked()?.let { response = call(api, "Bearer $it") }
+            }
+            val body = response.body()
+            if (response.isSuccessful && body != null) {
+                vakuPref.saveAccessToken(body.tokens.accessToken)
+                vakuPref.saveRefreshToken(body.tokens.refreshToken)
+                lastAnswerAt = SystemClock.elapsedRealtime()
+            }
+            response
+        }
     }
 
     private suspend fun refreshLocked(): String? {

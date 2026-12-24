@@ -46,7 +46,7 @@ interface PhotoHashRepository {
      */
     suspend fun checkWithServer(full: Boolean = false): Boolean
 
-    /** Logout / session expiry: the cached hashes belong to the previous account. */
+    /** Logout, session expiry or "delete my data": forget which photos the server has. */
     suspend fun clearServerHashes()
 
     /** Local photos for server sha ids, in the order given. Photos with identical bytes all match. */

@@ -1,5 +1,6 @@
 package com.example.vaku.feature.home
 
+import com.example.vaku.ui.theme.progressColors
 import com.example.vaku.data.repository.TagLoad
 import com.example.vaku.ui.components.NoTagsDialog
 import com.example.vaku.ui.components.TagsLoadingDialog
@@ -676,8 +677,11 @@ fun HomeScreen(
             SelectionAction.Upload -> ConfirmDialog(
                 iconRes = R.drawable.rounded_vaku_search_24,
                 title = "Add $what to Vaku Search?",
-                message = "Find them just by describing them. Works online, and Vaku never saves your photos.",
-                note = "Hidden photos, photos in albums you left out, and ones already added or in progress are skipped.",
+                points = listOf(
+                    "Find photos by describing them",
+                    "Works online; your photos are never saved",
+                    "Skips hidden, left-out, added and in-progress photos",
+                ),
                 confirmLabel = "Add",
                 onConfirm = { close(); uploadSelected(ids) },
                 onDismiss = close,
@@ -1626,7 +1630,7 @@ private fun SearchPill(progress: Float, isDark: Boolean, checking: SearchCheckin
             // Search opens from here: its field starts at this exact spot and grows into place
             .onGloballyPositioned { SearchMorph.pillBounds = it.boundsInWindow() }
             .glass(CircleShape, isDark)
-            .checkRing(check, colors.onSurface.copy(alpha = 0.10f))
+            .checkRing(check, colors.onSurface.copy(alpha = 0.10f), progressColors(isDark))
             .clickable(onClick = onClick),
     ) {
         Row(
@@ -1717,7 +1721,7 @@ private fun SearchPill(progress: Float, isDark: Boolean, checking: SearchCheckin
                 enter = fadeIn(tween(200)),
                 exit = fadeOut(tween(150)),
             ) {
-                CheckingDots(check, Modifier.padding(start = 6.dp, end = 12.dp))
+                CheckingDots(check, progressColors(isDark), Modifier.padding(start = 6.dp, end = 12.dp))
             }
         }
     }

@@ -24,6 +24,8 @@ import com.example.vaku.ui.theme.Typography
 
 val NavyGradient = Brush.verticalGradient(listOf(Navy700, Navy900, Navy950))
 val AccentGradient = Brush.linearGradient(listOf(Navy600, Sky))
+/** Behind the initial-letter avatar: the same sky-to-mint as the Welcome screen's button, in both themes. */
+val LetterAvatarGradient = Brush.horizontalGradient(listOf(Sky, Mint))
 
 // Theme colors Material has no slot for
 /**
@@ -31,6 +33,11 @@ val AccentGradient = Brush.linearGradient(listOf(Navy600, Sky))
  * switch (not the system theme). Read this instead of passing a `dark` flag down or re-checking the luminance.
  */
 val ColorScheme.isDark: Boolean get() = background.luminance() < 0.5f
+
+/** Blue to mint, for progress bars: the primary colour of the theme into its mint. */
+fun progressColors(dark: Boolean): List<Color> = if (dark) listOf(Sky, Mint) else listOf(Navy800, MintOnLight)
+
+val ColorScheme.progressGradient: List<Color> get() = progressColors(isDark)
 
 /** "Ready to search" mint. Deeper in light mode, where bright mint is too faint. */
 val ColorScheme.success: Color get() = if (isDark) Mint else SuccessLight

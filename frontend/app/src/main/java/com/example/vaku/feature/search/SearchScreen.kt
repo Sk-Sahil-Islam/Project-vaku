@@ -96,7 +96,9 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -277,7 +279,7 @@ fun SearchScreen(
         SearchHeader(
             hazeState = hazeState,
             dark = dark,
-            query = state.query,
+            query = viewModel.queryText,
             onQueryChange = viewModel::onQueryChange,
             onSearch = { viewModel.onSubmit(); focus.clearFocus() },
             onBack = onBack,
@@ -289,14 +291,12 @@ fun SearchScreen(
                 .onSizeChanged { headerPx = it.height },
         )
 
-        // Pinned to the bottom, so it stays visible however far the grid is scrolled. It also plays the "all done" animation
+        // Pinned to the bottom (ring, capsule or sheet), over the grid and header. It also plays the "all done" animation
         IndexingCapsule(
             progress = state.indexing,
             dark = dark,
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .padding(horizontal = 16.dp)
-                .padding(bottom = bottomPadding),
+            bottomPadding = bottomPadding,
+            modifier = Modifier.fillMaxSize(),
         )
 
         // Above the keyboard when it is open
@@ -471,6 +471,9 @@ internal fun SearchField(
     placeholder: String = "Search album, month, year…",
 ) {
     val colors = MaterialTheme.colorScheme
+    // The box keeps the cursor. Text set from outside (a recent search, clear) puts the cursor at its end
+    var field by remember { mutableStateOf(TextFieldValue(query, TextRange(query.length))) }
+    if (field.text != query) field = TextFieldValue(query, TextRange(query.length))
 
     Row(
         outer
@@ -495,8 +498,12 @@ internal fun SearchField(
                 )
             }
             BasicTextField(
-                value = query,
-                onValueChange = onQueryChange,
+                value = field,
+                onValueChange = {
+                    val textChanged = it.text != field.text // false when only the cursor moved
+                    field = it
+                    if (textChanged) onQueryChange(it.text)
+                },
                 modifier = modifier.fillMaxWidth(),
                 singleLine = true,
                 textStyle = MaterialTheme.typography.bodyLarge.copy(color = colors.onSurface),

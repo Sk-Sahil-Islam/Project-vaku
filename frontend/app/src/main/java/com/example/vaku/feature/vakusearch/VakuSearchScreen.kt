@@ -1,5 +1,8 @@
 package com.example.vaku.feature.vakusearch
 
+import androidx.compose.foundation.layout.height
+import androidx.compose.runtime.saveable.rememberSaveable
+import com.example.vaku.ui.components.VakuSearchField
 import com.example.vaku.ui.components.GuestActions
 import com.example.vaku.feature.collections.AmbientHazeBackdrop
 import com.example.vaku.ui.components.HeaderContainer
@@ -23,13 +26,9 @@ import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextField
-import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -41,12 +40,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -77,6 +74,7 @@ fun VakuSearchScreen(
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val quota by viewModel.quota.collectAsStateWithLifecycle()
+    val quotaStatus by viewModel.quotaStatus.collectAsStateWithLifecycle()
     val focus = LocalFocusManager.current
     val focusRequester = remember { FocusRequester() }
 
@@ -87,13 +85,28 @@ fun VakuSearchScreen(
     // The viewer gets its own copy of the list, so it cannot change under an open pager
     var viewerPhotos by remember { mutableStateOf(emptyList<MediaImage>()) }
 
+    // A tapped example waits here until the quota has loaded
+    var example by rememberSaveable { mutableStateOf<String?>(null) }
+    var wantsKeyboard by remember { mutableStateOf(false) }
+
     LaunchedEffect(Unit) {
         viewModel.refreshQuota()
-        val example = PendingVakuQuery.take()
-        if (example == null) focusRequester.requestFocus()
+        val tapped = PendingVakuQuery.take()
+        if (tapped == null) wantsKeyboard = true
         else {
-            viewModel.onQueryChange(example)
+            example = tapped
+            viewModel.onQueryChange(tapped)
+        }
+    }
+
+    LaunchedEffect(quotaStatus, example, wantsKeyboard) {
+        if (quotaStatus != QuotaStatus.Ready) return@LaunchedEffect
+        if (example != null) {
             viewModel.onSubmit()
+            example = null
+        } else if (wantsKeyboard) {
+            focusRequester.requestFocus()
+            wantsKeyboard = false
         }
     }
 
@@ -111,7 +124,23 @@ fun VakuSearchScreen(
             } else {
                 state.phase
             }
-            when (phase) {
+            if (quotaStatus == QuotaStatus.Loading) {
+                Column(top, Arrangement.Center, Alignment.CenterHorizontally) {
+                    CircularProgressIndicator()
+                    Spacer(Modifier.height(12.dp))
+                    Text("Checking your searches for today…", style = MaterialTheme.typography.bodyMedium)
+                }
+            } else if (quotaStatus == QuotaStatus.Failed) {
+                Box(top) {
+                    CenteredMessage(
+                        title = "Couldn’t check your searches",
+                        body = "You can search once today’s limit has loaded. Check your connection and try again.",
+                        actionLabel = "Try again",
+                        onAction = viewModel::refreshQuota,
+                        art = EmptyArt.Offline,
+                    )
+                }
+            } else when (phase) {
                 VakuSearchPhase.Idle -> Box(top) {
                     CenteredMessage(
                         title = "Search in your own words",
@@ -204,20 +233,14 @@ fun VakuSearchScreen(
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     GlassIconButton(R.drawable.rounded_arrow_back_ios_24, "Back", dark, onBack)
                     Spacer(Modifier.width(12.dp))
-                    TextField(
-                        value = state.query,
+                    VakuSearchField(
+                        isDark = dark,
+                        modifier = Modifier.weight(1f),
+                        value = viewModel.queryText,
                         onValueChange = viewModel::onQueryChange,
-                        modifier = Modifier.weight(1f).focusRequester(focusRequester),
-                        singleLine = true,
-                        placeholder = { Text("Describe the photo") },
-                        shape = CircleShape,
-                        colors = TextFieldDefaults.colors(
-                            focusedIndicatorColor = Color.Transparent,
-                            unfocusedIndicatorColor = Color.Transparent,
-                            disabledIndicatorColor = Color.Transparent,
-                        ),
-                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                        keyboardActions = KeyboardActions(onSearch = { search() }),
+                        enabled = quotaStatus == QuotaStatus.Ready,
+                        onSearch = ::search,
+                        focusRequester = focusRequester,
                     )
                 }
                 quota?.let { QuotaNotice(it) }
