@@ -30,11 +30,11 @@ class Settings(BaseSettings):
     PASSWORD_RESET_MAX_ATTEMPTS: int = 5
     PASSWORD_RESET_RESEND_COOLDOWN_SECONDS: int = 60
 
-    SMTP_HOST: str = ""
-    SMTP_PORT: int = 587
-    SMTP_USERNAME: str = ""
-    SMTP_PASSWORD: str = ""
-    SMTP_FROM: str = ""
+    # Email is sent through Brevo's HTTP API. The sender address must be verified in Brevo.
+    # With no API key, codes are only written to the server log (development).
+    BREVO_API_KEY: str = ""
+    BREVO_SENDER_EMAIL: str = ""
+    BREVO_SENDER_NAME: str = "Vaku"
     # Refresh-token rotation: the server rotates the token on every refresh. If the answer never reaches the phone
     # (flaky network), the phone retries with the OLD token. A token that was rotated at most this many seconds ago
     # is therefore accepted once more (it gets a fresh token, nothing is revoked). 0 = strict: any replay kills the
